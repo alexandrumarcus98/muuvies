@@ -105,11 +105,13 @@ export interface SearchResponse {
   total_found: number;
   query: string;
   category: string;
+  format_filter?: string;
   ai_ranking?: AiRankingInfo | null;
 }
 
 export interface PreviewImageItem {
   id: string;
+  role?: 'cover' | 'shot' | string;
   width?: number;
   height?: number;
 }

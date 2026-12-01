@@ -161,10 +161,16 @@ def make_search_cache_key(
     vault_unlocked: bool,
     ai_smart_search: bool = False,
     deep: bool = False,
+    format_filter: str = "all",
 ) -> str:
     """Canonical cache key for Prowlarr + heuristic enriched results."""
     base = f"{query.strip().lower()}_{category.strip().lower()}_{vault_unlocked}"
-    return f"{base}_deep" if deep else base
+    if deep:
+        base = f"{base}_deep"
+    fmt = (format_filter or "all").strip().lower()
+    if fmt and fmt != "all":
+        base = f"{base}_fmt:{fmt}"
+    return base
 
 
 async def prewarm_popular_catalogue(limit: int = 15) -> int:

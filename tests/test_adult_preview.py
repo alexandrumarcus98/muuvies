@@ -134,6 +134,47 @@ def test_bbcode_and_gallery_html_parsers_and_fail_closed_defaults(monkeypatch):
     assert ap_svc.get_preview_privacy_hosts() == ()
 
 
+def test_preview_parsers_upgrade_thumbnails_via_anchors_and_srcset():
+    gallery_html = """
+    <html><body>
+      <a href="https://cdn-cover.example/full/cover_hires.jpg">
+        <img src="https://cdn-cover.example/thumb/cover_small.jpg" />
+      </a>
+      <a href="https://evil-outside.example/payload.jpg">
+        <img srcset="https://cdn-shots.example/1s/s1_320.jpg 320w, https://cdn-shots.example/full/s1_1920.jpg 1920w" src="https://cdn-shots.example/1s/s1_320.jpg" />
+      </a>
+      <img data-full="https://cdn-shots.example/big/s2_full.webp" src="https://cdn-shots.example/thumb/s2_t.jpg" />
+    </body></html>
+    """
+    imgs = ap_svc.parse_gallery_preview_images(
+        gallery_html,
+        "https://gallery-vault.example/torrents/details/9001",
+        cover_hint="cdn-cover.example/",
+        shot_hint="cdn-shots.example/",
+    )
+    assert imgs[0] == {"url": "https://cdn-cover.example/full/cover_hires.jpg", "role": "cover"}
+    assert imgs[1] == {"url": "https://cdn-shots.example/full/s1_1920.jpg", "role": "shot"}
+    assert imgs[2] == {"url": "https://cdn-shots.example/big/s2_full.webp", "role": "shot"}
+
+    bbcode_html = """
+    <html><body>
+      <div class="post_body">
+        <a href="https://i99.img-host.example/big/2026/01/cover_full.jpg">
+          <var class="postImg" title="https://i99.img-host.example/thumb/2026/01/cover_t.jpg"></var>
+        </a>
+        <a href="https://i99.img-host.example/orig/2026/01/shot1_orig.png">
+          <img class="postImg" src="https://i99.img-host.example/thumb/2026/01/shot1_t.png" />
+        </a>
+      </div>
+    </body></html>
+    """
+    bb_imgs = ap_svc.parse_bbcode_preview_images(bbcode_html, "https://forum-vault.example/forum/viewtopic.php?t=2002")
+    assert bb_imgs == [
+        {"url": "https://i99.img-host.example/big/2026/01/cover_full.jpg", "role": "cover"},
+        {"url": "https://i99.img-host.example/orig/2026/01/shot1_orig.png", "role": "shot"},
+    ]
+
+
 @pytest.mark.asyncio
 async def test_preview_routes_unauthenticated_stealth_404_and_cors_preflight():
     origin = f"https://media.{settings.DOMAIN}"

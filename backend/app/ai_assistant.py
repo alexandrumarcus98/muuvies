@@ -31,20 +31,34 @@ def parse_release_attributes(title: str) -> Dict[str, Any]:
     badges: List[QualityBadge] = []
     tags: List[str] = []
 
-    # Resolution
+    # Resolution (word-boundary safe so substrings like "shadow" never match "hd")
     res = None
-    if "2160p" in t_lower or "4k" in t_lower or "uhd" in t_lower:
+    if re.search(r"\b(?:2160p|4k|uhd)\b", t_lower):
         res = "4K 2160p"
         badges.append(QualityBadge(label="4K UHD", color="purple"))
         tags.append("4K UHD")
-    elif "1080p" in t_lower or "fhd" in t_lower:
+    elif re.search(r"\b(?:1080p|fhd)\b", t_lower):
         res = "1080p"
         badges.append(QualityBadge(label="1080p", color="blue"))
         tags.append("1080p")
-    elif "720p" in t_lower or "hd" in t_lower:
+    elif re.search(r"\b720p\b", t_lower):
         res = "720p"
         badges.append(QualityBadge(label="720p", color="gray"))
         tags.append("720p")
+    elif re.search(r"\b(?:480p|360p|sd|dvdrip|web-?sd)\b", t_lower):
+        res = "480p"
+        badges.append(QualityBadge(label="480p", color="gray"))
+        tags.append("480p")
+
+    if re.search(r"\b(?:vr|vr180|180x180|360x180|sbs|oculus|gearvr)\b", t_lower):
+        if res is None:
+            res = "VR"
+        badges.append(QualityBadge(label="VR", color="purple"))
+        tags.append("VR")
+
+    if re.search(r"\b60\s?fps\b", t_lower):
+        badges.append(QualityBadge(label="60fps", color="blue"))
+        tags.append("60fps")
 
     # Source
     source = "Unknown"
@@ -68,6 +82,14 @@ def parse_release_attributes(title: str) -> Dict[str, Any]:
         source = "CAM/TS"
         badges.append(QualityBadge(label="CAM / Low Quality", color="red"))
         tags.append("CAM/TS")
+
+    # Codec & Container hints
+    if re.search(r"\b(?:hevc|x265|h\.?265)\b", t_lower):
+        badges.append(QualityBadge(label="HEVC", color="blue"))
+        tags.append("HEVC")
+    if re.search(r"(?:\.mp4\b|\bmp4\b)", t_lower):
+        badges.append(QualityBadge(label="MP4", color="gray"))
+        tags.append("MP4")
 
     # HDR / Color
     has_dv = "dv" in t_lower or "dovi" in t_lower or "dolby vision" in t_lower
@@ -297,6 +319,7 @@ class MultiProviderReleaseAssistant:
                 item["quality_score"] = max(1, min(100, int(round(m_score))))
             else:
                 item["quality_score"] = max(1, min(100, score))
+            item["res"] = attrs["resolution"]
             item["badges"] = item_badges
             item["ai_pick"] = False
             item["ai_analysis"] = None

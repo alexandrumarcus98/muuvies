@@ -22,12 +22,33 @@ export interface SearchViewProps {
 }
 
 type CategoryKey = 'all' | 'movies' | 'tv' | 'adult';
+type FormatKey = 'all' | '2160p' | '1080p' | '720p' | '480p' | 'mp4' | 'hevc' | 'vr';
+type SortKey = 'smart' | 'seeders' | 'size_desc' | 'size_asc' | 'newest';
 
 const CATEGORIES: Array<{ key: CategoryKey; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'movies', label: 'Movies' },
   { key: 'tv', label: 'TV Shows' },
   { key: 'adult', label: 'Adult' },
+];
+
+const FORMAT_OPTIONS: Array<{ key: FormatKey; label: string; adultOnly?: boolean }> = [
+  { key: 'all', label: 'Any format (up to 4K)' },
+  { key: '2160p', label: '4K · 2160p' },
+  { key: '1080p', label: '1080p · Full HD' },
+  { key: '720p', label: '720p · HD' },
+  { key: '480p', label: '480p · SD' },
+  { key: 'mp4', label: 'MP4 · Direct Play' },
+  { key: 'hevc', label: 'HEVC · x265' },
+  { key: 'vr', label: 'VR · 180° / 360°', adultOnly: true },
+];
+
+const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
+  { key: 'smart', label: 'Sort: Smart rank' },
+  { key: 'seeders', label: 'Sort: Most seeders' },
+  { key: 'size_desc', label: 'Sort: Largest size' },
+  { key: 'size_asc', label: 'Sort: Smallest size' },
+  { key: 'newest', label: 'Sort: Newest' },
 ];
 
 const PAGE_SIZE = 20;
@@ -60,6 +81,8 @@ export default function SearchView({
 }: SearchViewProps) {
   const [query, setQuery] = useState(initialQuery);
   const [category, setCategory] = useState<CategoryKey>('all');
+  const [formatFilter, setFormatFilter] = useState<FormatKey>('all');
+  const [sortBy, setSortBy] = useState<SortKey>('smart');
   const [deep, setDeep] = useState(false);
 
   const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
@@ -123,6 +146,8 @@ export default function SearchView({
       cat: CategoryKey,
       deepFlag: boolean,
       targetPage = 1,
+      fmt: FormatKey = formatFilter,
+      sort: SortKey = sortBy,
     ) => {
       const trimmed = qText.trim();
       if (!trimmed) return;
@@ -146,6 +171,8 @@ export default function SearchView({
           body: JSON.stringify({
             query: trimmed,
             category: cat,
+            format_filter: fmt,
+            sort_by: sort,
             deep: deepFlag,
             page: targetPage,
             page_size: PAGE_SIZE,
@@ -172,7 +199,7 @@ export default function SearchView({
         }
       }
     },
-    [vaultUnlocked],
+    [vaultUnlocked, formatFilter, sortBy],
   );
 
   // Run search automatically when initialQuery prop updates to a new non-empty value
@@ -202,6 +229,9 @@ export default function SearchView({
     // Library suggestions carry no category, so drop them all and let the next
     // keystroke fetch a locked list.
     setSuggestions([]);
+    if (formatFilter === 'vr') {
+      setFormatFilter('all');
+    }
     if (category === 'adult') {
       // The Adult tab only exists while the vault is open (stealth), so fall back to All.
       setCategory('all');
@@ -217,7 +247,7 @@ export default function SearchView({
         setTotalFound((t) => Math.max(0, t - (current.length - kept.length)));
       }
     }
-  }, [vaultUnlocked, category]);
+  }, [vaultUnlocked, category, formatFilter]);
 
   // Global `/` shortcut to focus search bar when not in an input
   useEffect(() => {
@@ -293,6 +323,8 @@ export default function SearchView({
         body: JSON.stringify({
           query: target.title,
           category,
+          format_filter: formatFilter,
+          sort_by: sortBy,
           deep,
           limit: 60,
         }),
@@ -303,7 +335,7 @@ export default function SearchView({
       window.clearTimeout(timer);
       prefetchAbortRef.current?.abort();
     };
-  }, [activeSuggestIdx, suggestOpen, suggestions, category, deep]);
+  }, [activeSuggestIdx, suggestOpen, suggestions, category, formatFilter, sortBy, deep]);
 
   // Cleanup all aborts on unmount
   useEffect(() => {
@@ -519,16 +551,15 @@ export default function SearchView({
   return (
     <section ref={searchRootRef} className="bp-container" aria-label="Search">
       <LoadingBar active={searching} />
-      <div className="bp-card" style={{ position: 'relative' }}>
+      <div className="bp-card ws-search-panel">
         <form
-          className="bp-search-form"
-          style={{ marginTop: 0, maxWidth: '100%' }}
+          className="ws-search-bar"
           onSubmit={(e) => {
             e.preventDefault();
-            void runSearch(query, category, deep, 1);
+            void runSearch(query, category, deep, 1, formatFilter, sortBy);
           }}
         >
-          <div style={{ position: 'relative', flex: 1 }}>
+          <div className="ws-search-field">
             <label htmlFor="muuvies-search-input" className="sr-only">
               Search media
             </label>
@@ -537,8 +568,11 @@ export default function SearchView({
               ref={inputRef}
               type="search"
               className="bp-search-input"
-              style={{ width: '100%' }}
-              placeholder="Search movies, shows, releases… (press / to focus)"
+              placeholder={
+                category === 'adult' && vaultUnlocked
+                  ? 'Search performer, studio, title…'
+                  : 'Search movies, shows, releases…'
+              }
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -555,26 +589,28 @@ export default function SearchView({
               aria-expanded={suggestOpen && suggestions.length > 0}
               aria-controls="muuvies-suggest-list"
             />
+            {query && (
+              <button
+                type="button"
+                className="ws-search-clear"
+                aria-label="Clear search query"
+                onClick={() => {
+                  setQuery('');
+                  setSuggestions([]);
+                  setSuggestOpen(false);
+                  inputRef.current?.focus();
+                }}
+              >
+                ×
+              </button>
+            )}
+            <span className="ws-search-kbd" aria-hidden="true">/</span>
 
             {suggestOpen && suggestions.length > 0 && (
               <ul
                 id="muuvies-suggest-list"
+                className="ws-suggest-list"
                 role="listbox"
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  left: 0,
-                  right: 0,
-                  zIndex: 40,
-                  margin: 0,
-                  padding: '0.4rem',
-                  listStyle: 'none',
-                  background: 'var(--bp-raised)',
-                  border: '1px solid var(--bp-line-strong)',
-                  borderRadius: 16,
-                  maxHeight: 320,
-                  overflowY: 'auto',
-                }}
               >
                 {suggestions.map((s, idx) => {
                   const active = idx === activeSuggestIdx;
@@ -583,23 +619,14 @@ export default function SearchView({
                       key={`${s.title}-${idx}`}
                       role="option"
                       aria-selected={active}
+                      className={`ws-suggest-item ${active ? 'is-active' : ''}`}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         setQuery(s.title);
                         setSuggestOpen(false);
-                        void runSearch(s.title, category, deep, 1);
+                        void runSearch(s.title, category, deep, 1, formatFilter, sortBy);
                       }}
                       onMouseEnter={() => setActiveSuggestIdx(idx)}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '0.5rem',
-                        padding: '0.55rem 0.85rem',
-                        borderRadius: 10,
-                        cursor: 'pointer',
-                        background: active ? 'var(--bp-surface)' : 'transparent',
-                      }}
                     >
                       <span style={{ fontWeight: active ? 600 : 400 }}>{s.title}</span>
                       <span style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
@@ -614,17 +641,41 @@ export default function SearchView({
             )}
           </div>
 
-          <button
-            type="submit"
-            className="bp-pill bp-pill-solid bp-search-btn"
-            disabled={searching || !query.trim()}
-          >
-            {searching ? 'Searching…' : 'Search'}
-          </button>
+          <div className="ws-search-select-wrap">
+            <label htmlFor="muuvies-format-select" className="sr-only">
+              Format or resolution
+            </label>
+            <select
+              id="muuvies-format-select"
+              className="ws-select"
+              value={formatFilter}
+              onChange={(e) => {
+                const nextFmt = e.target.value as FormatKey;
+                setFormatFilter(nextFmt);
+                if (query.trim()) {
+                  void runSearch(query, category, deep, 1, nextFmt, sortBy);
+                }
+              }}
+            >
+              {FORMAT_OPTIONS.filter((opt) => !opt.adultOnly || (vaultUnlocked && category === 'adult')).map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="submit"
+              className="bp-pill bp-pill-solid bp-search-btn"
+              disabled={searching || !query.trim()}
+            >
+              {searching ? 'Searching…' : 'Search'}
+            </button>
+          </div>
         </form>
 
-        <div className="bp-row" style={{ marginTop: '1rem' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }} role="tablist" aria-label="Search categories">
+        <div className="ws-search-controls">
+          <div className="ws-search-cats" role="tablist" aria-label="Search categories">
             {CATEGORIES.filter((cat) => cat.key !== 'adult' || vaultUnlocked).map((cat) => {
               const active = category === cat.key;
               return (
@@ -635,9 +686,11 @@ export default function SearchView({
                   aria-selected={active}
                   className={`bp-pill ${active ? 'bp-pill-active' : 'bp-pill-ghost'}`}
                   onClick={() => {
+                    const nextFmt: FormatKey = cat.key !== 'adult' && formatFilter === 'vr' ? 'all' : formatFilter;
+                    if (nextFmt !== formatFilter) setFormatFilter(nextFmt);
                     setCategory(cat.key);
                     if (query.trim()) {
-                      void runSearch(query, cat.key, deep, 1);
+                      void runSearch(query, cat.key, deep, 1, nextFmt, sortBy);
                     }
                   }}
                 >
@@ -647,17 +700,30 @@ export default function SearchView({
             })}
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem' }}>
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                fontVariantNumeric: 'tabular-nums',
-                fontSize: 13,
-                cursor: 'pointer',
+          <div className="ws-search-tools">
+            <label htmlFor="muuvies-sort-select" className="sr-only">
+              Sort results
+            </label>
+            <select
+              id="muuvies-sort-select"
+              className="ws-select ws-select-compact"
+              value={sortBy}
+              onChange={(e) => {
+                const nextSort = e.target.value as SortKey;
+                setSortBy(nextSort);
+                if (query.trim()) {
+                  void runSearch(query, category, deep, 1, formatFilter, nextSort);
+                }
               }}
             >
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <label className="ws-deep-toggle">
               <input
                 type="checkbox"
                 checked={deep}
@@ -887,44 +953,35 @@ export default function SearchView({
                           </div>
                         )}
                         {!isPreviewLoading && !previewErr && previewImgs.length > 0 && (
-                          <div
-                            style={{
-                              display: 'grid',
-                              gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
-                              gap: '0.6rem',
-                            }}
-                          >
-                            {previewImgs.map((img, idx) => (
-                              <button
-                                key={img.id}
-                                type="button"
-                                onClick={() =>
-                                  setLightbox({
-                                    guid: item.guid,
-                                    title: item.title,
-                                    images: previewImgs,
-                                    index: idx,
-                                  })
-                                }
-                                style={{
-                                  padding: 0,
-                                  border: '1px solid var(--bp-line)',
-                                  borderRadius: 10,
-                                  overflow: 'hidden',
-                                  background: 'var(--bp-canvas)',
-                                  cursor: 'zoom-in',
-                                  aspectRatio: '16 / 9',
-                                }}
-                              >
-                                <img
-                                  src={`/api/vault/x/preview/img/${encodeURIComponent(img.id)}`}
-                                  alt={`${item.title} preview ${idx + 1}`}
-                                  referrerPolicy="no-referrer"
-                                  loading="lazy"
-                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                                />
-                              </button>
-                            ))}
+                          <div className="ws-preview-grid">
+                            {previewImgs.map((img, idx) => {
+                              const isCover = img.role === 'cover' || (idx === 0 && !img.role);
+                              return (
+                                <button
+                                  key={img.id}
+                                  type="button"
+                                  className={`ws-preview-card ${isCover ? 'is-cover' : ''} ${previewImgs.length > 1 ? 'has-siblings' : ''}`}
+                                  onClick={() =>
+                                    setLightbox({
+                                      guid: item.guid,
+                                      title: item.title,
+                                      images: previewImgs,
+                                      index: idx,
+                                    })
+                                  }
+                                >
+                                  <img
+                                    src={`/api/vault/x/preview/img/${encodeURIComponent(img.id)}`}
+                                    alt={`${item.title} preview ${idx + 1}`}
+                                    referrerPolicy="no-referrer"
+                                    loading="lazy"
+                                  />
+                                  <span className="ws-preview-badge">
+                                    {isCover ? 'Cover' : `Shot ${idx}`} · Expand
+                                  </span>
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -998,13 +1055,13 @@ export default function SearchView({
         >
           <div
             ref={lightboxPanelRef}
-            className="bp-modal bp-modal-wide"
+            className="bp-modal bp-modal-wide ws-lightbox-panel"
             onClick={(e) => e.stopPropagation()}
-            style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}
           >
             <div className="bp-row">
               <span className="bp-kicker">
                 PREVIEW {lightbox.index + 1} / {lightbox.images.length}
+                {lightbox.images[lightbox.index]?.role === 'cover' ? ' · COVER' : ''}
               </span>
               <button
                 type="button"
@@ -1016,14 +1073,34 @@ export default function SearchView({
               </button>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'center', background: 'var(--bp-canvas)', borderRadius: 14, overflow: 'hidden' }}>
+            <div className="ws-lightbox-stage">
               <img
                 src={`/api/vault/x/preview/img/${encodeURIComponent(lightbox.images[lightbox.index].id)}`}
                 alt={`${lightbox.title} frame ${lightbox.index + 1}`}
                 referrerPolicy="no-referrer"
-                style={{ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain' }}
               />
             </div>
+
+            {lightbox.images.length > 1 && (
+              <div className="ws-lightbox-strip" role="group" aria-label="Preview thumbnails">
+                {lightbox.images.map((thumb, idx) => (
+                  <button
+                    key={thumb.id}
+                    type="button"
+                    className={`ws-lightbox-thumb ${idx === lightbox.index ? 'is-active' : ''}`}
+                    onClick={() => setLightbox((prev) => (prev ? { ...prev, index: idx } : null))}
+                    aria-label={`View frame ${idx + 1}`}
+                    aria-current={idx === lightbox.index ? 'true' : undefined}
+                  >
+                    <img
+                      src={`/api/vault/x/preview/img/${encodeURIComponent(thumb.id)}`}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="bp-row">
               <button
