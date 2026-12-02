@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     ADULT_PREVIEW_SOURCES_JSON: str = ""
     ADULT_PREVIEW_IMAGE_HOSTS: str = ""
     ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS: str = ""
+    ADULT_PREVIEW_VIEWER_HOSTS: str = ""
+    ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS: str = ""
 
     CROSS_SEED_URL: str = "http://127.0.0.1:2468"
     CROSS_SEED_API_KEY: str = ""

@@ -29,7 +29,7 @@ Designed to run locally or on a VPS via **Docker Compose** or native **systemd u
 ### 3. Server-Side Adult Vault & PIN Lock ("Stealth Mode")
 - Protects the `Adult` category (`Whisparr`, `adult` qBittorrent category, adult search results, and grab history) behind a secondary PIN or WebAuthn passkey.
 - **True Server-Side Protection:** When locked, the FastAPI backend strips all adult items, Whisparr telemetry, and adult downloads from API responses and returns `404` on locked Vault endpoints (not merely hidden in CSS or localStorage).
-- Pre-download cover/thumbnail previews and custom vault indexer keywords are opt-in via environment variables (`ADULT_INDEXER_KEYWORDS`, `ADULT_PREVIEW_SOURCES_JSON`, `ADULT_PREVIEW_IMAGE_HOSTS`, `ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS`) and fail closed when unset.
+- Pre-download cover/thumbnail previews and custom vault indexer keywords are opt-in via environment variables (`ADULT_INDEXER_KEYWORDS`, `ADULT_PREVIEW_SOURCES_JSON`, `ADULT_PREVIEW_IMAGE_HOSTS`, `ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS`, `ADULT_PREVIEW_VIEWER_HOSTS`, `ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS`) and fail closed when unset.
 - Configurable auto-relock timeout (default 30 minutes).
 
 ### 4. Security & Cryptographic Hygiene

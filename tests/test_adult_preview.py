@@ -62,6 +62,8 @@ async def _reset_preview_state(monkeypatch):
     monkeypatch.setattr(settings, "ADULT_PREVIEW_SOURCES_JSON", _TEST_PREVIEW_SOURCES)
     monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_HOSTS", _TEST_IMAGE_HOSTS)
     monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS", _TEST_IMAGE_SUBDOMAIN_HOSTS)
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "")
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS", "")
     monkeypatch.setattr(settings, "ADULT_INDEXER_KEYWORDS", _TEST_ADULT_KEYWORDS)
     yield
     ap_svc.clear_preview_caches()
@@ -704,3 +706,182 @@ def test_parser_fallback_on_disallowed_attr_and_preserves_upgraded_cover_role(mo
     )
     assert gal_res[0] == {"url": "https://cdn-cover.example/full/c01.jpg", "role": "cover"}
     assert len(gal_res) == 5
+
+
+def test_viewer_host_allowlist_fail_closed_subdomain_and_privacy_scrub(monkeypatch):
+    # Both unset -> fail closed
+    assert ap_svc.is_allowed_viewer_url("https://viewer-exact.example/img-1.html") is False
+    assert ap_svc.is_allowed_viewer_url("https://img.trafficimage.club/image/DgFpB") is False
+
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS", "trafficimage.club")
+
+    assert ap_svc.is_allowed_viewer_url("https://viewer-exact.example/img-1.html") is True
+    assert ap_svc.is_allowed_viewer_url("https://sub.viewer-exact.example/img-1.html") is False
+    assert ap_svc.is_allowed_viewer_url("https://trafficimage.club/image/HymDPV") is True
+    assert ap_svc.is_allowed_viewer_url("https://img.trafficimage.club/image/DgFpB") is True
+    assert ap_svc.is_allowed_viewer_url("https://eviltrafficimage.club/image/DgFpB") is False
+
+    privacy_hosts = ap_svc.get_preview_privacy_hosts()
+    assert "viewer-exact.example" in privacy_hosts
+    assert "trafficimage.club" in privacy_hosts
+
+    event = {
+        "request": {"url": "https://media.example.com/api/search", "data": {"query": "Dune", "category": "Movies"}},
+        "breadcrumbs": {
+            "values": [
+                {"category": "httplib", "data": {"url": "https://viewer-exact.example/img-1.html"}},
+                {"category": "httplib", "data": {"url": "https://img.trafficimage.club/image/DgFpB"}},
+                {"category": "httplib", "data": {"url": "https://api.themoviedb.org/3/movie/1"}},
+            ]
+        },
+    }
+    scrubbed = scrub_sentry_event(event)
+    assert scrubbed is not None
+    assert [c["data"]["url"] for c in scrubbed["breadcrumbs"]["values"]] == [
+        "https://api.themoviedb.org/3/movie/1"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_viewer_page_resolution_og_img_fallback_ssrf_cache_and_cap(monkeypatch):
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS", "trafficimage.club")
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+
+    from backend.app.services import http_clients as hc
+
+    fetch_counts: dict[str, int] = {}
+    responses: dict[str, httpx.Response] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        fetch_counts[url] = fetch_counts.get(url, 0) + 1
+        return responses.get(url, httpx.Response(404))
+
+    mocked_client = hc._build_preview_client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(ap_svc, "get_preview_client", lambda: mocked_client)
+
+    # 1. Text-only links resolve via og:image + fallback to largest non-decorative <img>
+    #    + subdomain match allowed + lookalike/non-allowlisted viewer host ignored
+    #    + og:image on non-allowlisted image host rejected + redirect off-allowlist rejected
+    page_url = "https://forum-vault.example/forum/viewtopic.php?t=5001"
+    responses[page_url] = httpx.Response(
+        200,
+        text=(
+            "<div class='post_body'>"
+            "Screens:\n"
+            "https://viewer-exact.example/img-og1.html\n"
+            "https://img.trafficimage.club/image/DgFpB\n"
+            "https://eviltrafficimage.club/image/BadLookalike\n"
+            "https://unlisted-viewer.example/image/Ignored\n"
+            "<a href='https://trafficimage.club/image/BadOgHost'>bad og</a>"
+            "<a href='https://viewer-exact.example/img-redir-off.html'>redir off</a>"
+            "<a href='https://viewer-exact.example/img-redir-ok.html'>redir ok</a>"
+            "</div>"
+        ),
+    )
+    # og:image on allowlisted image host
+    responses["https://viewer-exact.example/img-og1.html"] = httpx.Response(
+        200,
+        text=(
+            "<html><head>"
+            "<meta property='og:image' content='https://i1.img-host.example/big/og1.jpg' />"
+            "</head><body></body></html>"
+        ),
+    )
+    # No og:image -> fallback to largest non-decorative <img>
+    responses["https://img.trafficimage.club/image/DgFpB"] = httpx.Response(
+        200,
+        text=(
+            "<html><body>"
+            "<img src='https://cdn-shots.example/icons/star.png' width='24' height='24' />"
+            "<img src='https://cdn-shots.example/logo.png' width='200' height='60' />"
+            "<img src='https://cdn-shots.example/thumb/small.jpg' width='160' height='120' />"
+            "<img src='https://cdn-shots.example/full/large.jpg' width='1920' height='1080' />"
+            "</body></html>"
+        ),
+    )
+    # og:image on non-allowlisted image host -> rejected
+    responses["https://trafficimage.club/image/BadOgHost"] = httpx.Response(
+        200,
+        text=(
+            "<html><head>"
+            "<meta property='og:image' content='https://evil-cdn.example/bad.jpg' />"
+            "</head><body>"
+            "<img src='https://cdn-shots.example/full/should_not_bypass.jpg' width='1920' height='1080' />"
+            "</body></html>"
+        ),
+    )
+    # Redirect off viewer allowlist -> rejected
+    responses["https://viewer-exact.example/img-redir-off.html"] = httpx.Response(
+        302,
+        headers={"Location": "https://evil-outside.example/img.html"},
+    )
+    # Redirect within viewer allowlist -> allowed
+    responses["https://viewer-exact.example/img-redir-ok.html"] = httpx.Response(
+        302,
+        headers={"Location": "https://img.trafficimage.club/image/FinalHop"},
+    )
+    responses["https://img.trafficimage.club/image/FinalHop"] = httpx.Response(
+        200,
+        text="<html><head><meta property='og:image' content='https://i2.img-host.example/big/redir_ok.jpg' /></head></html>",
+    )
+
+    try:
+        imgs = await ap_svc.resolve_preview_images(
+            indexer="ForumVault",
+            info_url=page_url,
+            session_key="viewer-sess",
+        )
+        assert imgs == [
+            {"url": "https://i1.img-host.example/big/og1.jpg", "role": "cover"},
+            {"url": "https://cdn-shots.example/full/large.jpg", "role": "shot"},
+            {"url": "https://i2.img-host.example/big/redir_ok.jpg", "role": "shot"},
+        ]
+        # Disallowed hosts were never fetched
+        assert "https://eviltrafficimage.club/image/BadLookalike" not in fetch_counts
+        assert "https://unlisted-viewer.example/image/Ignored" not in fetch_counts
+        assert "https://evil-outside.example/img.html" not in fetch_counts
+
+        # In-memory viewer cache: a second page linking the same viewer URL does not re-fetch it
+        page_url_2 = "https://forum-vault.example/forum/viewtopic.php?t=5002"
+        responses[page_url_2] = httpx.Response(
+            200,
+            text="<div class='post_body'>https://viewer-exact.example/img-og1.html</div>",
+        )
+        imgs2 = await ap_svc.resolve_preview_images(
+            indexer="ForumVault",
+            info_url=page_url_2,
+            session_key="viewer-sess",
+        )
+        assert imgs2 == [{"url": "https://i1.img-host.example/big/og1.jpg", "role": "cover"}]
+        assert fetch_counts["https://viewer-exact.example/img-og1.html"] == 1
+
+        # Cap at MAX_PREVIEW_IMAGES (5): 7 distinct viewer links -> only 5 fetched & returned
+        cap_page = "https://forum-vault.example/forum/viewtopic.php?t=5003"
+        cap_links = [f"https://viewer-exact.example/cap-{i}.html" for i in range(1, 8)]
+        responses[cap_page] = httpx.Response(
+            200,
+            text="<div class='post_body'>" + "\n".join(cap_links) + "</div>",
+        )
+        for i, v_url in enumerate(cap_links, start=1):
+            responses[v_url] = httpx.Response(
+                200,
+                text=f"<html><head><meta property='og:image' content='https://i1.img-host.example/big/cap{i}.jpg' /></head></html>",
+            )
+
+        cap_imgs = await ap_svc.resolve_preview_images(
+            indexer="ForumVault",
+            info_url=cap_page,
+            session_key="viewer-sess",
+        )
+        assert len(cap_imgs) == 5
+        assert [x["role"] for x in cap_imgs] == ["cover", "shot", "shot", "shot", "shot"]
+        assert "https://viewer-exact.example/cap-6.html" not in fetch_counts
+        assert "https://viewer-exact.example/cap-7.html" not in fetch_counts
+    finally:
+        await mocked_client.aclose()
