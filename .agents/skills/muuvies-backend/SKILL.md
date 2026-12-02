@@ -8,7 +8,7 @@ description: Backend architecture, FastAPI routers, SQLite WAL/FTS5, HTTPX conne
 Follow these conventions when modifying FastAPI routers, database models, or external service clients in `backend/app/`.
 
 ## 1. ASGI Loop, Serialization & Concurrency
-- **Default Serializer:** `FastAPI(..., default_response_class=ORJSONResponse)` is enabled in [main.py](backend/app/main.py). Keep all route handlers `async def` so CPU/I/O work never stalls the `uvloop` event loop.
+- **Default Serializer:** FastAPI serializes responses natively via Pydantic (`JSONResponse` is used for manual status/header responses). Keep all route handlers `async def` so CPU/I/O work never stalls the `uvloop` event loop.
 - **No Blocking I/O in Request Path:** Offload analytics/audit writes (`SearchLog`) via FastAPI `BackgroundTasks` and keep heavy library syncing in the background `library_mirror` loop (`600s`) rather than HTTP request paths.
 
 ## 2. Isolated Outbound HTTP/2 Pools

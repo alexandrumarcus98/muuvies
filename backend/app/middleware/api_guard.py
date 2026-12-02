@@ -6,7 +6,7 @@ import re
 from http.cookies import SimpleCookie
 from typing import Optional
 
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -95,7 +95,7 @@ class APIGuardMiddleware:
             token = _extract_token_from_scope(scope)
             payload = decode_session_token(token) if token else None
             if not (payload and check_vault_unlocked(payload)):
-                resp = ORJSONResponse({"detail": "Not Found"}, status_code=404)
+                resp = JSONResponse({"detail": "Not Found"}, status_code=404)
                 await resp(scope, receive, send)
                 return
             await self.app(scope, receive, send)
@@ -105,7 +105,7 @@ class APIGuardMiddleware:
             token = _extract_token_from_scope(scope)
             payload = decode_session_token(token) if token else None
             if payload is None:
-                resp = ORJSONResponse({"detail": "Not Found"}, status_code=404)
+                resp = JSONResponse({"detail": "Not Found"}, status_code=404)
                 await resp(scope, receive, send)
                 return
             await self.app(scope, receive, send)
@@ -117,12 +117,12 @@ class APIGuardMiddleware:
 
         token = _extract_token_from_scope(scope)
         if not token:
-            resp = ORJSONResponse({"detail": "Authentication required"}, status_code=401)
+            resp = JSONResponse({"detail": "Authentication required"}, status_code=401)
             await resp(scope, receive, send)
             return
 
         if decode_session_token(token) is None:
-            resp = ORJSONResponse({"detail": "Session expired or invalid"}, status_code=401)
+            resp = JSONResponse({"detail": "Session expired or invalid"}, status_code=401)
             await resp(scope, receive, send)
             return
 

@@ -45,11 +45,11 @@ async def test_admin_users_list_and_role_update():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Non-admin must be rejected
-        r_forbid = await client.get("/api/admin/users", cookies={settings.COOKIE_NAME: user_tok})
+        r_forbid = await client.get("/api/admin/users", headers={"Cookie": f"{settings.COOKIE_NAME}={user_tok}"})
         assert r_forbid.status_code == 403
 
         # Admin lists users
-        r_list = await client.get("/api/admin/users", cookies={settings.COOKIE_NAME: admin_tok})
+        r_list = await client.get("/api/admin/users", headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"})
         assert r_list.status_code == 200
         users = r_list.json()["users"]
         assert any(u["username"] == "alice_admin_test" for u in users)
@@ -58,7 +58,7 @@ async def test_admin_users_list_and_role_update():
         r_patch = await client.patch(
             f"/api/admin/users/{std_id}",
             json={"role": "admin", "revoke_sessions": True},
-            cookies={settings.COOKIE_NAME: admin_tok},
+            headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"},
         )
         assert r_patch.status_code == 200
         updated = r_patch.json()
@@ -69,7 +69,7 @@ async def test_admin_users_list_and_role_update():
         r_self = await client.patch(
             f"/api/admin/users/{int(admin.id)}",
             json={"role": "user"},
-            cookies={settings.COOKIE_NAME: admin_tok},
+            headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"},
         )
         assert r_self.status_code == 400
 

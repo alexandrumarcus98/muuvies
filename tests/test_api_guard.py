@@ -151,12 +151,12 @@ async def test_vault_routes_preserve_stealth_404_when_unauthenticated():
             (
                 "GET",
                 "/api/vault/status",
-                {"cookies": {settings.COOKIE_NAME: "tampered"}},
+                {"headers": {"Cookie": f"{settings.COOKIE_NAME}=tampered"}},
             ),
             (
                 "POST",
                 "/api/vault/unlock/passkey/options",
-                {"cookies": {settings.COOKIE_NAME: "tampered"}},
+                {"headers": {"Cookie": f"{settings.COOKIE_NAME}=tampered"}},
             ),
         ]
         for method, path, kwargs in probes:
@@ -245,10 +245,10 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
         # Unprotected private route caught by default-deny middleware
         assert (await client.get("/api/forgotten")).status_code == 401
         assert (
-            await client.get("/api/forgotten", cookies={settings.COOKIE_NAME: "tampered"})
+            await client.get("/api/forgotten", headers={"Cookie": f"{settings.COOKIE_NAME}=tampered"})
         ).status_code == 401
         assert (
-            await client.get("/api/forgotten", cookies={settings.COOKIE_NAME: valid_user_tok})
+            await client.get("/api/forgotten", headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"})
         ).status_code == 200
         assert (
             await client.get("/api/forgotten", headers={"Authorization": f"Bearer {valid_user_tok}"})
@@ -257,7 +257,7 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
         # StreamingResponse works transparently through pure ASGI middleware
         stream_res = await client.get(
             "/api/stream-chunk",
-            cookies={settings.COOKIE_NAME: valid_user_tok},
+            headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"},
         )
         assert stream_res.status_code == 200
         assert stream_res.content == b"chunk-1:chunk-2"
@@ -279,15 +279,15 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
         # /api/vault/x/* always returns 404 stealth without unlocked session (including no session)
         assert (await client.get("/api/vault/x/probe")).status_code == 404
         assert (
-            await client.get("/api/vault/x/probe", cookies={settings.COOKIE_NAME: valid_user_tok})
+            await client.get("/api/vault/x/probe", headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"})
         ).status_code == 404
         assert (
-            await client.get("/api/vault/x/probe", cookies={settings.COOKIE_NAME: expired_vault_tok})
+            await client.get("/api/vault/x/probe", headers={"Cookie": f"{settings.COOKIE_NAME}={expired_vault_tok}"})
         ).status_code == 404
 
         ok_vault = await client.get(
             "/api/vault/x/probe",
-            cookies={settings.COOKIE_NAME: valid_vault_tok},
+            headers={"Cookie": f"{settings.COOKIE_NAME}={valid_vault_tok}"},
         )
         assert ok_vault.status_code == 200
         assert ok_vault.json() == {"vault": "secret"}
