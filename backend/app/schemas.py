@@ -107,6 +107,7 @@ class PasskeyListResponse(BaseModel):
 class SearchRequest(BaseModel):
     query: str
     category: str = "All"  # All, Movies, TV Shows, Adult
+    format_filter: str = "all"  # all, 2160p, 1080p, 720p, 480p, vr, mp4, hevc
     ai_smart_search: bool = False
     deep: bool = False
     limit: int = 100
@@ -146,6 +147,7 @@ class SearchResultItem(BaseModel):
     ai_pick: bool = False
     ai_analysis: Optional[str] = None
     preview_token: Optional[str] = None
+    res: Optional[str] = None
 
 
 class AdultPreviewImage(BaseModel):
@@ -184,6 +186,7 @@ class CuratorCandidateInput(BaseModel):
 class CuratorRequest(BaseModel):
     query: str
     category: str = "All"
+    format_filter: str = "all"
     candidates: List[CuratorCandidateInput] = Field(default_factory=list)
 
 
@@ -196,6 +199,7 @@ class CuratorResponse(BaseModel):
 class SearchResponse(BaseModel):
     query: str
     category: str
+    format_filter: str = "all"
     total_results: int
     page: int = 1
     page_size: int = 20

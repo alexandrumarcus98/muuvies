@@ -105,7 +105,7 @@ body {
 .bp-pill-solid { background: var(--bp-ink); color: var(--bp-canvas); border: 1px solid var(--bp-ink); }
 .bp-pill-solid:hover:not(:disabled) { background: color-mix(in srgb, var(--bp-ink) 86%, var(--bp-canvas)); }
 .bp-pill-accent { background: var(--bp-red); color: var(--bp-on-red); border: 1px solid var(--bp-red); }
-.bp-pill-active { background: var(--bp-ink); color: var(--bp-canvas); border-color: var(--bp-ink); }
+.bp-pill-active { background: var(--bp-ink); color: var(--bp-canvas); border: 1px solid var(--bp-ink); }
 
 .bp-container { max-width: 1240px; margin: 0 auto; padding: 2rem clamp(1rem, 4vw, 3rem); }
 /* Surfaces: whitespace first, then a hairline, then a tinted well (no border).

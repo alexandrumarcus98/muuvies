@@ -13,12 +13,17 @@ _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
 _RES_2160_RE = re.compile(r"\b(?:2160p|4k|uhd)\b", re.IGNORECASE)
 _RES_1080_RE = re.compile(r"\b(?:1080p|fhd)\b", re.IGNORECASE)
+_RES_720_RE = re.compile(r"\b720p\b", re.IGNORECASE)
+_RES_480_RE = re.compile(r"\b(?:480p|360p|sd|dvdrip|web-?sd)\b", re.IGNORECASE)
+_RES_VR_RE = re.compile(r"\b(?:vr|vr180|180x180|360x180|sbs|oculus|gearvr)\b", re.IGNORECASE)
+_CODEC_HEVC_RE = re.compile(r"\b(?:hevc|x265|h\.?265)\b", re.IGNORECASE)
+_FORMAT_MP4_RE = re.compile(r"(?:\.mp4\b|\bmp4\b)", re.IGNORECASE)
 _HDR_DV_RE = re.compile(r"\b(?:2160p|4k|uhd|hdr10?\+?|dv|dovi|dolby\s*vision)\b", re.IGNORECASE)
 _GOOD_CODEC_RE = re.compile(r"(?:\.mp4\b|\bmp4\b|\bweb-?dl\b|\bwebdl\b|\baac\b|\be-?ac3\b|\beac-?3\b)", re.IGNORECASE)
 _BAD_CONTAINER_RE = re.compile(r"(?:\.(?:avi|wmv|iso)\b|\b(?:avi|wmv|iso)\b)", re.IGNORECASE)
 _HEAVY_REMUX_RE = re.compile(r"\b(?:remux|truehd|dts-?hd|dtshd)\b", re.IGNORECASE)
 _RELEASE_NOISE_TAIL_RE = re.compile(
-    r"\b(?:2160p|1080p|720p|480p|4k|uhd|remux|blu-?ray|bdrip|web-?dl|webrip|hdtv|"
+    r"\b(?:2160p|1080p|720p|480p|360p|4k|uhd|fhd|sd|60fps|vr180|sbs|xxx|remux|blu-?ray|bdrip|web-?dl|webrip|hdtv|"
     r"x264|x265|h\.?264|h\.?265|hevc|av1|hdr10?\+?|dv|dovi|atmos|truehd|dts-?hd|aac|eac3)\b.*$",
     re.IGNORECASE,
 )
@@ -77,6 +82,8 @@ _GAUSSIAN_PROFILES: Dict[Tuple[str, str], Tuple[float, float]] = {
     ("tv", "1080p"): (2.2, 1.4),
     ("adult", "2160p"): (4.0, 3.0),
     ("adult", "1080p"): (2.5, 1.8),
+    ("adult", "720p"): (1.5, 1.0),
+    ("adult", "480p"): (0.8, 0.6),
 }
 
 
@@ -124,9 +131,40 @@ def _normalize_category_bucket(category: str, item: Optional[Dict[str, Any]] = N
 
 
 def _detect_res_bucket(title: str) -> str:
-    if _RES_2160_RE.search(title or ""):
+    text = (title or "").replace("_", " ")
+    if _RES_2160_RE.search(text):
         return "2160p"
+    if _RES_1080_RE.search(text):
+        return "1080p"
+    if _RES_720_RE.search(text):
+        return "720p"
+    if _RES_480_RE.search(text):
+        return "480p"
     return "1080p"
+
+
+def matches_format_filter(item: Dict[str, Any], format_filter: str) -> bool:
+    """Return True if a release matches the requested format/resolution filter."""
+    fmt = (format_filter or "all").strip().lower()
+    if not fmt or fmt == "all":
+        return True
+    title = str(item.get("title") or "").replace("_", " ")
+    res_label = str(item.get("res") or "").lower()
+    if fmt == "2160p":
+        return bool(_RES_2160_RE.search(title) or "2160p" in res_label or "4k" in res_label)
+    if fmt == "1080p":
+        return bool(_RES_1080_RE.search(title) or "1080p" in res_label)
+    if fmt == "720p":
+        return bool(_RES_720_RE.search(title) or "720p" in res_label)
+    if fmt == "480p":
+        return bool(_RES_480_RE.search(title) or "480p" in res_label)
+    if fmt == "vr":
+        return bool(_RES_VR_RE.search(title) or "vr" in res_label)
+    if fmt == "mp4":
+        return bool(_FORMAT_MP4_RE.search(title))
+    if fmt == "hevc":
+        return bool(_CODEC_HEVC_RE.search(title))
+    return True
 
 
 def _is_private_tracker(indexer_name: str, item: Optional[Dict[str, Any]] = None) -> bool:
@@ -190,6 +228,14 @@ def _compute_relevance(query_tokens: List[str], title: str) -> float:
         title_tokens.add("2160p")
     if "2160p" in title_tokens or "uhd" in title_tokens:
         title_tokens.add("4k")
+    if "fhd" in title_tokens:
+        title_tokens.add("1080p")
+    if "1080p" in title_tokens:
+        title_tokens.add("fhd")
+    if "sd" in title_tokens or "dvdrip" in title_tokens:
+        title_tokens.add("480p")
+    if "480p" in title_tokens:
+        title_tokens.add("sd")
 
     q_set = set(query_tokens)
     matched = len(q_set & title_tokens)
@@ -216,7 +262,10 @@ def _compute_wsm_components(
     # 2. Dynamic Gaussian size (0.15)
     bucket = _normalize_category_bucket(category, item)
     res_bucket = _detect_res_bucket(title)
-    mu, sigma = _GAUSSIAN_PROFILES.get((bucket, res_bucket), (8.0, 4.5))
+    mu, sigma = _GAUSSIAN_PROFILES.get(
+        (bucket, res_bucket),
+        _GAUSSIAN_PROFILES.get((bucket, "1080p"), (8.0, 4.5)),
+    )
     if size_bytes > 0:
         size_gb = size_bytes / (1024 ** 3)
         size_score = math.exp(-0.5 * ((size_gb - mu) / sigma) ** 2)
@@ -225,12 +274,13 @@ def _compute_wsm_components(
 
     # 3. Calibrated Quality & Browser Direct-Play compatibility (0.15)
     compat = 0.60
-    bad_container = bool(_BAD_CONTAINER_RE.search(title))
-    if _GOOD_CODEC_RE.search(title):
+    clean_title = title.replace("_", " ")
+    bad_container = bool(_BAD_CONTAINER_RE.search(clean_title))
+    if _GOOD_CODEC_RE.search(clean_title):
         compat += 0.25
-    if not bad_container and _HDR_DV_RE.search(title):
+    if not bad_container and _HDR_DV_RE.search(clean_title):
         compat += 0.15
-    if _HEAVY_REMUX_RE.search(title):
+    if _HEAVY_REMUX_RE.search(clean_title):
         compat -= 0.30
     if bad_container:
         compat -= 0.55
@@ -460,7 +510,9 @@ def expand_deep_queries(
         variants.append(relaxed)
     elif _RES_2160_RE.search(primary) and "4k" in primary.lower():
         variants.append(_RES_2160_RE.sub("2160p", primary))
-    elif cat_bucket in ("movie", "tv") and not _RES_1080_RE.search(primary):
+    elif cat_bucket in ("movie", "tv", "adult") and not (
+        _RES_1080_RE.search(primary) or _RES_720_RE.search(primary) or _RES_480_RE.search(primary)
+    ):
         variants.append(f"{primary} 2160p")
 
     tokens = _tokenize(primary)

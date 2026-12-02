@@ -134,6 +134,47 @@ def test_bbcode_and_gallery_html_parsers_and_fail_closed_defaults(monkeypatch):
     assert ap_svc.get_preview_privacy_hosts() == ()
 
 
+def test_preview_parsers_upgrade_thumbnails_via_anchors_and_srcset():
+    gallery_html = """
+    <html><body>
+      <a href="https://cdn-cover.example/full/cover_hires.jpg">
+        <img src="https://cdn-cover.example/thumb/cover_small.jpg" />
+      </a>
+      <a href="https://evil-outside.example/payload.jpg">
+        <img srcset="https://cdn-shots.example/1s/s1_320.jpg 320w, https://cdn-shots.example/full/s1_1920.jpg 1920w" src="https://cdn-shots.example/1s/s1_320.jpg" />
+      </a>
+      <img data-full="https://cdn-shots.example/big/s2_full.webp" src="https://cdn-shots.example/thumb/s2_t.jpg" />
+    </body></html>
+    """
+    imgs = ap_svc.parse_gallery_preview_images(
+        gallery_html,
+        "https://gallery-vault.example/torrents/details/9001",
+        cover_hint="cdn-cover.example/",
+        shot_hint="cdn-shots.example/",
+    )
+    assert imgs[0] == {"url": "https://cdn-cover.example/full/cover_hires.jpg", "role": "cover"}
+    assert imgs[1] == {"url": "https://cdn-shots.example/full/s1_1920.jpg", "role": "shot"}
+    assert imgs[2] == {"url": "https://cdn-shots.example/big/s2_full.webp", "role": "shot"}
+
+    bbcode_html = """
+    <html><body>
+      <div class="post_body">
+        <a href="https://i99.img-host.example/big/2026/01/cover_full.jpg">
+          <var class="postImg" title="https://i99.img-host.example/thumb/2026/01/cover_t.jpg"></var>
+        </a>
+        <a href="https://i99.img-host.example/orig/2026/01/shot1_orig.png">
+          <img class="postImg" src="https://i99.img-host.example/thumb/2026/01/shot1_t.png" />
+        </a>
+      </div>
+    </body></html>
+    """
+    bb_imgs = ap_svc.parse_bbcode_preview_images(bbcode_html, "https://forum-vault.example/forum/viewtopic.php?t=2002")
+    assert bb_imgs == [
+        {"url": "https://i99.img-host.example/big/2026/01/cover_full.jpg", "role": "cover"},
+        {"url": "https://i99.img-host.example/orig/2026/01/shot1_orig.png", "role": "shot"},
+    ]
+
+
 @pytest.mark.asyncio
 async def test_preview_routes_unauthenticated_stealth_404_and_cors_preflight():
     origin = f"https://media.{settings.DOMAIN}"
@@ -211,7 +252,8 @@ async def test_search_preview_token_not_cached_and_bounded_by_vault_exp(monkeypa
         # Unlock vault
         unlock = await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
         assert unlock.status_code == 200
-        unlocked_cookie = client.cookies.get(settings.COOKIE_NAME)
+        # httpx >= 0.29 preserves RFC 6265 quotes emitted by SimpleCookie around base64 '=' padding.
+        unlocked_cookie = (client.cookies.get(settings.COOKIE_NAME) or "").strip('"')
         from backend.app.security import decode_session_token
 
         session_payload = decode_session_token(unlocked_cookie)
@@ -627,3 +669,38 @@ async def test_adult_grab_skips_cross_seed_and_blocks_whisparr_route(monkeypatch
         )
         assert movie_res.status_code == 200
         cs_mock.assert_awaited_once_with(info_hash="e" * 40)
+
+
+def test_parser_fallback_on_disallowed_attr_and_preserves_upgraded_cover_role(monkeypatch):
+    """Fallback to allowlisted src when data-full is disallowed, and preserve cover role after link upgrade."""
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_SOURCES_JSON", _TEST_PREVIEW_SOURCES)
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_HOSTS", _TEST_IMAGE_HOSTS)
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS", _TEST_IMAGE_SUBDOMAIN_HOSTS)
+    ap_svc.clear_preview_caches()
+
+    bb_html = (
+        '<div class="post_body">'
+        '<img data-full="https://evil-outside.example/full.jpg" src="https://cdn-shots.example/1s/s1.jpg">'
+        "</div>"
+    )
+    bb_res = ap_svc.parse_bbcode_preview_images(bb_html, "https://forum-vault.example/thread-1.html")
+    assert [img["url"] for img in bb_res] == ["https://cdn-shots.example/1s/s1.jpg"]
+
+    shot_tags = "".join(
+        f'<img src="https://cdn-shots.example/1s/s{i}.jpg">'
+        for i in range(1, 6)
+    )
+    gal_html = (
+        f"<div>{shot_tags}"
+        '<a href="https://cdn-cover.example/full/c01.jpg">'
+        '<img data-full="https://evil-outside.example/bad.jpg" src="https://cdn-cover.example/p/c01.jpg">'
+        "</a></div>"
+    )
+    gal_res = ap_svc.parse_gallery_preview_images(
+        gal_html,
+        "https://gallery-vault.example/item/1",
+        cover_hint="cdn-cover.example/p/",
+        shot_hint="cdn-shots.example/1s/",
+    )
+    assert gal_res[0] == {"url": "https://cdn-cover.example/full/c01.jpg", "role": "cover"}
+    assert len(gal_res) == 5

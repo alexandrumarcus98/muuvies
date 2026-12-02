@@ -20,10 +20,15 @@ CATEGORY_MAP = {
 
 _RES_4K_RE = re.compile(r"\b4k\b", re.IGNORECASE)
 _RES_2160P_RE = re.compile(r"\b2160p\b", re.IGNORECASE)
+_ANY_2160_RE = re.compile(r"\b(?:2160p|4k|uhd)\b", re.IGNORECASE)
+_ANY_1080_RE = re.compile(r"\b(?:1080p|fhd)\b", re.IGNORECASE)
+_ANY_720_RE = re.compile(r"\b720p\b", re.IGNORECASE)
+_ANY_480_RE = re.compile(r"\b(?:480p|360p|sd)\b", re.IGNORECASE)
+_ANY_VR_RE = re.compile(r"\b(?:vr|vr180|sbs)\b", re.IGNORECASE)
 
 
-def expand_resolution_queries(query: str) -> List[str]:
-    """Expand standalone 4K / 2160p terms so both tagging conventions are queried."""
+def expand_resolution_queries(query: str, format_filter: str = "all") -> List[str]:
+    """Expand 4K/2160p and optional format filter terms so tracker tagging conventions match."""
     q = (query or "").strip()
     if not q:
         return []
@@ -38,6 +43,26 @@ def expand_resolution_queries(query: str) -> List[str]:
         alt = _RES_2160P_RE.sub("4K", q)
         if alt not in variants:
             variants.append(alt)
+
+    fmt = (format_filter or "all").strip().lower()
+    extra: List[str] = []
+    if fmt == "2160p" and not _ANY_2160_RE.search(q):
+        extra = [f"{q} 2160p", f"{q} 4K"]
+    elif fmt == "1080p" and not _ANY_1080_RE.search(q):
+        extra = [f"{q} 1080p"]
+    elif fmt == "720p" and not _ANY_720_RE.search(q):
+        extra = [f"{q} 720p"]
+    elif fmt == "480p" and not _ANY_480_RE.search(q):
+        extra = [f"{q} 480p", f"{q} SD"]
+    elif fmt == "vr" and not _ANY_VR_RE.search(q):
+        extra = [f"{q} VR"]
+
+    if extra:
+        ordered: List[str] = []
+        for cand in [*extra, *variants]:
+            if cand not in ordered:
+                ordered.append(cand)
+        return ordered
     return variants
 
 
@@ -139,10 +164,13 @@ class ProwlarrClient:
                     entries = self._indexer_cache[1]
 
         wanted = set(categories)
+        include_adult_markers = 6000 in wanted
         return [
             idx_id
-            for idx_id, _name, buckets in entries
-            if not buckets or (buckets & wanted)
+            for idx_id, name, buckets in entries
+            if not buckets
+            or (buckets & wanted)
+            or (include_adult_markers and (matches_adult_marker(name) or canonical_preview_indexer(name) is not None))
         ]
 
     async def _fetch_search_items(
@@ -217,6 +245,7 @@ class ProwlarrClient:
                     for c in categories_list
                 )
                 or matches_adult_marker(str(item.get("indexer") or ""))
+                or canonical_preview_indexer(str(item.get("indexer") or "")) is not None
             )
             if is_adult and not vault_unlocked:
                 continue
@@ -271,6 +300,7 @@ class ProwlarrClient:
         category: str = "All",
         vault_unlocked: bool = False,
         limit: int = 100,
+        format_filter: str = "all",
     ) -> List[Dict[str, Any]]:
         """Queries Prowlarr per-indexer in parallel for resilient partial results and enforces Adult Vault stealth mode."""
         if category == "Movies":
@@ -286,17 +316,23 @@ class ProwlarrClient:
             if vault_unlocked:
                 categories.append(6000)
 
-        query_variants = expand_resolution_queries(query)
+        query_variants = expand_resolution_queries(query, format_filter=format_filter)
         if not query_variants:
             return []
 
         indexer_ids = await self._get_enabled_indexer_ids(categories)
+        sem = asyncio.Semaphore(6)
+
+        async def _bounded_fetch(**kwargs: Any) -> List[Dict[str, Any]]:
+            async with sem:
+                return await self._fetch_search_items(**kwargs)
+
         tasks = []
         if indexer_ids:
             for idx_id in indexer_ids:
                 for q in query_variants:
                     tasks.append(
-                        self._fetch_search_items(
+                        _bounded_fetch(
                             query=q,
                             categories=categories,
                             limit=limit,
@@ -307,7 +343,7 @@ class ProwlarrClient:
         else:
             for q in query_variants:
                 tasks.append(
-                    self._fetch_search_items(
+                    _bounded_fetch(
                         query=q,
                         categories=categories,
                         limit=limit,

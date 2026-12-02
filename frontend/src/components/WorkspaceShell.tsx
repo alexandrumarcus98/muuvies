@@ -523,6 +523,7 @@ export default function WorkspaceShell({
             queue={queue}
             loading={queueLoading}
             telemetry={telemetry}
+            vaultUnlocked={vaultUnlocked}
             onRefresh={() => void fetchTelemetryAndQueue()}
             onOpenPlayer={handleOpenPlayer}
           />
