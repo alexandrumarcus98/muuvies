@@ -6,7 +6,7 @@ from datetime import timedelta, timezone
 from typing import Union
 from urllib.parse import urlparse
 from fastapi import Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import ORJSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import select, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -515,7 +515,7 @@ async def login(
 
     if settings.REQUIRE_EMAIL_VERIFICATION and user.email_verified_at is None:
         login_limiter.reset(ip)
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content={"detail": "Email not verified", "code": "EMAIL_UNVERIFIED"},
         )
@@ -809,7 +809,7 @@ async def passkey_login_verify(
 
     if settings.REQUIRE_EMAIL_VERIFICATION and user.email_verified_at is None:
         login_limiter.reset(ip)
-        return ORJSONResponse(
+        return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content={"detail": "Email not verified", "code": "EMAIL_UNVERIFIED"},
         )

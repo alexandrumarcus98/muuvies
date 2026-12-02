@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException, Response, status
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 
 from backend.app.routers._access import vault_router
 from backend.app.schemas import AdultPreviewImage, AdultPreviewResponse
@@ -130,5 +130,5 @@ async def get_adult_preview_images(
         for img in images
     ]
     res_body = AdultPreviewResponse(images=out_images, source=indexer)
-    return ORJSONResponse(content=res_body.model_dump(), headers=_PREVIEW_HEADERS)
+    return JSONResponse(content=res_body.model_dump(mode="json"), headers=_PREVIEW_HEADERS)
 
