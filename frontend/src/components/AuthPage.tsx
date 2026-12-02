@@ -7,6 +7,41 @@ import {
   serializeAuthenticationCredential,
 } from '../lib/passkeys';
 import type { AuthActionResponse, ThemeMode } from '../types/api';
+import { MoonIcon, SunIcon } from './Icons';
+import '../styles/auth.css';
+
+const POSTER_WALL_STILLS: readonly string[] = [
+  '/static/media/ribbon/red-metropolis.jpg',
+  '/static/media/ribbon/bw-nosferatu.jpg',
+  '/static/media/ribbon/red-general.jpg',
+  '/static/media/ribbon/bw-caligari.jpg',
+  '/static/media/ribbon/bw-moon.jpg',
+  '/static/media/ribbon/red-safety-last.jpg',
+  '/static/media/ribbon/bw-metropolis.jpg',
+  '/static/media/ribbon/red-nosferatu.jpg',
+  '/static/media/ribbon/bw-general.jpg',
+  '/static/media/ribbon/red-caligari.jpg',
+  '/static/media/ribbon/red-moon.jpg',
+  '/static/media/ribbon/bw-safety-last.jpg',
+];
+
+function useIsDesktopWall(): boolean {
+  const [matches, setMatches] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(min-width: 900px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia('(min-width: 900px)');
+    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
+    setMatches(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+
+  return matches;
+}
 
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
@@ -110,6 +145,7 @@ export default function AuthPage({
   const [statusMessage, setStatusMessage] = useState('');
 
   const passkeySupported = isPasskeySupported();
+  const showPosterWall = useIsDesktopWall();
 
   useEffect(() => {
     if (!allowRegistration && mode === 'register') {
@@ -343,100 +379,82 @@ export default function AuthPage({
           : 'Sign in';
 
   return (
-    <div className="bp-shell">
-      <header className="bp-nav">
-        <a href="/" className="bp-brand">
-          <span className="bp-brand-dot" aria-hidden="true" />
-          <span>Muuvies</span>
-        </a>
-        <nav className="bp-nav-actions" aria-label="Authentication navigation">
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="bp-pill bp-pill-ghost"
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-          >
-            {theme === 'dark' ? 'Light' : 'Dark'}
-          </button>
-          <a href="/" className="bp-pill bp-pill-ghost">
-            Home
-          </a>
-        </nav>
-      </header>
+    <div className="auth-page">
+      {showPosterWall && (
+        <div className="auth-wall" aria-hidden="true">
+          <div className="auth-wall-grid">
+            {POSTER_WALL_STILLS.map((src) => (
+              <div key={src} className="auth-wall-tile">
+                <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />
+              </div>
+            ))}
+          </div>
+          <div className="auth-wall-scrim" />
+        </div>
+      )}
 
-      <main className="bp-container" style={{ maxWidth: 520 }}>
-        <section className="bp-card">
-          <p className="bp-kicker" style={{ marginBottom: '0.5rem' }}>
-            Access
-          </p>
-          <h1 className="bp-slider-title" style={{ fontSize: 'clamp(1.75rem, 4vw, 2.5rem)' }}>
-            {heading}
-          </h1>
-          <p className="bp-muted" style={{ marginTop: 0, marginBottom: '1.25rem' }}>
-            {subtitle}
-          </p>
+      <main className="auth-panel">
+        <div className="auth-body">
+          <header className="auth-header">
+            <a href="/" className="bp-brand auth-brand">
+              <span className="bp-brand-dot" aria-hidden="true" />
+              <span>Muuvies</span>
+            </a>
+            <h1 className="bp-page-title">{heading}</h1>
+            <p className="auth-subtitle">{subtitle}</p>
+          </header>
 
-          {(mode === 'login' || (mode === 'register' && allowRegistration)) && (
-            <div className="bp-nav-actions" style={{ marginBottom: '1.25rem' }}>
+          {allowRegistration && (mode === 'login' || mode === 'register') && (
+            <div className="bp-segmented auth-mode-tabs" role="tablist" aria-label="Authentication mode">
               <button
                 type="button"
-                className={`bp-pill ${mode === 'login' ? 'bp-pill-active' : 'bp-pill-ghost'}`}
+                role="tab"
+                aria-selected={mode === 'login'}
+                className={`bp-seg-btn ${mode === 'login' ? 'is-active' : ''}`}
                 onClick={() => switchMode('login')}
               >
                 Sign in
               </button>
-              {allowRegistration && (
-                <button
-                  type="button"
-                  className={`bp-pill ${mode === 'register' ? 'bp-pill-active' : 'bp-pill-ghost'}`}
-                  onClick={() => switchMode('register')}
-                >
-                  Register
-                </button>
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'register'}
+                className={`bp-seg-btn ${mode === 'register' ? 'is-active' : ''}`}
+                onClick={() => switchMode('register')}
+              >
+                Register
+              </button>
             </div>
           )}
 
           {verifiedBanner && (
-            <div
-              className="bp-alert"
-              role="status"
-              style={{ borderColor: 'var(--bp-ok)', background: 'rgba(46, 125, 84, 0.12)', marginBottom: '1rem' }}
-            >
+            <div className="bp-alert auth-alert-ok" role="status">
               Email verified. You can sign in now.
             </div>
           )}
 
           {verificationSentEmail && (
-            <div
-              className="bp-alert"
-              role="status"
-              style={{ borderColor: 'var(--bp-ok)', background: 'rgba(46, 125, 84, 0.12)', marginBottom: '1rem' }}
-            >
+            <div className="bp-alert auth-alert-ok" role="status">
               Verification link sent to <strong>{verificationSentEmail}</strong>. Check your inbox before signing in.
             </div>
           )}
 
           {statusMessage && (
-            <div
-              className="bp-alert"
-              role="status"
-              style={{ borderColor: 'var(--bp-ok)', background: 'rgba(46, 125, 84, 0.12)', marginBottom: '1rem' }}
-            >
+            <div className="bp-alert auth-alert-ok" role="status">
               {statusMessage}
             </div>
           )}
 
           {error && (
-            <div className="bp-alert" role="alert" style={{ marginBottom: '1rem' }}>
+            <div className="bp-alert" role="alert">
               {error}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="bp-list">
+          <form onSubmit={handleSubmit} className="auth-form">
             {(mode === 'login' || mode === 'register') && (
-              <div>
-                <label htmlFor="auth-username" className="bp-kicker" style={{ display: 'block', marginBottom: '0.4rem' }}>
+              <div className="auth-field">
+                <label htmlFor="auth-username" className="bp-kicker">
                   Username
                 </label>
                 <input
@@ -452,8 +470,8 @@ export default function AuthPage({
             )}
 
             {(mode === 'register' || mode === 'forgot') && (
-              <div>
-                <label htmlFor="auth-email" className="bp-kicker" style={{ display: 'block', marginBottom: '0.4rem' }}>
+              <div className="auth-field">
+                <label htmlFor="auth-email" className="bp-kicker">
                   Email
                 </label>
                 <input
@@ -469,15 +487,14 @@ export default function AuthPage({
             )}
 
             {(mode === 'login' || mode === 'register' || mode === 'reset') && (
-              <div>
-                <div className="bp-row" style={{ marginBottom: '0.4rem' }}>
+              <div className="auth-field">
+                <div className="auth-field-head">
                   <label htmlFor="auth-password" className="bp-kicker">
                     {mode === 'reset' ? 'New password' : 'Password'}
                   </label>
                   <button
                     type="button"
-                    className="bp-tag"
-                    style={{ background: 'transparent', color: 'var(--bp-muted)', cursor: 'pointer' }}
+                    className="auth-toggle-pw"
                     onClick={() => setShowPassword((prev) => !prev)}
                   >
                     {showPassword ? 'Hide' : 'Show'}
@@ -497,8 +514,8 @@ export default function AuthPage({
             )}
 
             {mode === 'reset' && (
-              <div>
-                <label htmlFor="auth-confirm-password" className="bp-kicker" style={{ display: 'block', marginBottom: '0.4rem' }}>
+              <div className="auth-field">
+                <label htmlFor="auth-confirm-password" className="bp-kicker">
                   Confirm password
                 </label>
                 <input
@@ -515,8 +532,8 @@ export default function AuthPage({
             )}
 
             {mode === 'register' && (inviteRequired || inviteCode.length > 0) && (
-              <div>
-                <label htmlFor="auth-invite" className="bp-kicker" style={{ display: 'block', marginBottom: '0.4rem' }}>
+              <div className="auth-field">
+                <label htmlFor="auth-invite" className="bp-kicker">
                   Invite code{inviteRequired ? '' : ' (optional)'}
                 </label>
                 <input
@@ -530,61 +547,33 @@ export default function AuthPage({
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={loading || passkeyLoading}
-              className="bp-pill bp-pill-solid"
-              style={{ width: '100%', height: 48, marginTop: '0.25rem' }}
-            >
-              {submitLabel}
-            </button>
+            <div className="auth-actions">
+              <button
+                type="submit"
+                disabled={loading || passkeyLoading}
+                className="bp-pill bp-pill-solid auth-btn-full"
+              >
+                {submitLabel}
+              </button>
+
+              {mode === 'login' && passkeySupported && (
+                <button
+                  type="button"
+                  disabled={passkeyLoading || loading}
+                  onClick={handlePasskeyLogin}
+                  className="bp-pill bp-pill-ghost auth-btn-full"
+                >
+                  {passkeyLoading ? 'Waiting for passkey…' : 'Sign in with passkey'}
+                </button>
+              )}
+            </div>
           </form>
 
-          {mode === 'login' && passkeySupported && (
-            <>
-              <hr className="bp-hr" />
-              <button
-                type="button"
-                disabled={passkeyLoading || loading}
-                onClick={handlePasskeyLogin}
-                className="bp-pill bp-pill-ghost"
-                style={{ width: '100%', height: 48 }}
-              >
-                {passkeyLoading ? 'Waiting for passkey…' : 'Sign in with passkey'}
-              </button>
-            </>
-          )}
-
-          {(showResend || Boolean(verificationSentEmail)) && (
-            <>
-              <hr className="bp-hr" />
-              <form onSubmit={handleResendVerification} className="bp-list">
-                <p className="bp-kicker">Resend verification email</p>
-                <input
-                  type="email"
-                  className="bp-input"
-                  placeholder="you@example.com"
-                  value={resendEmail}
-                  onChange={(e) => setResendEmail(e.target.value)}
-                  required
-                />
-                <button
-                  type="submit"
-                  disabled={resendLoading}
-                  className="bp-pill bp-pill-ghost"
-                >
-                  {resendLoading ? 'Sending…' : 'Resend verification'}
-                </button>
-              </form>
-            </>
-          )}
-
-          <hr className="bp-hr" />
-          <div className="bp-row">
+          <div className="auth-forgot-wrap">
             {mode === 'login' ? (
               <button
                 type="button"
-                className="bp-pill bp-pill-ghost"
+                className="auth-accent-link"
                 onClick={() => switchMode('forgot')}
               >
                 Forgot password?
@@ -592,14 +581,53 @@ export default function AuthPage({
             ) : (
               <button
                 type="button"
-                className="bp-pill bp-pill-ghost"
+                className="auth-accent-link"
                 onClick={() => switchMode('login')}
               >
-                ← BACK TO SIGN IN
+                Back to sign in
               </button>
             )}
           </div>
-        </section>
+
+          {(showResend || Boolean(verificationSentEmail)) && (
+            <form onSubmit={handleResendVerification} className="auth-resend">
+              <label htmlFor="auth-resend-email" className="bp-kicker">
+                Resend verification email
+              </label>
+              <input
+                id="auth-resend-email"
+                type="email"
+                className="bp-input"
+                placeholder="you@example.com"
+                value={resendEmail}
+                onChange={(e) => setResendEmail(e.target.value)}
+                required
+              />
+              <button
+                type="submit"
+                disabled={resendLoading}
+                className="bp-pill bp-pill-ghost auth-btn-full"
+              >
+                {resendLoading ? 'Sending…' : 'Resend verification'}
+              </button>
+            </form>
+          )}
+        </div>
+
+        <footer className="auth-footer">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="auth-footer-link"
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          >
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+          </button>
+          <a href="/" className="auth-footer-link">
+            Home
+          </a>
+        </footer>
       </main>
     </div>
   );

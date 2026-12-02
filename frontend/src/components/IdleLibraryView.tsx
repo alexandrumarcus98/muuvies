@@ -83,7 +83,7 @@ export default function IdleLibraryView({
     return (
       <div style={{ marginTop: '2rem' }}>
         <div className="bp-row" style={{ marginBottom: '0.85rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.25rem', letterSpacing: '-0.02em' }}>{title}</h2>
+          <h2 className="bp-section-title">{title}</h2>
           {typeof total === 'number' && <span className="bp-kicker">{total} items</span>}
         </div>
         <div className="bp-grid-3">
@@ -131,7 +131,7 @@ export default function IdleLibraryView({
 
                 <button
                   type="button"
-                  className="bp-pill bp-pill-solid"
+                  className="bp-pill bp-pill-ghost"
                   onMouseEnter={() => onPrefetchManifest(idStr)}
                   onFocus={() => onPrefetchManifest(idStr)}
                   onClick={() => onOpenPlayer(idStr, item.title)}
@@ -151,7 +151,7 @@ export default function IdleLibraryView({
       {continueWatching.length > 0 && (
         <div style={{ marginTop: '1rem' }}>
           <div className="bp-row" style={{ marginBottom: '0.85rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1.25rem', letterSpacing: '-0.02em' }}>Continue watching</h2>
+            <h2 className="bp-section-title">Continue watching</h2>
             <span className="bp-kicker">{continueWatching.length} IN PROGRESS</span>
           </div>
           <div className="bp-grid-3">
@@ -187,7 +187,7 @@ export default function IdleLibraryView({
                   </div>
                   <button
                     type="button"
-                    className="bp-pill bp-pill-solid"
+                    className="bp-pill bp-pill-ghost"
                     onMouseEnter={() => onPrefetchManifest(item.item_id)}
                     onFocus={() => onPrefetchManifest(item.item_id)}
                     onClick={() => onOpenPlayer(item.item_id, item.title)}
@@ -226,7 +226,7 @@ export default function IdleLibraryView({
       {history.length > 0 && (
         <div style={{ marginTop: '2rem' }}>
           <div className="bp-row" style={{ marginBottom: '0.85rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1.25rem', letterSpacing: '-0.02em' }}>Recent grabs</h2>
+            <h2 className="bp-section-title">Recent grabs</h2>
             <span className="bp-kicker">Click to search</span>
           </div>
           <div className="bp-card" style={{ padding: '0.75rem' }}>

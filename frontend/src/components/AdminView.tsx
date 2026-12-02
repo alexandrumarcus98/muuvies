@@ -68,7 +68,7 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
       <div className="bp-card">
         <div className="bp-row">
           <div>
-            <h2 style={{ margin: 0, fontSize: '1.25rem', letterSpacing: '-0.02em' }}>Users and access</h2>
+            <h2 className="bp-section-title">Users and access</h2>
             <p className="bp-muted" style={{ margin: '0.25rem 0 0', fontSize: 14 }}>
               {users.length} {users.length === 1 ? 'account' : 'accounts'} · {activeCount} active · {adminCount}{' '}
               {adminCount === 1 ? 'admin' : 'admins'}
