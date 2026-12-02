@@ -151,17 +151,25 @@ def init_sentry(dsn: Optional[str]) -> bool:
     if not cleaned_dsn:
         return False
 
-    sentry_sdk.init(
-        dsn=cleaned_dsn,
-        traces_sample_rate=0.2,
-        send_default_pii=False,
-        before_send=scrub_sentry_event,
-        before_send_transaction=scrub_sentry_transaction,
-        integrations=[
+    from sentry_sdk.consts import DEFAULT_OPTIONS
+
+    init_kwargs: Dict[str, Any] = {
+        "dsn": cleaned_dsn,
+        "traces_sample_rate": 0.2,
+        "before_send": scrub_sentry_event,
+        "integrations": [
             StarletteIntegration(),
             FastApiIntegration(),
         ],
-    )
-    logger.info("Sentry observability initialized (send_default_pii=False, traces_sample_rate=0.2)")
+    }
+    if "send_default_pii" in DEFAULT_OPTIONS and "data_collection" not in DEFAULT_OPTIONS:
+        init_kwargs["send_default_pii"] = False
+    if "before_send_transaction" in DEFAULT_OPTIONS:
+        init_kwargs["before_send_transaction"] = scrub_sentry_transaction
+    elif "before_send_span" in DEFAULT_OPTIONS:
+        init_kwargs["before_send_span"] = scrub_sentry_transaction
+
+    sentry_sdk.init(**init_kwargs)
+    logger.info("Sentry observability initialized (traces_sample_rate=0.2)")
     return True
 
