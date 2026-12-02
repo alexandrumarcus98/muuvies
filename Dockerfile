@@ -1,13 +1,13 @@
 FROM node:26-alpine AS frontend-builder
 
 WORKDIR /build/frontend
-RUN corepack enable
+RUN npm install -g pnpm@12
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm build
 
-FROM python:3.13-slim-bookworm
+FROM python:3.15-slim-trixie
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
