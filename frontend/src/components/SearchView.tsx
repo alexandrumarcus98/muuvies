@@ -165,6 +165,16 @@ export default function SearchView({
   const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
   const [expandedPreviewGuid, setExpandedPreviewGuid] = useState<string | null>(null);
 
+  // Floating hover preview popover state
+  const [hoverPreview, setHoverPreview] = useState<{
+    guid: string;
+    title: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const hoverOpenTimerRef = useRef<number | null>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
+
   // Lightbox state
   const [lightbox, setLightbox] = useState<{
     guid: string;
@@ -253,6 +263,7 @@ export default function SearchView({
 
       setSuggestOpen(false);
       setActiveSuggestIdx(-1);
+      setHoverPreview(null);
       setSearching(true);
       setSearchError(null);
       setAiRanking(null);
@@ -319,6 +330,15 @@ export default function SearchView({
     setPreviewLoading({});
     setPreviewErrors({});
     setExpandedPreviewGuid(null);
+    setHoverPreview(null);
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
     setLightbox(null);
 
     // Library suggestions carry no category, so drop them all and let the next
@@ -432,7 +452,7 @@ export default function SearchView({
     };
   }, [activeSuggestIdx, suggestOpen, suggestions, category, formatFilter, sortBy, deep]);
 
-  // Cleanup all aborts on unmount
+  // Cleanup all aborts and hover timers on unmount
   useEffect(() => {
     return () => {
       searchAbortRef.current?.abort();
@@ -440,20 +460,15 @@ export default function SearchView({
       prefetchAbortRef.current?.abort();
       previewAbortMapRef.current.forEach((ctrl) => ctrl.abort());
       previewAbortMapRef.current.clear();
+      if (hoverOpenTimerRef.current !== null) window.clearTimeout(hoverOpenTimerRef.current);
+      if (hoverCloseTimerRef.current !== null) window.clearTimeout(hoverCloseTimerRef.current);
     };
   }, []);
 
-  const handleLoadPreview = useCallback(
+  const fetchPreviewForItem = useCallback(
     async (item: SearchResultItem) => {
       if (!vaultUnlocked || !item.preview_token) return;
-
-      if (expandedPreviewGuid === item.guid && previewsByGuid[item.guid]) {
-        setExpandedPreviewGuid(null);
-        return;
-      }
-
-      setExpandedPreviewGuid(item.guid);
-      if (previewsByGuid[item.guid]?.length) return;
+      if (previewsByGuid[item.guid]?.length || previewLoading[item.guid]) return;
 
       previewAbortMapRef.current.get(item.guid)?.abort();
       const controller = new AbortController();
@@ -488,8 +503,85 @@ export default function SearchView({
         }
       }
     },
-    [vaultUnlocked, expandedPreviewGuid, previewsByGuid],
+    [vaultUnlocked, previewsByGuid, previewLoading],
   );
+
+  const clearHoverTimers = useCallback(() => {
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleHoverPreview = useCallback(
+    (item: SearchResultItem, anchorEl: HTMLElement) => {
+      if (!vaultUnlocked || !item.preview_token) return;
+      clearHoverTimers();
+      const rect = anchorEl.getBoundingClientRect();
+      const cardWidth = 340;
+      const cardHeight = 290;
+      const x = Math.max(12, Math.min(rect.left + 24, window.innerWidth - cardWidth - 16));
+      const preferBelow = rect.bottom + cardHeight + 16 <= window.innerHeight;
+      const y = preferBelow
+        ? rect.bottom + 8
+        : Math.max(12, rect.top - cardHeight - 8);
+      const delay = previewsByGuid[item.guid]?.length ? 120 : 320;
+      hoverOpenTimerRef.current = window.setTimeout(() => {
+        setHoverPreview({ guid: item.guid, title: item.title, x, y });
+        void fetchPreviewForItem(item);
+      }, delay);
+    },
+    [vaultUnlocked, clearHoverTimers, previewsByGuid, fetchPreviewForItem],
+  );
+
+  const scheduleHoverClose = useCallback(() => {
+    if (hoverOpenTimerRef.current !== null) {
+      window.clearTimeout(hoverOpenTimerRef.current);
+      hoverOpenTimerRef.current = null;
+    }
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+    }
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setHoverPreview(null);
+    }, 160);
+  }, []);
+
+  const handleLoadPreview = useCallback(
+    async (item: SearchResultItem) => {
+      if (!vaultUnlocked || !item.preview_token) return;
+      clearHoverTimers();
+      setHoverPreview(null);
+
+      if (expandedPreviewGuid === item.guid && previewsByGuid[item.guid]) {
+        setExpandedPreviewGuid(null);
+        return;
+      }
+
+      setExpandedPreviewGuid(item.guid);
+      await fetchPreviewForItem(item);
+    },
+    [vaultUnlocked, expandedPreviewGuid, previewsByGuid, clearHoverTimers, fetchPreviewForItem],
+  );
+
+  // Dismiss hover preview on scroll or Escape
+  useEffect(() => {
+    if (!hoverPreview) return;
+    const onScroll = () => setHoverPreview(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHoverPreview(null);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [hoverPreview]);
 
   // Lightbox keyboard navigation
   useEffect(() => {
@@ -959,7 +1051,17 @@ export default function SearchView({
                     }}
                     className={`ws-result${isRecommended ? ' is-pick' : ''}`}
                   >
-                    <div className="ws-result-main">
+                    <div
+                      className={`ws-result-main${canPreview ? ' has-preview-hover' : ''}`}
+                      onPointerEnter={(e) => {
+                        if (e.pointerType !== 'mouse' || !canPreview || isPreviewExpanded) return;
+                        scheduleHoverPreview(item, e.currentTarget);
+                      }}
+                      onPointerLeave={(e) => {
+                        if (e.pointerType !== 'mouse' || !canPreview) return;
+                        scheduleHoverClose();
+                      }}
+                    >
                       <h3 className="ws-result-title" title={compact ? item.title : undefined}>
                         <span className="ws-title-name">{titleName}</span>
                         {titleTail && <span className="ws-title-tail">{titleTail}</span>}
@@ -1125,6 +1227,83 @@ export default function SearchView({
           )}
         </div>
       )}
+
+      {hoverPreview && vaultUnlocked && !lightbox && (() => {
+        const hoverImgs = previewsByGuid[hoverPreview.guid] || [];
+        const hoverLoading = Boolean(previewLoading[hoverPreview.guid]);
+        const hoverErr = previewErrors[hoverPreview.guid];
+        return (
+          <div
+            className="ws-hover-preview"
+            role="tooltip"
+            style={{ left: hoverPreview.x, top: hoverPreview.y }}
+            onPointerEnter={clearHoverTimers}
+            onPointerLeave={scheduleHoverClose}
+          >
+            {hoverLoading && (
+              <div className="ws-hover-preview-empty">Loading preview…</div>
+            )}
+            {!hoverLoading && hoverErr && (
+              <div className="ws-hover-preview-empty">{hoverErr}</div>
+            )}
+            {!hoverLoading && !hoverErr && hoverImgs.length === 0 && (
+              <div className="ws-hover-preview-empty">No preview images found.</div>
+            )}
+            {!hoverLoading && !hoverErr && hoverImgs.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="ws-hover-preview-cover"
+                  onClick={() => {
+                    setHoverPreview(null);
+                    setLightbox({
+                      guid: hoverPreview.guid,
+                      title: hoverPreview.title,
+                      images: hoverImgs,
+                      index: 0,
+                    });
+                  }}
+                >
+                  <img
+                    src={`/api/vault/x/preview/img/${encodeURIComponent(hoverImgs[0].id)}`}
+                    alt={`${hoverPreview.title} preview cover`}
+                    referrerPolicy="no-referrer"
+                  />
+                  <span className="ws-preview-badge">
+                    {hoverImgs.length > 1 ? `1 / ${hoverImgs.length} · Click to zoom` : 'Click to zoom'}
+                  </span>
+                </button>
+                {hoverImgs.length > 1 && (
+                  <div className="ws-hover-preview-thumbs">
+                    {hoverImgs.slice(1, 5).map((img, i) => (
+                      <button
+                        key={img.id}
+                        type="button"
+                        className="ws-hover-preview-thumb"
+                        onClick={() => {
+                          setHoverPreview(null);
+                          setLightbox({
+                            guid: hoverPreview.guid,
+                            title: hoverPreview.title,
+                            images: hoverImgs,
+                            index: i + 1,
+                          });
+                        }}
+                      >
+                        <img
+                          src={`/api/vault/x/preview/img/${encodeURIComponent(img.id)}`}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {lightbox && vaultUnlocked && (
         <div
