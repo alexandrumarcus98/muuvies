@@ -54,29 +54,47 @@ def _get_preview_sources() -> Dict[str, Dict[str, Any]]:
     return sources
 
 
-def _get_image_exact_hosts() -> frozenset[str]:
+def _parse_exact_hosts(raw: Optional[str]) -> frozenset[str]:
     return frozenset(
         h.strip().rstrip(".").lower()
-        for h in (settings.ADULT_PREVIEW_IMAGE_HOSTS or "").split(",")
+        for h in (raw or "").split(",")
         if h.strip()
     )
+
+
+def _parse_subdomain_hosts(raw: Optional[str]) -> Tuple[str, ...]:
+    return tuple(
+        h.strip().rstrip(".").lower()
+        for h in (raw or "").split(",")
+        if h.strip()
+    )
+
+
+def _get_image_exact_hosts() -> frozenset[str]:
+    return _parse_exact_hosts(settings.ADULT_PREVIEW_IMAGE_HOSTS)
 
 
 def _get_image_subdomain_hosts() -> Tuple[str, ...]:
-    return tuple(
-        h.strip().rstrip(".").lower()
-        for h in (settings.ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS or "").split(",")
-        if h.strip()
-    )
+    return _parse_subdomain_hosts(settings.ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS)
+
+
+def _get_viewer_exact_hosts() -> frozenset[str]:
+    return _parse_exact_hosts(settings.ADULT_PREVIEW_VIEWER_HOSTS)
+
+
+def _get_viewer_subdomain_hosts() -> Tuple[str, ...]:
+    return _parse_subdomain_hosts(settings.ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS)
 
 
 def get_preview_privacy_hosts() -> Tuple[str, ...]:
-    """Return all configured page and image hosts that must be scrubbed from telemetry."""
+    """Return all configured page, image, and viewer hosts that must be scrubbed from telemetry."""
     hosts: list[str] = []
     for cfg in _get_preview_sources().values():
         hosts.extend(sorted(cfg["hosts"]))
     hosts.extend(sorted(_get_image_exact_hosts()))
     hosts.extend(_get_image_subdomain_hosts())
+    hosts.extend(sorted(_get_viewer_exact_hosts()))
+    hosts.extend(_get_viewer_subdomain_hosts())
     return tuple(dict.fromkeys(h for h in hosts if h))
 
 
@@ -144,6 +162,7 @@ class PreviewUpstreamError(PreviewError):
 
 # In-memory caches & limits (never persisted to data/ or SQLite).
 _list_cache: "OrderedDict[Tuple[str, str], Tuple[float, List[Dict[str, str]]]]" = OrderedDict()
+_viewer_cache: "OrderedDict[str, Tuple[float, str]]" = OrderedDict()
 _image_cache: "OrderedDict[str, Tuple[float, str, bytes]]" = OrderedDict()
 _image_cache_bytes = 0
 _rate_limit_windows: "OrderedDict[str, Deque[float]]" = OrderedDict()
@@ -155,6 +174,7 @@ def clear_preview_caches() -> None:
     """Clear all in-memory preview caches, rate limits, and semaphores (primarily for tests)."""
     global _image_cache_bytes, _semaphore_loop
     _list_cache.clear()
+    _viewer_cache.clear()
     _image_cache.clear()
     _image_cache_bytes = 0
     _rate_limit_windows.clear()
@@ -255,14 +275,30 @@ def is_allowed_page_url(url: str, indexer: str) -> bool:
     return host in allowed_hosts
 
 
-def is_allowed_image_url(url: str) -> bool:
-    """Return True if url is HTTP(S) on an allowlisted image CDN host."""
+def _is_host_in_allowlist(
+    url: str,
+    exact_hosts: frozenset[str],
+    subdomain_hosts: Tuple[str, ...],
+) -> bool:
+    """Return True if url's host matches exact_hosts or equals/is a subdomain of subdomain_hosts."""
+    if not exact_hosts and not subdomain_hosts:
+        return False
     host = _extract_safe_http_host(url)
     if not host:
         return False
-    if host in _get_image_exact_hosts():
+    if host in exact_hosts:
         return True
-    return any(host == base or host.endswith(f".{base}") for base in _get_image_subdomain_hosts())
+    return any(host == base or host.endswith(f".{base}") for base in subdomain_hosts)
+
+
+def is_allowed_image_url(url: str) -> bool:
+    """Return True if url is HTTP(S) on an allowlisted image CDN host."""
+    return _is_host_in_allowlist(url, _get_image_exact_hosts(), _get_image_subdomain_hosts())
+
+
+def is_allowed_viewer_url(url: str) -> bool:
+    """Return True if url is HTTP(S) on an allowlisted image-viewer page host."""
+    return _is_host_in_allowlist(url, _get_viewer_exact_hosts(), _get_viewer_subdomain_hosts())
 
 
 def sniff_image_mime(data: bytes) -> Optional[str]:
@@ -285,6 +321,8 @@ _DIRECT_IMAGE_EXT_RE = re.compile(r"\.(?:jpe?g|png|webp)(?:$|\?)", re.IGNORECASE
 _HIGH_RES_HINT_RE = re.compile(r"(?:/(?:big|full|orig|original|large|hd|uhd|4k)/|[._-](?:big|full|orig|large)\b)", re.IGNORECASE)
 _THUMB_HINT_RE = re.compile(r"(?:/(?:thumb|thumbs|th|small|mini|tn)/|[._-](?:t|thumb|small|mini)\.(?:jpe?g|png|webp)(?:$|\?))", re.IGNORECASE)
 _DECORATIVE_URL_RE = re.compile(r"(?:/(?:smiles?|emojis?|avatars?|badges?|icons?)/|favicon|sprite|blank\.gif)", re.IGNORECASE)
+_VIEWER_LOGO_RE = re.compile(r"(?:^|[/_-])logo(?:[._-]|$)", re.IGNORECASE)
+_TEXT_HTTP_URL_RE = re.compile(r"https?://[^\s<>\"'()\[\]{}]+", re.IGNORECASE)
 
 
 def _pick_largest_srcset(raw_srcset: str) -> str:
@@ -568,6 +606,221 @@ def parse_gallery_preview_images(
     return ordered[:MAX_PREVIEW_IMAGES]
 
 
+class _ViewerLinkExtractor(HTMLParser):
+    """Collect candidate http(s) viewer-page URLs from <a href> attributes and text nodes."""
+
+    def __init__(self, *, first_post_only: bool = False) -> None:
+        super().__init__(convert_charrefs=True)
+        self._first_post_only = first_post_only
+        self._post_state = 0
+        self._post_depth = 0
+        self._skip_depth = 0
+        self.first_post_raw: List[str] = []
+        self.fallback_raw: List[str] = []
+
+    def _record(self, raw_url: str) -> None:
+        val = (raw_url or "").strip()
+        if not val:
+            return
+        if self._first_post_only:
+            if self._post_state == 1:
+                self.first_post_raw.append(val)
+            elif self._post_state == 0:
+                self.fallback_raw.append(val)
+        else:
+            self.fallback_raw.append(val)
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        tag_l = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+
+        if self._first_post_only:
+            classes = {c.lower() for c in attr_map.get("class", "").split()}
+            if self._post_state == 0 and (classes & {"post_body", "post-body", "postbody"}):
+                self._post_state = 1
+                self._post_depth = 1
+            elif self._post_state == 1 and tag_l not in _VOID_HTML_TAGS:
+                self._post_depth += 1
+
+        if tag_l in ("script", "style"):
+            self._skip_depth += 1
+            return
+
+        if tag_l == "a" and self._skip_depth == 0:
+            href = attr_map.get("href", "").strip()
+            if href and not href.startswith("#") and not href.lower().startswith("javascript:"):
+                self._record(href)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_l = tag.lower()
+        if tag_l in ("script", "style") and self._skip_depth > 0:
+            self._skip_depth -= 1
+        if self._first_post_only and self._post_state == 1 and tag_l not in _VOID_HTML_TAGS:
+            self._post_depth -= 1
+            if self._post_depth <= 0:
+                self._post_state = 2
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0 or not data or "http" not in data.lower():
+            return
+        for match in _TEXT_HTTP_URL_RE.finditer(data):
+            cleaned = match.group(0).rstrip(".,;:!?)]}\"'")
+            if cleaned:
+                self._record(cleaned)
+
+
+def extract_viewer_page_urls(
+    html: str,
+    page_url: str,
+    *,
+    first_post_only: bool = False,
+) -> List[str]:
+    """Extract up to MAX_PREVIEW_IMAGES unique allowlisted viewer-page URLs from tracker HTML."""
+    if not _get_viewer_exact_hosts() and not _get_viewer_subdomain_hosts():
+        return []
+    parser = _ViewerLinkExtractor(first_post_only=first_post_only)
+    parser.feed(html or "")
+    parser.close()
+
+    raw_urls = (
+        parser.first_post_raw
+        if (first_post_only and parser._post_state > 0)
+        else parser.fallback_raw
+    )
+    out: List[str] = []
+    seen: set[str] = set()
+    for raw in raw_urls:
+        try:
+            resolved = urljoin(page_url, raw)
+        except ValueError:
+            continue
+        if resolved in seen:
+            continue
+        if not is_allowed_viewer_url(resolved):
+            continue
+        seen.add(resolved)
+        out.append(resolved)
+        if len(out) >= MAX_PREVIEW_IMAGES:
+            break
+    return out
+
+
+def _parse_html_dim(raw: str) -> int:
+    clean = (raw or "").strip().lower().removesuffix("px").strip()
+    if not clean:
+        return 0
+    try:
+        val = int(float(clean))
+        return val if val > 0 else 0
+    except ValueError:
+        return 0
+
+
+def _max_srcset_width(raw_srcset: str) -> int:
+    best = 0
+    for part in (raw_srcset or "").split(","):
+        tokens = part.strip().split()
+        if len(tokens) > 1 and tokens[1].strip().lower().endswith("w"):
+            try:
+                w = int(float(tokens[1].strip()[:-1]))
+                if w > best:
+                    best = w
+            except ValueError:
+                pass
+    return best
+
+
+class _ViewerPageParser(HTMLParser):
+    """Extract og:image metadata and non-decorative <img> candidates from an image viewer page."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._anchor_stack: List[str] = []
+        self.og_image: Optional[str] = None
+        self.img_items: List[Tuple[List[str], Optional[str], int, int, int]] = []
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        tag_l = tag.lower()
+        attr_map = {k.lower(): (v or "").strip() for k, v in attrs}
+        if tag_l == "meta":
+            prop = (attr_map.get("property") or attr_map.get("name") or "").lower()
+            if prop == "og:image" and self.og_image is None:
+                content = attr_map.get("content", "").strip()
+                if content:
+                    self.og_image = content
+            return
+        if tag_l == "a":
+            self._anchor_stack.append(attr_map.get("href", ""))
+            return
+        if tag_l != "img":
+            return
+        candidates = _extract_img_candidates(attr_map)
+        if not candidates:
+            return
+        href = self._anchor_stack[-1] if self._anchor_stack else None
+        w = _parse_html_dim(attr_map.get("width", ""))
+        h = _parse_html_dim(attr_map.get("height", ""))
+        srcset_w = max(
+            _max_srcset_width(attr_map.get("data-srcset", "")),
+            _max_srcset_width(attr_map.get("srcset", "")),
+        )
+        self.img_items.append((candidates, href, w, h, srcset_w))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "a" and self._anchor_stack:
+            self._anchor_stack.pop()
+
+
+def parse_viewer_page_image(html: str, page_url: str) -> Optional[str]:
+    """Resolve the preview image URL from a viewer page (<meta og:image>, else largest <img>)."""
+    parser = _ViewerPageParser()
+    parser.feed(html or "")
+    parser.close()
+
+    if parser.og_image:
+        try:
+            og_resolved = urljoin(page_url, parser.og_image)
+        except ValueError:
+            return None
+        if not _DECORATIVE_URL_RE.search(og_resolved) and is_allowed_image_url(og_resolved):
+            return og_resolved
+        return None
+
+    best_url: Optional[str] = None
+    best_score: Tuple[int, int, int] = (-1, -1, -1)
+    for raw_candidates, raw_href, w, h, srcset_w in parser.img_items:
+        if (w > 0 and w <= 16) or (h > 0 and h <= 16):
+            continue
+        resolved_pair = _resolve_preview_urls(raw_candidates, raw_href, page_url)
+        if not resolved_pair:
+            continue
+        chosen, _ = resolved_pair
+        if _VIEWER_LOGO_RE.search(urlparse(chosen).path or ""):
+            continue
+        if w > 0 and h > 0:
+            area = w * h
+        elif w > 0 or h > 0:
+            dim = max(w, h)
+            area = dim * dim
+        elif srcset_w > 0:
+            area = srcset_w * srcset_w
+        else:
+            area = 0
+        if area >= 200 * 200:
+            size_tier = 2
+        elif area == 0:
+            size_tier = 1
+        else:
+            size_tier = 0
+        quality_tier = 2 - _image_quality_rank(chosen)
+        score = (size_tier, area, quality_tier)
+        if score > best_score:
+            best_score = score
+            best_url = chosen
+
+    return best_url
+
+
 async def _read_bounded_stream(res: httpx.Response, max_bytes: int) -> bytes:
     cl_raw = (res.headers.get("content-length") or "").strip()
     if cl_raw:
@@ -584,7 +837,7 @@ async def _read_bounded_stream(res: httpx.Response, max_bytes: int) -> bytes:
     return bytes(buf)
 
 
-async def _fetch_bounded(
+async def _fetch_bounded_with_url(
     url: str,
     *,
     host_validator: Callable[[str], bool],
@@ -592,8 +845,8 @@ async def _fetch_bounded(
     timeout_seconds: float,
     accept_header: str,
     session_key: str,
-) -> bytes:
-    """Fetch HTTP(S) payload with strict host allowlist, SSRF re-check per hop, no cookies, no Referer."""
+) -> Tuple[bytes, str]:
+    """Fetch HTTP(S) payload and final URL with strict host allowlist, SSRF re-check per hop, no cookies, no Referer."""
     client = get_preview_client()
     timeout = httpx.Timeout(timeout_seconds, connect=min(4.0, timeout_seconds))
     headers = {
@@ -638,9 +891,80 @@ async def _fetch_bounded(
 
         if status_code != 200:
             raise PreviewUpstreamError(f"Preview upstream returned HTTP {status_code}.")
-        return body
+        return body, current_url
 
     raise PreviewUpstreamError("Too many preview redirects.")
+
+
+async def _fetch_bounded(
+    url: str,
+    *,
+    host_validator: Callable[[str], bool],
+    max_bytes: int,
+    timeout_seconds: float,
+    accept_header: str,
+    session_key: str,
+) -> bytes:
+    """Fetch HTTP(S) payload with strict host allowlist, SSRF re-check per hop, no cookies, no Referer."""
+    body, _ = await _fetch_bounded_with_url(
+        url,
+        host_validator=host_validator,
+        max_bytes=max_bytes,
+        timeout_seconds=timeout_seconds,
+        accept_header=accept_header,
+        session_key=session_key,
+    )
+    return body
+
+
+def _get_cached_viewer_image(viewer_url: str) -> Optional[str]:
+    entry = _viewer_cache.get(viewer_url)
+    if entry is None:
+        return None
+    expires_at, img_url = entry
+    if expires_at <= time.monotonic():
+        _viewer_cache.pop(viewer_url, None)
+        return None
+    _viewer_cache.move_to_end(viewer_url)
+    return img_url
+
+
+def _set_cached_viewer_image(viewer_url: str, img_url: str) -> None:
+    _viewer_cache[viewer_url] = (
+        time.monotonic() + PREVIEW_CACHE_TTL_SECONDS,
+        img_url,
+    )
+    _viewer_cache.move_to_end(viewer_url)
+    while len(_viewer_cache) > MAX_LIST_CACHE_ENTRIES:
+        _viewer_cache.popitem(last=False)
+
+
+async def _resolve_viewer_page_url(viewer_url: str, session_key: str) -> Optional[str]:
+    """Fetch an allowlisted image-host viewer page and resolve it to an allowlisted image URL."""
+    if not is_allowed_viewer_url(viewer_url):
+        return None
+    cached = _get_cached_viewer_image(viewer_url)
+    if cached is not None:
+        return cached if is_allowed_image_url(cached) else None
+
+    try:
+        viewer_bytes, final_url = await _fetch_bounded_with_url(
+            viewer_url,
+            host_validator=is_allowed_viewer_url,
+            max_bytes=MAX_PREVIEW_PAGE_BYTES,
+            timeout_seconds=PAGE_TIMEOUT_SECONDS,
+            accept_header="text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            session_key=session_key,
+        )
+    except PreviewError:
+        return None
+
+    viewer_html = viewer_bytes.decode("utf-8", errors="replace")
+    resolved_img = parse_viewer_page_image(viewer_html, final_url)
+    if not resolved_img or not is_allowed_image_url(resolved_img):
+        return None
+    _set_cached_viewer_image(viewer_url, resolved_img)
+    return resolved_img
 
 
 def _get_cached_list(cache_key: Tuple[str, str]) -> Optional[List[Dict[str, str]]]:
@@ -765,7 +1089,8 @@ async def resolve_preview_images(
         raise
 
     html_text = page_bytes.decode("utf-8", errors="replace")
-    if src_cfg.get("parser") == "bbcode":
+    is_bbcode = src_cfg.get("parser") == "bbcode"
+    if is_bbcode:
         images = parse_bbcode_preview_images(html_text, clean_info)
     else:
         images = parse_gallery_preview_images(
@@ -775,6 +1100,26 @@ async def resolve_preview_images(
             cover_hint=str(src_cfg.get("cover_hint") or ""),
             shot_hint=str(src_cfg.get("shot_hint") or ""),
         )
+
+    if len(images) < MAX_PREVIEW_IMAGES:
+        viewer_urls = extract_viewer_page_urls(
+            html_text,
+            clean_info,
+            first_post_only=is_bbcode,
+        )
+        if viewer_urls:
+            resolved_viewer_imgs = await asyncio.gather(
+                *(_resolve_viewer_page_url(v_url, session_key) for v_url in viewer_urls)
+            )
+            seen_urls = {item["url"] for item in images}
+            for img_url in resolved_viewer_imgs:
+                if len(images) >= MAX_PREVIEW_IMAGES:
+                    break
+                if not img_url or img_url in seen_urls:
+                    continue
+                seen_urls.add(img_url)
+                role = "cover" if not images else "shot"
+                images.append({"url": img_url, "role": role})
 
     _set_cached_list(cache_key, images)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
