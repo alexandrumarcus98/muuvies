@@ -372,10 +372,13 @@ export default function DownloadsView({
           throw new Error('Direct video stream is not ready for preview yet.');
         }
 
-        const downloadablePct =
-          manifest.downloading
-            ? Math.max(8, Number(manifest.playable_progress ?? manifest.download_progress ?? itemProgress))
-            : 100;
+        const rawPct = manifest.downloading
+          ? Number(manifest.playable_progress ?? manifest.download_progress ?? itemProgress)
+          : 100;
+        const downloadablePct = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+        if (manifest.downloading && downloadablePct < 1) {
+          throw new Error('Wait until at least 1% has downloaded before previewing.');
+        }
         const maxRatio = downloadablePct >= 95 ? 1 : downloadablePct / 100;
 
         await captureStoryboardFromVideoUrl(

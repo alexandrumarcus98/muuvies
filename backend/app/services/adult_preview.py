@@ -342,12 +342,22 @@ def _resolve_preview_urls(
     """Resolve the best allowlisted full-size URL along with the original allowlisted img URL."""
     resolved_img: Optional[str] = None
     for cand in raw_candidates:
-        resolved = urljoin(page_url, cand.strip())
+        try:
+            resolved = urljoin(page_url, cand.strip())
+        except ValueError:
+            continue
         if not _DECORATIVE_URL_RE.search(resolved) and is_allowed_image_url(resolved):
             resolved_img = resolved
             break
     resolved_href = _is_direct_full_image_link(raw_href or "", page_url)
-    chosen = resolved_href or resolved_img
+    if resolved_href and resolved_img:
+        chosen = (
+            resolved_href
+            if _image_quality_rank(resolved_href) <= _image_quality_rank(resolved_img)
+            else resolved_img
+        )
+    else:
+        chosen = resolved_href or resolved_img
     if not chosen or not is_allowed_image_url(chosen):
         return None
     return chosen, (resolved_img or chosen)
@@ -358,7 +368,10 @@ def _is_direct_full_image_link(href: str, page_url: str) -> Optional[str]:
     clean = (href or "").strip()
     if not clean or clean.startswith("#") or clean.lower().startswith("javascript:"):
         return None
-    resolved = urljoin(page_url, clean)
+    try:
+        resolved = urljoin(page_url, clean)
+    except ValueError:
+        return None
     if not is_allowed_image_url(resolved):
         return None
     if _DIRECT_IMAGE_EXT_RE.search(resolved) or _HIGH_RES_HINT_RE.search(resolved):

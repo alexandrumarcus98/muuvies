@@ -629,7 +629,11 @@ async def curate_search_results(
         candidates = cached_entry[0]
 
     # Strip Adult / Vault / Whisparr items even if category="All" and Vault is unlocked
-    candidates = [c for c in candidates if not is_adult_item(c)]
+    candidates = [
+        c
+        for c in candidates
+        if not is_adult_item(c) and matches_format_filter(c, normalized_fmt)
+    ]
     if not candidates:
         return CuratorResponse(ai_ranking=None, ratings={}, cached=False)
 
