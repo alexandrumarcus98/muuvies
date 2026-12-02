@@ -491,8 +491,7 @@ export default function DownloadsView({
       <div className="bp-card">
         <div className="bp-row">
           <div>
-            <p className="bp-kicker">Seedbox telemetry</p>
-            <h2 className="bp-slider-title" style={{ fontSize: 'clamp(1.5rem, 3vw, 2.25rem)', marginTop: '0.25rem' }}>
+            <h2 className="bp-page-title">
               Active downloads
             </h2>
           </div>
@@ -517,7 +516,7 @@ export default function DownloadsView({
           <div className="bp-card" style={{ background: 'var(--bp-canvas)', padding: '1rem 1.25rem' }}>
             <p className="bp-kicker">Download / upload</p>
             <p style={{ margin: '0.35rem 0 0', fontVariantNumeric: 'tabular-nums', fontSize: '1rem', fontWeight: 600 }}>
-              ↓ {telemetry?.download_speed_formatted || '0 B/s'} · ↑ {telemetry?.upload_speed_formatted || '0 B/s'}
+              DL {telemetry?.download_speed_formatted || '0 B/s'} · UL {telemetry?.upload_speed_formatted || '0 B/s'}
             </p>
           </div>
           <div className="bp-card" style={{ background: 'var(--bp-canvas)', padding: '1rem 1.25rem' }}>
@@ -544,7 +543,7 @@ export default function DownloadsView({
               ref={searchInputRef}
               type="search"
               className="bp-search-input"
-              placeholder="Filter downloads by name or resolution (4K, 1080p, 720p, 480p)…"
+              placeholder="Filter by name or resolution…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -662,7 +661,7 @@ export default function DownloadsView({
                   </div>
                   <h3 style={{ margin: 0, fontSize: '1rem', wordBreak: 'break-word' }}>{item.name}</h3>
                   <p className="bp-muted" style={{ margin: '0.4rem 0 0', fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
-                    {progressPct.toFixed(1)}% · ↓ {dlSpeed} · ↑ {ulSpeed}
+                    {progressPct.toFixed(1)}% · DL {dlSpeed} · UL {ulSpeed}
                     {item.eta_formatted ? ` · ETA ${item.eta_formatted}` : ''}
                     {typeof item.ratio === 'number' ? ` · Ratio ${item.ratio.toFixed(2)}` : ''}
                   </p>
@@ -684,7 +683,7 @@ export default function DownloadsView({
                   </button>
                   <button
                     type="button"
-                    className="bp-pill bp-pill-solid"
+                    className="bp-pill bp-pill-ghost"
                     disabled={isBusy}
                     onClick={() => void watch(item)}
                     title={progressPct >= 100 ? 'Play' : 'Play the downloaded part; it downloads in order from now on'}
@@ -902,7 +901,7 @@ export default function DownloadsView({
             Previous
           </button>
           <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
-            PAGE {safePage} / {totalPages}
+            {safePage} of {totalPages}
           </span>
           <button
             type="button"

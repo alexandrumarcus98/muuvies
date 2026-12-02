@@ -19,6 +19,7 @@ import AdminView from './AdminView';
 import SearchView from './SearchView';
 import TheaterModal from './TheaterModal';
 import { LoadingBar } from './LoadingBar';
+import { CloseIcon, MenuIcon, MoonIcon, SunIcon } from './Icons';
 import { gsap, useGSAP, prefersReducedMotion } from '../motion/gsap';
 import '../styles/motion.css';
 import '../styles/workspace.css';
@@ -334,17 +335,27 @@ export default function WorkspaceShell({
 
   const activeDownloadsCount = telemetry?.active_torrents_count ?? queue.length;
 
-  // Phones: sections live in the bottom bar and the account actions sit behind
-  // a Menu button, instead of a header that wraps into ten pills.
+  // Account actions (vault, history, passkeys, settings, sign out) sit behind one
+  // menu button at every width; the header carries only brand, sections, theme.
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenuOpen(false);
     };
+    const onPointer = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointer);
+    };
   }, [menuOpen]);
+
+  const offlineServices = (telemetry?.services || []).filter((svc) => !svc.connected);
 
   // Short fade-and-rise when switching sections.
   const mainRef = useRef<HTMLElement>(null);
@@ -362,7 +373,7 @@ export default function WorkspaceShell({
 
   return (
     <div className="bp-shell" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-      {/* Two-tier hairline header (matches malex-dashboard layout) */}
+      {/* Console header (malex-dashboard layout): brand + controls, then sections. */}
       <header className="ws-header">
         <div className="ws-top">
           <a
@@ -377,81 +388,79 @@ export default function WorkspaceShell({
             <span>Muuvies</span>
           </a>
 
-          <button
-            type="button"
-            className="ws-link ws-menu-btn"
-            aria-expanded={menuOpen}
-            aria-controls="ws-account-actions"
-            onClick={() => setMenuOpen((v) => !v)}
-          >
-            {menuOpen ? 'Close' : 'Menu'}
-          </button>
-
-          <div
-            id="ws-account-actions"
-            className={`bp-nav-actions ws-actions${menuOpen ? ' is-open' : ''}`}
-            onClick={(e) => {
-              if ((e.target as HTMLElement).closest('button')) setMenuOpen(false);
-            }}
-          >
-            <button
-              type="button"
-              className={`ws-link ws-vault${vaultUnlocked ? ' is-open' : ''}`}
-              onClick={() => setVaultModalOpen(true)}
-              title={vaultUnlocked ? 'Vault unlocked' : 'Unlock Vault'}
-            >
-              {vaultUnlocked
-                ? `Vault open · ${vaultExpiresIn > 0 ? formatCountdown(vaultExpiresIn) : 'now'}`
-                : 'Vault'}
-            </button>
-
-            <button
-              type="button"
-              className="ws-link"
-              onClick={() => setHistoryModalOpen(true)}
-            >
-              History
-            </button>
-
-            <button
-              type="button"
-              className="ws-link"
-              onClick={() => setPasskeysModalOpen(true)}
-            >
-              Passkeys
-            </button>
-
-            {isAdmin && (
+          <div className="ws-controls">
+            {vaultUnlocked && (
               <button
                 type="button"
-                className="ws-link"
-                onClick={() => setSettingsModalOpen(true)}
+                className="ws-vault-chip"
+                onClick={() => setVaultModalOpen(true)}
+                title="Vault unlocked"
               >
-                Settings
+                Vault {vaultExpiresIn > 0 ? formatCountdown(vaultExpiresIn) : 'open'}
               </button>
             )}
 
             <button
               type="button"
-              className="ws-link"
+              className="bp-icon-btn"
               onClick={onToggleTheme}
               aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+              title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
             >
-              {theme === 'light' ? 'Dark' : 'Light'}
+              {theme === 'light' ? <MoonIcon /> : <SunIcon />}
             </button>
 
-            <span className="ws-user" title={auth.email || auth.username || 'Member'}>
-              {auth.username || 'Member'}
-            </span>
+            <div className="ws-menu" ref={menuRef}>
+              <button
+                type="button"
+                className="bp-icon-btn"
+                aria-label="Account menu"
+                aria-haspopup="true"
+                aria-expanded={menuOpen}
+                aria-controls="ws-account-actions"
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                {menuOpen ? <CloseIcon /> : <MenuIcon />}
+              </button>
 
-            <button
-              type="button"
-              className="ws-link ws-signout"
-              onClick={() => void handleLogout()}
-              disabled={loggingOut}
-            >
-              {loggingOut ? 'Signing out…' : 'Sign out'}
-            </button>
+              <div
+                id="ws-account-actions"
+                className={`ws-actions${menuOpen ? ' is-open' : ''}`}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest('button')) setMenuOpen(false);
+                }}
+              >
+                <p className="ws-menu-user" title={auth.email || auth.username || 'Member'}>
+                  {auth.username || 'Member'}
+                </p>
+                <button
+                  type="button"
+                  className={`ws-menu-item${vaultUnlocked ? ' is-open' : ''}`}
+                  onClick={() => setVaultModalOpen(true)}
+                >
+                  {vaultUnlocked ? 'Vault (unlocked)' : 'Unlock vault'}
+                </button>
+                <button type="button" className="ws-menu-item" onClick={() => setHistoryModalOpen(true)}>
+                  History
+                </button>
+                <button type="button" className="ws-menu-item" onClick={() => setPasskeysModalOpen(true)}>
+                  Passkeys
+                </button>
+                {isAdmin && (
+                  <button type="button" className="ws-menu-item" onClick={() => setSettingsModalOpen(true)}>
+                    Settings
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ws-menu-item ws-menu-signout"
+                  onClick={() => void handleLogout()}
+                  disabled={loggingOut}
+                >
+                  {loggingOut ? 'Signing out…' : 'Sign out'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -497,9 +506,9 @@ export default function WorkspaceShell({
       {/* Main Workspace Content */}
       <LoadingBar active={activeTab === 'maintenance' && maintenanceLoading} />
 
-      <main ref={mainRef} className="bp-container" style={{ flex: 1, width: '100%', paddingBottom: '5.5rem' }}>
+      <main ref={mainRef} className="bp-container" style={{ flex: 1, width: '100%' }}>
         {activeTab === 'search' && (
-          <div className="bp-list" style={{ gap: '2rem' }}>
+          <div className="bp-list" style={{ gap: '16px' }}>
             <SearchView
               key={searchRunKey}
               vaultUnlocked={vaultUnlocked}
@@ -546,113 +555,29 @@ export default function WorkspaceShell({
         )}
       </main>
 
-      {/* Footer */}
-      <footer
-        style={{
-          borderTop: '1px solid var(--bp-line)',
-          padding: '1rem clamp(1rem, 4vw, 3rem) 5rem',
-          fontSize: '12px',
-          fontVariantNumeric: 'tabular-nums',
-          color: 'var(--bp-muted)',
-        }}
-      >
-        <div className="bp-row" style={{ maxWidth: 1240, margin: '0 auto' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-            <span>{telemetry?.seedbox_host || 'SEEDBOX'}</span>
-            <span>·</span>
-            <span>DL {telemetry?.download_speed_formatted ?? '0 B/s'}</span>
-            <span>·</span>
-            <span>UL {telemetry?.upload_speed_formatted ?? '0 B/s'}</span>
-            <span>·</span>
-            <span>Free {telemetry?.free_disk_space_formatted ?? '—'}</span>
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-            {(telemetry?.services || []).map((svc) => (
-              <span
-                key={svc.name}
-                className="bp-tag"
-                title={svc.detail || (svc.connected ? 'Connected' : 'Disconnected')}
-                style={{
-                  borderColor: svc.connected ? 'var(--bp-ok)' : 'var(--bp-red)',
-                  color: svc.connected ? 'var(--bp-ok)' : 'var(--bp-red)',
-                }}
-              >
-                {svc.name}
+      {/* Status line (dashboard .status-meta): seedbox facts, and services only when one is down. */}
+      <footer className="ws-footer">
+        <span>{telemetry?.seedbox_host || 'Seedbox'}</span>
+        <span>DL {telemetry?.download_speed_formatted ?? '0 B/s'}</span>
+        <span>UL {telemetry?.upload_speed_formatted ?? '0 B/s'}</span>
+        <span>{telemetry?.free_disk_space_formatted ?? '—'} free</span>
+        {telemetry?.services && telemetry.services.length > 0 && (
+          offlineServices.length === 0 ? (
+            <span>All services up</span>
+          ) : (
+            offlineServices.map((svc) => (
+              <span key={svc.name} className="bp-accent" title={svc.detail || 'Offline'}>
+                {svc.name} offline
               </span>
-            ))}
-            {telemetry?.jellyfin_web_url && (
-              <a
-                href={telemetry.jellyfin_web_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="bp-pill bp-pill-ghost"
-                style={{ minHeight: 28, padding: '0.2rem 0.65rem' }}
-              >
-                Jellyfin
-              </a>
-            )}
-          </div>
-        </div>
-      </footer>
-
-      {/* Mobile Bottom Nav */}
-      <nav
-        aria-label="Mobile navigation"
-        className="ws-bottom-nav"
-        style={{
-          position: 'fixed',
-          left: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: 40,
-          background: 'var(--bp-surface)',
-          borderTop: '1px solid var(--bp-line)',
-          padding: '0.5rem 0.75rem',
-          display: 'flex',
-          justifyContent: 'space-around',
-          gap: '0.4rem',
-        }}
-      >
-        <button
-          type="button"
-          className="ws-tab" aria-current={activeTab === 'search' ? 'page' : undefined}
-          onClick={() => setActiveTab('search')}
-        >
-          Search
-        </button>
-        <button
-          type="button"
-          className="ws-tab" aria-current={activeTab === 'downloads' ? 'page' : undefined}
-          onClick={() => setActiveTab('downloads')}
-        >
-          Downloads
-          {activeDownloadsCount > 0 ? <span className="ws-count">{activeDownloadsCount}</span> : null}
-        </button>
-        <button
-          type="button"
-          className="ws-tab" aria-current={activeTab === 'maintenance' ? 'page' : undefined}
-          onClick={() => setActiveTab('maintenance')}
-        >
-          Maintenance
-        </button>
-        {isAdmin && (
-          <button
-            type="button"
-            className="ws-tab" aria-current={activeTab === 'admin' ? 'page' : undefined}
-            onClick={() => setActiveTab('admin')}
-          >
-            Admin
-          </button>
+            ))
+          )
         )}
-        <button
-          type="button"
-          className={`ws-tab ws-vault${vaultUnlocked ? ' is-open' : ''}`}
-          onClick={() => setVaultModalOpen(true)}
-        >
-          {vaultUnlocked ? formatCountdown(vaultExpiresIn) : 'Vault'}
-        </button>
-      </nav>
+        {telemetry?.jellyfin_web_url && (
+          <a href={telemetry.jellyfin_web_url} target="_blank" rel="noopener noreferrer" className="ws-footer-link">
+            Jellyfin
+          </a>
+        )}
+      </footer>
 
       {/* Modals */}
       <TheaterModal

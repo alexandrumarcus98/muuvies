@@ -3,7 +3,7 @@ import { ApiError, apiFetch } from '../lib/api';
 import '../styles/tokens.css';
 import { useBackdropDismiss, useDialogEnter } from './Modal';
 import { LoadingBar } from './LoadingBar';
-import { useStaggerIn } from '../motion/useStaggerIn';
+import { CloseIcon, DensityIcon, FiltersIcon, MoreIcon, SearchIcon } from './Icons';
 import type {
   AiRankingInfo,
   PreviewImageItem,
@@ -28,30 +28,84 @@ type SortKey = 'smart' | 'seeders' | 'size_desc' | 'size_asc' | 'newest';
 const CATEGORIES: Array<{ key: CategoryKey; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'movies', label: 'Movies' },
-  { key: 'tv', label: 'TV Shows' },
+  { key: 'tv', label: 'TV' },
   { key: 'adult', label: 'Adult' },
 ];
 
 const FORMAT_OPTIONS: Array<{ key: FormatKey; label: string; adultOnly?: boolean }> = [
-  { key: 'all', label: 'Any format (up to 4K)' },
-  { key: '2160p', label: '4K · 2160p' },
-  { key: '1080p', label: '1080p · Full HD' },
-  { key: '720p', label: '720p · HD' },
-  { key: '480p', label: '480p · SD' },
-  { key: 'mp4', label: 'MP4 · Direct Play' },
-  { key: 'hevc', label: 'HEVC · x265' },
-  { key: 'vr', label: 'VR · 180° / 360°', adultOnly: true },
+  { key: 'all', label: 'Any format' },
+  { key: '2160p', label: '4K' },
+  { key: '1080p', label: '1080p' },
+  { key: '720p', label: '720p' },
+  { key: '480p', label: '480p' },
+  { key: 'mp4', label: 'MP4' },
+  { key: 'hevc', label: 'HEVC' },
+  { key: 'vr', label: 'VR', adultOnly: true },
 ];
 
 const SORT_OPTIONS: Array<{ key: SortKey; label: string }> = [
-  { key: 'smart', label: 'Sort: Smart rank' },
-  { key: 'seeders', label: 'Sort: Most seeders' },
-  { key: 'size_desc', label: 'Sort: Largest size' },
-  { key: 'size_asc', label: 'Sort: Smallest size' },
-  { key: 'newest', label: 'Sort: Newest' },
+  { key: 'smart', label: 'Smart rank' },
+  { key: 'seeders', label: 'Most seeders' },
+  { key: 'size_desc', label: 'Largest' },
+  { key: 'size_asc', label: 'Smallest' },
+  { key: 'newest', label: 'Newest' },
 ];
 
 const PAGE_SIZE = 20;
+
+// One muted line of release facts: resolution, type, indexer, then quality badges
+// with the resolution duplicates ("4K UHD" next to "2160p") dropped.
+function normRes(v: string): string {
+  const t = v.trim().toLowerCase();
+  if (/2160|\b4k\b|\buhd\b/.test(t)) return '2160p';
+  if (/1080|full hd|\bfhd\b/.test(t)) return '1080p';
+  if (/720/.test(t)) return '720p';
+  if (/480|\bsd\b/.test(t)) return '480p';
+  return t;
+}
+// Split a scene name into the bit you recognise (title, year, episode) and the
+// technical tail (resolution, source, codec, group), so the name reads first.
+const TECH_TOKEN =
+  /^(2160p|1080p|720p|576p|480p|4k|uhd|hdr|hdr10\+?|dv|remux|bluray|blu-ray|bdrip|brrip|web|web-?dl|webrip|hdtv|dvdrip|remastered|complete|extended|unrated|directors|docu|proper|repack|internal|imax|x26[45]|h\.?26[45]|hevc|avc|amzn|nf|dsnp|hmax|max|atvp|hulu|pcok|soundtrack|flac|10bit|ddp?\d?|dts|truehd|atmos|aac)$/i;
+const ANCHOR_TOKEN = /^((19|20)\d{2}|s\d{1,2}(e\d{1,3})*|e\d{1,3})$/i;
+function splitReleaseTitle(title: string): [string, string] {
+  const parts = title.split(/([._ ]+)/); // keep separators so the text is unchanged
+  const words = parts.map((p, i) => (i % 2 === 0 ? p : ''));
+  const anchor = words.findIndex((w) => ANCHOR_TOKEN.test(w));
+  const from = anchor >= 0 ? anchor + 2 : 2; // parts alternate word, separator
+  for (let i = from; i < parts.length; i += 2) {
+    if (TECH_TOKEN.test(parts[i])) {
+      return [parts.slice(0, i - 1).join(''), parts.slice(i - 1).join('')];
+    }
+  }
+  return [title, ''];
+}
+
+// Seed health for the little bar under the seed count: log scale, 100+ seeds is full.
+function seedHealth(seeders?: number): { pct: number; weak: boolean } {
+  const s = typeof seeders === 'number' && seeders > 0 ? seeders : 0;
+  return { pct: Math.min(100, Math.round((Math.log10(s + 1) / 2) * 100)), weak: s < 5 };
+}
+
+function releaseFacts(item: SearchResultItem): string {
+  const norm = normRes;
+  const res = item.res ? norm(item.res) : '';
+  const seen = new Set<string>(res ? [res] : []);
+  const parts: string[] = [];
+  if (item.res) parts.push(item.res.replace(/^4K\s+/i, ''));
+  if (item.category) parts.push(item.category);
+  if (item.indexer) parts.push(item.indexer);
+  for (const badge of item.badges || []) {
+    // The API sends {label, color}; rendering the object itself crashed the list (React #31).
+    const label = typeof badge === 'string' ? badge : badge?.label;
+    if (!label) continue;
+    const key = norm(label);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    parts.push(label);
+  }
+  return parts.join(' · ');
+}
 
 function isAdultCategory(cat?: string | null): boolean {
   // Prowlarr names include "XXX/HD", "XXX/Other" etc., not just "XXX".
@@ -133,11 +187,50 @@ export default function SearchView({
   const lightboxDismiss = useBackdropDismiss(closeLightbox);
   useDialogEnter(lightboxBackdropRef, lightboxPanelRef, Boolean(lightbox && vaultUnlocked));
 
-  // Result rows rise in as each page arrives; notices and the AI pick pop in.
+  // No entrance motion on results: the console shows data as soon as it lands.
   const searchRootRef = useRef<HTMLElement | null>(null);
   const resultsRef = useRef<HTMLDivElement | null>(null);
-  useStaggerIn(resultsRef, 'article', [results]);
-  useStaggerIn(searchRootRef, '[data-motion-pop]', [grabNotice, aiRanking?.recommended_guid]);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [compact, setCompact] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('muuvies.compactRows') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('muuvies.compactRows', compact ? '1' : '0');
+    } catch {
+      /* private mode: the toggle still works for this session */
+    }
+  }, [compact]);
+
+  // The grab toast clears itself; errors stay until dismissed.
+  useEffect(() => {
+    if (!grabNotice || /fail|error/i.test(grabNotice)) return;
+    const t = window.setTimeout(() => setGrabNotice(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [grabNotice]);
+
+  // Close an open row "more" menu on outside click or Escape.
+  useEffect(() => {
+    const closeAll = (except?: Node | null) => {
+      searchRootRef.current?.querySelectorAll<HTMLDetailsElement>('details.ws-more[open]').forEach((d) => {
+        if (!except || !d.contains(except)) d.open = false;
+      });
+    };
+    const onPointer = (e: PointerEvent) => closeAll(e.target as Node);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAll();
+    };
+    window.addEventListener('pointerdown', onPointer);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onPointer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
   const lastInitialQueryRef = useRef<string>('');
 
   const runSearch = useCallback(
@@ -560,7 +653,8 @@ export default function SearchView({
             void runSearch(query, category, deep, 1, formatFilter, sortBy);
           }}
         >
-          <div className="ws-search-field">
+          <div className={`ws-searchbox${filtersOpen ? ' filters-open' : ''}`}>
+            <SearchIcon className="ws-searchbox-icon" />
             <label htmlFor="muuvies-search-input" className="sr-only">
               Search media
             </label>
@@ -568,11 +662,11 @@ export default function SearchView({
               id="muuvies-search-input"
               ref={inputRef}
               type="search"
-              className="bp-search-input"
+              className="ws-searchbox-input"
               placeholder={
                 category === 'adult' && vaultUnlocked
-                  ? 'Search performer, studio, title…'
-                  : 'Search movies, shows, releases…'
+                  ? 'Performer, studio, title…'
+                  : 'Movies, shows, releases…'
               }
               value={query}
               onChange={(e) => {
@@ -590,10 +684,10 @@ export default function SearchView({
               aria-expanded={suggestOpen && suggestions.length > 0}
               aria-controls="muuvies-suggest-list"
             />
-            {query && (
+            {query ? (
               <button
                 type="button"
-                className="ws-search-clear"
+                className="ws-searchbox-btn"
                 aria-label="Clear search query"
                 onClick={() => {
                   searchAbortRef.current?.abort();
@@ -604,219 +698,213 @@ export default function SearchView({
                   inputRef.current?.focus();
                 }}
               >
-                ×
+                <CloseIcon />
               </button>
+            ) : (
+              <kbd className="ws-search-kbd" aria-hidden="true">/</kbd>
             )}
-            <span className="ws-search-kbd" aria-hidden="true">/</span>
-
-            {suggestOpen && suggestions.length > 0 && (
-              <ul
-                id="muuvies-suggest-list"
-                className="ws-suggest-list"
-                role="listbox"
-              >
-                {suggestions.map((s, idx) => {
-                  const active = idx === activeSuggestIdx;
-                  return (
-                    <li
-                      key={`${s.title}-${idx}`}
-                      role="option"
-                      aria-selected={active}
-                      className={`ws-suggest-item ${active ? 'is-active' : ''}`}
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setQuery(s.title);
-                        setSuggestOpen(false);
-                        void runSearch(s.title, category, deep, 1, formatFilter, sortBy);
-                      }}
-                      onMouseEnter={() => setActiveSuggestIdx(idx)}
-                    >
-                      <span style={{ fontWeight: active ? 600 : 400 }}>{s.title}</span>
-                      <span style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
-                        {s.year && <span className="bp-tag">{s.year}</span>}
-                        {s.res && <span className="bp-tag">{s.res}</span>}
-                        {s.category && <span className="bp-tag">{s.category}</span>}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-
-          <div className="ws-search-select-wrap">
-            <label htmlFor="muuvies-format-select" className="sr-only">
-              Format or resolution
-            </label>
-            <select
-              id="muuvies-format-select"
-              className="ws-select"
-              value={formatFilter}
-              onChange={(e) => {
-                const nextFmt = e.target.value as FormatKey;
-                setFormatFilter(nextFmt);
-                if (query.trim()) {
-                  void runSearch(query, category, deep, 1, nextFmt, sortBy);
-                }
-              }}
-            >
-              {FORMAT_OPTIONS.filter((opt) => !opt.adultOnly || (vaultUnlocked && category === 'adult')).map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="submit"
-              className="bp-pill bp-pill-solid bp-search-btn"
-              disabled={searching || !query.trim()}
-            >
-              {searching ? 'Searching…' : 'Search'}
-            </button>
-          </div>
-        </form>
-
-        <div className="ws-search-controls">
-          <div className="ws-search-cats" role="tablist" aria-label="Search categories">
-            {CATEGORIES.filter((cat) => cat.key !== 'adult' || vaultUnlocked).map((cat) => {
-              const active = category === cat.key;
-              return (
-                <button
-                  key={cat.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={`bp-pill ${active ? 'bp-pill-active' : 'bp-pill-ghost'}`}
-                  onClick={() => {
-                    const nextFmt: FormatKey = cat.key !== 'adult' && formatFilter === 'vr' ? 'all' : formatFilter;
-                    if (nextFmt !== formatFilter) setFormatFilter(nextFmt);
-                    setCategory(cat.key);
-                    if (query.trim()) {
-                      void runSearch(query, cat.key, deep, 1, nextFmt, sortBy);
-                    }
-                  }}
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="ws-search-tools">
-            <label htmlFor="muuvies-sort-select" className="sr-only">
-              Sort results
-            </label>
-            <select
-              id="muuvies-sort-select"
-              className="ws-select ws-select-compact"
-              value={sortBy}
-              onChange={(e) => {
-                const nextSort = e.target.value as SortKey;
-                setSortBy(nextSort);
-                if (query.trim()) {
-                  void runSearch(query, category, deep, 1, formatFilter, nextSort);
-                }
-              }}
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-
-            <label className="ws-deep-toggle">
-              <input
-                type="checkbox"
-                checked={deep}
-                onChange={(e) => setDeep(e.target.checked)}
-              />
-              Deep search
-            </label>
 
             <button
               type="button"
-              className="bp-pill bp-pill-ghost"
-              disabled={recommendDisabled}
-              onClick={() => void handleRecommendOne()}
-              title={
-                category.toLowerCase() === 'adult'
-                  ? 'AI pick is disabled for Adult category'
-                  : 'Pick the best release from top 15 candidates'
-              }
+              className="ws-searchbox-btn ws-filters-toggle"
+              aria-label="Filters"
+              aria-expanded={filtersOpen}
+              aria-controls="muuvies-search-filters"
+              onClick={() => setFiltersOpen((v) => !v)}
             >
-              {aiLoading ? 'Picking…' : 'Recommend one'}
+              <FiltersIcon />
             </button>
+
+            <div id="muuvies-search-filters" className="ws-searchbox-tools">
+              <label htmlFor="muuvies-format-select" className="sr-only">
+                Format or resolution
+              </label>
+              <select
+                id="muuvies-format-select"
+                className="ws-inline-select"
+                value={formatFilter}
+                onChange={(e) => {
+                  const nextFmt = e.target.value as FormatKey;
+                  setFormatFilter(nextFmt);
+                  if (query.trim()) {
+                    void runSearch(query, category, deep, 1, nextFmt, sortBy);
+                  }
+                }}
+              >
+                {FORMAT_OPTIONS.filter((opt) => !opt.adultOnly || (vaultUnlocked && category === 'adult')).map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <label htmlFor="muuvies-sort-select" className="sr-only">
+                Sort results
+              </label>
+              <select
+                id="muuvies-sort-select"
+                className="ws-inline-select"
+                value={sortBy}
+                onChange={(e) => {
+                  const nextSort = e.target.value as SortKey;
+                  setSortBy(nextSort);
+                  if (query.trim()) {
+                    void runSearch(query, category, deep, 1, formatFilter, nextSort);
+                  }
+                }}
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              <label className="ws-inline-check" title="Query every indexer, slower">
+                <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} />
+                Deep
+              </label>
+            </div>
           </div>
+
+          <button
+            type="submit"
+            className="bp-pill bp-pill-solid ws-search-submit"
+            disabled={searching || !query.trim()}
+          >
+            {searching ? 'Searching…' : 'Search'}
+          </button>
+
+          {suggestOpen && suggestions.length > 0 && (
+            <ul id="muuvies-suggest-list" className="ws-suggest-list" role="listbox">
+              {suggestions.map((s, idx) => {
+                const active = idx === activeSuggestIdx;
+                return (
+                  <li
+                    key={`${s.title}-${idx}`}
+                    role="option"
+                    aria-selected={active}
+                    className={`ws-suggest-item ${active ? 'is-active' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setQuery(s.title);
+                      setSuggestOpen(false);
+                      void runSearch(s.title, category, deep, 1, formatFilter, sortBy);
+                    }}
+                    onMouseEnter={() => setActiveSuggestIdx(idx)}
+                  >
+                    <span>{s.title}</span>
+                    <span className="bp-tag">{[s.year, s.res, s.category].filter(Boolean).join(' · ')}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </form>
+
+        <div
+          className="bp-segmented ws-search-cats"
+          role="tablist"
+          aria-label="Search categories"
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+            const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
+            if (at < 0) return;
+            e.preventDefault();
+            const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            next.focus();
+            next.click();
+          }}
+        >
+          {CATEGORIES.filter((cat) => cat.key !== 'adult' || vaultUnlocked).map((cat) => {
+            const active = category === cat.key;
+            return (
+              <button
+                key={cat.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                className="bp-seg-btn"
+                onClick={() => {
+                  const nextFmt: FormatKey = cat.key !== 'adult' && formatFilter === 'vr' ? 'all' : formatFilter;
+                  if (nextFmt !== formatFilter) setFormatFilter(nextFmt);
+                  setCategory(cat.key);
+                  if (query.trim()) {
+                    void runSearch(query, cat.key, deep, 1, nextFmt, sortBy);
+                  }
+                }}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
         </div>
 
-        {searchError && (
-          <div className="bp-alert" style={{ marginTop: '1rem' }}>
-            {searchError}
-          </div>
-        )}
-
-        {aiError && (
-          <div className="bp-alert" style={{ marginTop: '1rem' }}>
-            {aiError}
-          </div>
-        )}
-
-        {grabNotice && (
-          <div
-            key={grabNotice}
-            data-motion-pop
-            role="status"
-            style={{
-              marginTop: '1rem',
-              padding: '0.75rem 1rem',
-              borderRadius: 14,
-              border: '1px solid var(--bp-line-strong)',
-              background: 'var(--bp-raised)',
-              fontSize: 13,
-            }}
-          >
-            {grabNotice}
-          </div>
-        )}
-
-        {aiRanking?.recommended_guid && (
-          <div
-            key={aiRanking.recommended_guid}
-            data-motion-pop
-            style={{
-              marginTop: '1rem',
-              padding: '0.9rem 1.1rem',
-              borderRadius: 16,
-              border: '1px solid var(--bp-red)',
-              background: 'var(--bp-raised)',
-            }}
-          >
-            <p className="bp-kicker">AI recommendation</p>
-            <p style={{ margin: '0.35rem 0 0', fontSize: 14 }}>
-              {aiRanking.recommendation_reason || 'Highlighted best release based on quality and seeders.'}
-            </p>
-          </div>
-        )}
+        {searchError && <div className="bp-alert ws-search-alert">{searchError}</div>}
+        {aiError && <div className="bp-alert ws-search-alert">{aiError}</div>}
       </div>
 
+      {grabNotice && (
+        <div key={grabNotice} role="status" className="ws-toast">
+          <span>{grabNotice}</span>
+          <button type="button" className="ws-searchbox-btn" aria-label="Dismiss" onClick={() => setGrabNotice(null)}>
+            <CloseIcon />
+          </button>
+        </div>
+      )}
+
       {hasSearched && (
-        <div style={{ marginTop: '1.5rem' }}>
-          <div className="bp-row" style={{ marginBottom: '0.85rem' }}>
-            <p className="bp-kicker">
-              {totalFound} RESULT{totalFound === 1 ? '' : 'S'} · PAGE {page} OF {Math.max(1, totalPages)}
-            </p>
+        <div className="bp-card ws-results">
+          <div className="bp-panel-head">
+            <h2>
+              {totalFound} result{totalFound === 1 ? '' : 's'}
+            </h2>
+            <div className="ws-results-tools">
+              <span className="bp-panel-note">
+                {totalPages > 1 ? `Page ${page} of ${totalPages} · ` : ''}
+                {SORT_OPTIONS.find((o) => o.key === sortBy)?.label}
+              </span>
+              <button
+                type="button"
+                className="bp-pill bp-pill-ghost"
+                disabled={recommendDisabled}
+                onClick={() => void handleRecommendOne()}
+                title={
+                  category.toLowerCase() === 'adult'
+                    ? 'AI pick is disabled for Adult category'
+                    : 'Pick the best release from the top 15'
+                }
+              >
+                {aiLoading ? 'Picking…' : 'Pick best'}
+              </button>
+              <button
+                type="button"
+                className="bp-icon-btn"
+                aria-pressed={compact}
+                aria-label="Compact rows"
+                title="Compact rows"
+                onClick={() => setCompact((v) => !v)}
+              >
+                <DensityIcon />
+              </button>
+            </div>
           </div>
 
           {results.length === 0 && !searching ? (
-            <div className="bp-card">
-              <p className="bp-muted" style={{ margin: 0 }}>
-                No results found. Try enabling Deep Search or adjusting your query.
-              </p>
-            </div>
+            <p className="bp-muted" style={{ margin: '4px 0 0' }}>
+              No results. Try Deep search in the filters, or a shorter query.
+            </p>
           ) : (
-            <div ref={resultsRef} className="bp-list">
+            <div ref={resultsRef} className={`ws-result-table${compact ? ' is-compact' : ''}`} role="list">
+              <div className="ws-result-headrow" aria-hidden="true">
+                <span>Release</span>
+                <span className="ws-num">Size</span>
+                <span className="ws-num">Seeds</span>
+                <span className="ws-num ws-hide-sm">Score</span>
+                <span />
+              </div>
               {results.map((item) => {
                 const isRecommended = aiRanking?.recommended_guid === item.guid;
                 const isGrabbing = Boolean(grabbingMap[item.guid]);
@@ -834,117 +922,119 @@ export default function SearchView({
                 const previewErr = previewErrors[item.guid];
                 const isPreviewLoading = Boolean(previewLoading[item.guid]);
                 const isPreviewExpanded = expandedPreviewGuid === item.guid;
+                const facts = releaseFacts(item);
+                const [titleName, titleTail] = splitReleaseTitle(item.title);
+                const health = seedHealth(item.seeders);
 
                 return (
                   <article
                     key={item.guid}
+                    role="listitem"
                     tabIndex={0}
+                    aria-label={item.title}
                     onKeyDown={(e) => {
-                      if (
-                        (e.key === 'p' || e.key === 'P') &&
-                        !isEditableElement(e.target) &&
-                        canPreview
-                      ) {
+                      if (isEditableElement(e.target) || e.target !== e.currentTarget) return;
+                      if ((e.key === 'p' || e.key === 'P') && canPreview) {
                         e.preventDefault();
                         void handleLoadPreview(item);
+                      } else if ((e.key === 'g' || e.key === 'G') && !isGrabbing && !isGrabbed && item.can_grab !== false) {
+                        e.preventDefault();
+                        void handleQuickGrab(item);
                       }
                     }}
-                    className="bp-card"
-                    style={{
-                      padding: '1.1rem 1.25rem',
-                      borderColor: isRecommended ? 'var(--bp-red)' : undefined,
-                      background: isRecommended ? 'var(--bp-raised)' : undefined,
-                    }}
+                    className={`ws-result${isRecommended ? ' is-pick' : ''}`}
                   >
-                    <div className="bp-row" style={{ alignItems: 'flex-start' }}>
-                      <div style={{ flex: '1 1 360px', minWidth: 0 }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }}>
-                          {isRecommended && <span className="bp-tag" style={{ borderColor: 'var(--bp-red)', color: 'var(--bp-red-text)' }}>AI pick</span>}
-                          {item.res && <span className="bp-tag">{item.res}</span>}
-                          {item.category && <span className="bp-tag">{item.category}</span>}
-                          {item.indexer && <span className="bp-tag">{item.indexer}</span>}
-                          {item.size_formatted && <span className="bp-tag">{item.size_formatted}</span>}
-                          {typeof item.seeders === 'number' && (
-                            <span className="bp-tag">Seeds {item.seeders}</span>
-                          )}
-                          {typeof item.muuvies_score === 'number' && (
-                            <span className="bp-tag">Score {item.muuvies_score}</span>
-                          )}
-                          {(item.badges || []).map((badge, idx) => {
-                            // The API sends {label, color}; rendering the object itself
-                            // crashed the whole results list (React error #31).
-                            const label = typeof badge === 'string' ? badge : badge?.label;
-                            return label ? (
-                              <span key={`${label}-${idx}`} className="bp-tag">
-                                {label}
-                              </span>
-                            ) : null;
-                          })}
-                        </div>
+                    <div className="ws-result-main">
+                      <h3 className="ws-result-title" title={compact ? item.title : undefined}>
+                        <span className="ws-title-name">{titleName}</span>
+                        {titleTail && <span className="ws-title-tail">{titleTail}</span>}
+                      </h3>
+                      <p className="ws-result-sub">
+                        {isRecommended && <span className="bp-accent">Best pick · </span>}
+                        {facts}
+                      </p>
+                      {isRecommended && aiRanking?.recommendation_reason && (
+                        <p className="ws-result-why">{aiRanking.recommendation_reason}</p>
+                      )}
+                    </div>
+                    <span className="ws-num" data-label="Size">{item.size_formatted || '—'}</span>
+                    <span
+                      className="ws-num ws-seeds"
+                      data-label="Seeds"
+                      title={typeof item.leechers === 'number' ? `${item.seeders ?? 0} seeding, ${item.leechers} leeching` : undefined}
+                    >
+                      {typeof item.seeders === 'number' ? item.seeders : '—'}
+                      <span className={`ws-health${health.weak ? ' is-weak' : ''}`} aria-hidden="true">
+                        <span style={{ width: `${health.pct}%` }} />
+                      </span>
+                    </span>
+                    <span className="ws-num ws-hide-sm">{typeof item.muuvies_score === 'number' ? item.muuvies_score : '—'}</span>
 
-                        <h3 style={{ margin: '0.5rem 0 0', fontSize: 16, lineHeight: 1.35, wordBreak: 'break-word' }}>
-                          {item.title}
-                        </h3>
-                      </div>
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }}>
-                        {canPlay && (
-                          <button
-                            type="button"
-                            className="bp-pill bp-pill-solid"
-                            onMouseEnter={() => onPrefetchManifest(String(item.library_item_id))}
-                            onFocus={() => onPrefetchManifest(String(item.library_item_id))}
-                            onClick={() => onOpenPlayer(String(item.library_item_id), item.title)}
-                          >
-                            Play
-                          </button>
-                        )}
-
-                        {canPreview && (
-                          <button
-                            type="button"
-                            className="bp-pill bp-pill-ghost"
-                            onClick={() => void handleLoadPreview(item)}
-                            title="Toggle inline preview (shortcut: P)"
-                          >
-                            {isPreviewLoading ? 'Loading…' : isPreviewExpanded ? 'Hide preview' : 'Preview (P)'}
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          className="bp-pill bp-pill-solid"
-                          disabled={isGrabbing || isGrabbed || item.can_grab === false}
-                          onClick={() => void handleQuickGrab(item)}
-                        >
-                          {isGrabbed ? 'Grabbed' : isGrabbing ? 'Grabbing…' : 'Quick grab'}
-                        </button>
-
-                        {!isGrabbed && (
-                          <button
-                            type="button"
-                            className="bp-pill bp-pill-ghost"
-                            disabled={isGrabbing || item.can_grab === false}
-                            onClick={() => void handleQuickGrab(item, true)}
-                            title="Grab it downloading in order and start watching as it arrives"
-                          >
-                            Stream
-                          </button>
-                        )}
-
+                    <div className="ws-result-actions">
+                      {canPlay && (
                         <button
                           type="button"
                           className="bp-pill bp-pill-ghost"
-                          disabled={isGrabbing || isGrabbed || item.can_grab === false}
-                          onClick={() => void handleArrGrab(item)}
+                          onMouseEnter={() => onPrefetchManifest(String(item.library_item_id))}
+                          onFocus={() => onPrefetchManifest(String(item.library_item_id))}
+                          onClick={() => onOpenPlayer(String(item.library_item_id), item.title)}
                         >
-                          Send to {arrLabel}
+                          Play
                         </button>
-                      </div>
+                      )}
+                      {canPreview && (
+                        <button
+                          type="button"
+                          className="bp-pill bp-pill-ghost"
+                          onClick={() => void handleLoadPreview(item)}
+                          title="Toggle inline preview (P)"
+                        >
+                          {isPreviewLoading ? 'Loading…' : isPreviewExpanded ? 'Hide' : 'Preview'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={`bp-pill ${isRecommended ? 'bp-pill-solid' : 'bp-pill-ghost'}`}
+                        disabled={isGrabbing || isGrabbed || item.can_grab === false}
+                        onClick={() => void handleQuickGrab(item)}
+                        title="Quick grab (G)"
+                      >
+                        {isGrabbed ? 'Grabbed' : isGrabbing ? 'Grabbing…' : 'Grab'}
+                      </button>
+                      <details className="ws-more">
+                        <summary className="bp-icon-btn" aria-label={`More actions for ${item.title}`}>
+                          <MoreIcon />
+                        </summary>
+                        <div
+                          className="ws-more-menu"
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement).closest('button')) {
+                              (e.currentTarget.parentElement as HTMLDetailsElement).open = false;
+                            }
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="ws-menu-item"
+                            disabled={isGrabbed || isGrabbing || item.can_grab === false}
+                            onClick={() => void handleQuickGrab(item, true)}
+                          >
+                            Stream while downloading
+                          </button>
+                          <button
+                            type="button"
+                            className="ws-menu-item"
+                            disabled={isGrabbing || isGrabbed || item.can_grab === false}
+                            onClick={() => void handleArrGrab(item)}
+                          >
+                            Send to {arrLabel}
+                          </button>
+                        </div>
+                      </details>
                     </div>
 
                     {canPreview && isPreviewExpanded && (
-                      <div style={{ marginTop: '0.9rem', borderTop: '1px solid var(--bp-line)', paddingTop: '0.9rem' }}>
+                      <div className="ws-result-preview">
                         {isPreviewLoading && (
                           <p className="bp-muted" style={{ margin: 0, fontSize: 13 }}>
                             Loading preview frames…
@@ -996,7 +1086,7 @@ export default function SearchView({
           )}
 
           {totalPages > 1 && (
-            <div className="bp-row" style={{ marginTop: '1.25rem', justifyContent: 'center' }}>
+            <div className="ws-pager">
               <button
                 type="button"
                 className="bp-pill bp-pill-ghost"
@@ -1005,8 +1095,8 @@ export default function SearchView({
               >
                 Previous
               </button>
-              <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
-                PAGE {page} / {totalPages}
+              <span className="bp-panel-note">
+                {page} of {totalPages}
               </span>
               <button
                 type="button"

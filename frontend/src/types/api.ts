@@ -75,6 +75,7 @@ export interface SearchResultItem {
   size?: number;
   size_formatted?: string;
   seeders?: number;
+  leechers?: number;
   indexer?: string;
   category?: string;
   sources?: string[];

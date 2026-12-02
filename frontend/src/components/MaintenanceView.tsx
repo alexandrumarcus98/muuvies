@@ -112,8 +112,7 @@ export default function MaintenanceView({
       <div className="bp-card">
         <div className="bp-row">
           <div>
-            <p className="bp-kicker">Watchdog and diagnostics</p>
-            <h2 className="bp-slider-title" style={{ fontSize: 'clamp(1.5rem, 3vw, 2.25rem)', marginTop: '0.25rem' }}>
+            <h2 className="bp-page-title">
               Maintenance {report ? `(${report.issue_count} ${report.issue_count === 1 ? 'issue' : 'issues'})` : ''}
             </h2>
           </div>
@@ -314,7 +313,7 @@ export default function MaintenanceView({
                       {w.queue_id ? (
                         <button
                           type="button"
-                          className="bp-pill bp-pill-solid"
+                          className="bp-pill bp-pill-ghost"
                           disabled={isBusy}
                           onClick={() => blacklistAndResearch(w)}
                         >
