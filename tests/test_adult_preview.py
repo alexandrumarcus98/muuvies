@@ -211,7 +211,8 @@ async def test_search_preview_token_not_cached_and_bounded_by_vault_exp(monkeypa
         # Unlock vault
         unlock = await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
         assert unlock.status_code == 200
-        unlocked_cookie = client.cookies.get(settings.COOKIE_NAME)
+        # httpx >= 0.29 preserves RFC 6265 quotes emitted by SimpleCookie around base64 '=' padding.
+        unlocked_cookie = (client.cookies.get(settings.COOKIE_NAME) or "").strip('"')
         from backend.app.security import decode_session_token
 
         session_payload = decode_session_token(unlocked_cookie)
