@@ -314,20 +314,43 @@ def _pick_largest_srcset(raw_srcset: str) -> str:
     return best_url
 
 
-def _extract_best_img_attr(attr_map: Dict[str, str]) -> str:
-    """Prefer full-size/lazy attributes and largest srcset over small fallback src."""
+def _extract_img_candidates(attr_map: Dict[str, str]) -> List[str]:
+    """Return ordered raw image URLs (full-size/lazy attrs and largest srcset before src)."""
+    candidates: List[str] = []
+    seen: set[str] = set()
+
+    def _push(raw: str) -> None:
+        val = (raw or "").strip()
+        if not val or val.lower().startswith("data:") or _DECORATIVE_URL_RE.search(val) or val in seen:
+            return
+        seen.add(val)
+        candidates.append(val)
+
     for key in ("data-full", "data-original", "data-big", "data-image", "data-hires", "data-lazy-src", "data-src"):
-        val = attr_map.get(key, "").strip()
-        if val and not val.lower().startswith("data:"):
-            return val
+        _push(attr_map.get(key, ""))
     for srcset_key in ("data-srcset", "srcset"):
-        best_ss = _pick_largest_srcset(attr_map.get(srcset_key, ""))
-        if best_ss:
-            return best_ss
-    src = attr_map.get("src", "").strip()
-    if src and not src.lower().startswith("data:"):
-        return src
-    return ""
+        _push(_pick_largest_srcset(attr_map.get(srcset_key, "")))
+    _push(attr_map.get("src", ""))
+    return candidates
+
+
+def _resolve_preview_urls(
+    raw_candidates: List[str],
+    raw_href: Optional[str],
+    page_url: str,
+) -> Optional[Tuple[str, str]]:
+    """Resolve the best allowlisted full-size URL along with the original allowlisted img URL."""
+    resolved_img: Optional[str] = None
+    for cand in raw_candidates:
+        resolved = urljoin(page_url, cand.strip())
+        if not _DECORATIVE_URL_RE.search(resolved) and is_allowed_image_url(resolved):
+            resolved_img = resolved
+            break
+    resolved_href = _is_direct_full_image_link(raw_href or "", page_url)
+    chosen = resolved_href or resolved_img
+    if not chosen or not is_allowed_image_url(chosen):
+        return None
+    return chosen, (resolved_img or chosen)
 
 
 def _is_direct_full_image_link(href: str, page_url: str) -> Optional[str]:
@@ -361,17 +384,17 @@ class _BBCodePostImgParser(HTMLParser):
         self._post_state = 0  # 0=before first post, 1=inside first post, 2=after first post
         self._post_depth = 0
         self._anchor_stack: List[str] = []
-        self.first_post_items: List[Tuple[str, Optional[str]]] = []
-        self.fallback_items: List[Tuple[str, Optional[str]]] = []
+        self.first_post_items: List[Tuple[List[str], Optional[str]]] = []
+        self.fallback_items: List[Tuple[List[str], Optional[str]]] = []
 
-    def _record(self, img_url: str) -> None:
-        if not img_url:
+    def _record(self, candidates: List[str]) -> None:
+        if not candidates:
             return
         anchor_href = self._anchor_stack[-1] if self._anchor_stack else None
         if self._post_state == 1:
-            self.first_post_items.append((img_url, anchor_href))
+            self.first_post_items.append((candidates, anchor_href))
         elif self._post_state == 0:
-            self.fallback_items.append((img_url, anchor_href))
+            self.fallback_items.append((candidates, anchor_href))
 
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         tag_l = tag.lower()
@@ -389,11 +412,10 @@ class _BBCodePostImgParser(HTMLParser):
 
         if tag_l == "var" and "postimg" in classes:
             title_url = attr_map.get("title", "").strip()
-            self._record(title_url)
+            if title_url and not title_url.lower().startswith("data:") and not _DECORATIVE_URL_RE.search(title_url):
+                self._record([title_url])
         elif tag_l == "img":
-            candidate = _extract_best_img_attr(attr_map)
-            if candidate and not _DECORATIVE_URL_RE.search(candidate):
-                self._record(candidate)
+            self._record(_extract_img_candidates(attr_map))
 
     def handle_endtag(self, tag: str) -> None:
         tag_l = tag.lower()
@@ -417,11 +439,12 @@ def parse_bbcode_preview_images(html: str, page_url: str) -> List[Dict[str, str]
     thumb_urls: List[str] = []
     seen: set[str] = set()
 
-    for raw_img, raw_href in raw_items:
-        resolved_img = urljoin(page_url, raw_img.strip())
-        resolved_href = _is_direct_full_image_link(raw_href or "", page_url)
-        chosen = resolved_href or resolved_img
-        if not is_allowed_image_url(chosen) or chosen in seen:
+    for raw_candidates, raw_href in raw_items:
+        resolved_pair = _resolve_preview_urls(raw_candidates, raw_href, page_url)
+        if not resolved_pair:
+            continue
+        chosen, _ = resolved_pair
+        if chosen in seen:
             continue
         seen.add(chosen)
         rank = _image_quality_rank(chosen)
@@ -448,7 +471,7 @@ class _GalleryHTMLParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self._anchor_stack: List[str] = []
-        self.img_items: List[Tuple[str, Optional[str]]] = []
+        self.img_items: List[Tuple[List[str], Optional[str]]] = []
 
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         tag_l = tag.lower()
@@ -458,10 +481,10 @@ class _GalleryHTMLParser(HTMLParser):
             return
         if tag_l != "img":
             return
-        candidate = _extract_best_img_attr(attr_map)
-        if candidate and not _DECORATIVE_URL_RE.search(candidate):
+        candidates = _extract_img_candidates(attr_map)
+        if candidates:
             href = self._anchor_stack[-1] if self._anchor_stack else None
-            self.img_items.append((candidate, href))
+            self.img_items.append((candidates, href))
 
     def handle_endtag(self, tag: str) -> None:
         if tag.lower() == "a" and self._anchor_stack:
@@ -488,17 +511,19 @@ def parse_gallery_preview_images(
     cover_h = cover_hint.strip().lower()
     shot_h = shot_hint.strip().lower()
 
-    for raw_img, raw_href in parser.img_items:
-        resolved_img = urljoin(page_url, raw_img)
-        resolved_href = _is_direct_full_image_link(raw_href or "", page_url)
-        chosen = resolved_href or resolved_img
-        if not is_allowed_image_url(chosen) or chosen in seen:
+    for raw_candidates, raw_href in parser.img_items:
+        resolved_pair = _resolve_preview_urls(raw_candidates, raw_href, page_url)
+        if not resolved_pair:
+            continue
+        chosen, orig_img = resolved_pair
+        if chosen in seen:
             continue
         seen.add(chosen)
         lowered = chosen.lower()
-        if cover_h and cover_h in lowered:
+        orig_lowered = orig_img.lower()
+        if cover_h and (cover_h in lowered or cover_h in orig_lowered):
             covers.append(chosen)
-        elif shot_h and shot_h in lowered:
+        elif shot_h and (shot_h in lowered or shot_h in orig_lowered):
             shots_primary.append(chosen)
         else:
             shots_other.append(chosen)

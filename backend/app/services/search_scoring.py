@@ -131,7 +131,7 @@ def _normalize_category_bucket(category: str, item: Optional[Dict[str, Any]] = N
 
 
 def _detect_res_bucket(title: str) -> str:
-    text = title or ""
+    text = (title or "").replace("_", " ")
     if _RES_2160_RE.search(text):
         return "2160p"
     if _RES_1080_RE.search(text):
@@ -148,7 +148,7 @@ def matches_format_filter(item: Dict[str, Any], format_filter: str) -> bool:
     fmt = (format_filter or "all").strip().lower()
     if not fmt or fmt == "all":
         return True
-    title = str(item.get("title") or "")
+    title = str(item.get("title") or "").replace("_", " ")
     res_label = str(item.get("res") or "").lower()
     if fmt == "2160p":
         return bool(_RES_2160_RE.search(title) or "2160p" in res_label or "4k" in res_label)
@@ -262,7 +262,10 @@ def _compute_wsm_components(
     # 2. Dynamic Gaussian size (0.15)
     bucket = _normalize_category_bucket(category, item)
     res_bucket = _detect_res_bucket(title)
-    mu, sigma = _GAUSSIAN_PROFILES.get((bucket, res_bucket), (8.0, 4.5))
+    mu, sigma = _GAUSSIAN_PROFILES.get(
+        (bucket, res_bucket),
+        _GAUSSIAN_PROFILES.get((bucket, "1080p"), (8.0, 4.5)),
+    )
     if size_bytes > 0:
         size_gb = size_bytes / (1024 ** 3)
         size_score = math.exp(-0.5 * ((size_gb - mu) / sigma) ** 2)
@@ -271,12 +274,13 @@ def _compute_wsm_components(
 
     # 3. Calibrated Quality & Browser Direct-Play compatibility (0.15)
     compat = 0.60
-    bad_container = bool(_BAD_CONTAINER_RE.search(title))
-    if _GOOD_CODEC_RE.search(title):
+    clean_title = title.replace("_", " ")
+    bad_container = bool(_BAD_CONTAINER_RE.search(clean_title))
+    if _GOOD_CODEC_RE.search(clean_title):
         compat += 0.25
-    if not bad_container and _HDR_DV_RE.search(title):
+    if not bad_container and _HDR_DV_RE.search(clean_title):
         compat += 0.15
-    if _HEAVY_REMUX_RE.search(title):
+    if _HEAVY_REMUX_RE.search(clean_title):
         compat -= 0.30
     if bad_container:
         compat -= 0.55

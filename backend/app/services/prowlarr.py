@@ -245,6 +245,7 @@ class ProwlarrClient:
                     for c in categories_list
                 )
                 or matches_adult_marker(str(item.get("indexer") or ""))
+                or canonical_preview_indexer(str(item.get("indexer") or "")) is not None
             )
             if is_adult and not vault_unlocked:
                 continue

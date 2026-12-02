@@ -599,10 +599,25 @@ async def curate_search_results(
             detail="Not Found",
         )
 
-    cache_key = make_search_cache_key(payload.query, payload.category, vault_unlocked)
+    normalized_fmt = (payload.format_filter or "all").strip().lower() or "all"
+    if normalized_fmt == "vr" and not vault_unlocked:
+        normalized_fmt = "all"
+
+    cache_key = make_search_cache_key(
+        payload.query,
+        payload.category,
+        vault_unlocked,
+        format_filter=normalized_fmt,
+    )
     cached_entry = search_cache.get(cache_key)
     if cached_entry is None:
-        deep_key = make_search_cache_key(payload.query, payload.category, vault_unlocked, deep=True)
+        deep_key = make_search_cache_key(
+            payload.query,
+            payload.category,
+            vault_unlocked,
+            deep=True,
+            format_filter=normalized_fmt,
+        )
         cached_entry = search_cache.get(deep_key)
         if cached_entry is not None:
             cache_key = deep_key

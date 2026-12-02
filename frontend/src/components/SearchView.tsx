@@ -439,6 +439,7 @@ export default function SearchView({
         body: JSON.stringify({
           query: query.trim(),
           category,
+          format_filter: formatFilter,
           candidates: results.slice(0, 15),
         }),
       });
@@ -595,6 +596,8 @@ export default function SearchView({
                 className="ws-search-clear"
                 aria-label="Clear search query"
                 onClick={() => {
+                  searchAbortRef.current?.abort();
+                  setSearching(false);
                   setQuery('');
                   setSuggestions([]);
                   setSuggestOpen(false);

@@ -186,6 +186,7 @@ class CuratorCandidateInput(BaseModel):
 class CuratorRequest(BaseModel):
     query: str
     category: str = "All"
+    format_filter: str = "all"
     candidates: List[CuratorCandidateInput] = Field(default_factory=list)
 
 

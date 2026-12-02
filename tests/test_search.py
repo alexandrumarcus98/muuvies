@@ -387,3 +387,135 @@ async def test_format_filter_and_adult_indexer_discovery(monkeypatch):
 
 
 
+
+def test_underscore_resolutions_tv_profiles_and_preview_indexer_adult_flag(monkeypatch):
+    """Verify underscore resolution boundaries, TV size profile fallback, and preview-indexer adult marking."""
+    from backend.app.ai_assistant import parse_release_attributes
+    from backend.app.config import settings
+    from backend.app.services import adult_preview as ap_svc
+    from backend.app.services.prowlarr import prowlarr_client
+    from backend.app.services.search_scoring import _compute_wsm_components, matches_format_filter
+
+    attrs = parse_release_attributes("Movie_720p_WEB-DL.MP4")
+    assert attrs["resolution"] == "720p"
+    assert matches_format_filter({"title": "Movie_720p_WEB-DL.MP4"}, "720p") is True
+    assert parse_release_attributes("Shadow.2024.WEB-DL.x264")["resolution"] is None
+
+    small_ep = {
+        "title": "Show.S01E01.720p.WEB-DL.x264",
+        "category": "TV/HD",
+        "indexer": "MockTV",
+        "size": int(1.8 * (1024 ** 3)),
+        "seeders": 25,
+        "leechers": 2,
+        "magnet_url": "magnet:?xt=urn:btih:" + ("a" * 40),
+    }
+    bloated_ep = {
+        **small_ep,
+        "size": int(8.0 * (1024 ** 3)),
+    }
+    assert _compute_wsm_components(small_ep, 1.0, "TV Shows") > _compute_wsm_components(bloated_ep, 1.0, "TV Shows")
+
+    monkeypatch.setattr(
+        settings,
+        "ADULT_PREVIEW_SOURCES_JSON",
+        '{"StudioFeed":{"hosts":["studio-feed.example"],"parser":"gallery"}}',
+    )
+    ap_svc.clear_preview_caches()
+    raw_row = [
+        {
+            "guid": "pv-1",
+            "title": "Sample.Clip.2026.1080p.MP4",
+            "indexer": "StudioFeed",
+            "categories": [],
+            "size": 1_000_000_000,
+            "seeders": 10,
+            "leechers": 0,
+            "magnetUrl": "magnet:?xt=urn:btih:" + ("f" * 40),
+            "infoHash": "f" * 40,
+        }
+    ]
+    assert prowlarr_client._sanitize_items(raw_row, vault_unlocked=False) == []
+    unlocked_rows = prowlarr_client._sanitize_items(raw_row, vault_unlocked=True)
+    assert len(unlocked_rows) == 1
+    assert unlocked_rows[0]["is_adult"] is True
+
+
+@pytest.mark.asyncio
+async def test_curator_uses_format_filter_cache_key():
+    """Formatted searches cache under format_filter and curator reads/updates the same key."""
+    from httpx import ASGITransport, AsyncClient
+    from unittest.mock import AsyncMock, patch
+
+    from backend.app.config import settings
+    from backend.app.main import app
+    from backend.app.schemas import SmartRankingSummary
+    from backend.app.services.cache import make_search_cache_key, search_cache
+
+    search_cache.clear()
+    movie_rows = [
+        {
+            "guid": "m-4k",
+            "title": "Blade.Runner.2049.2160p.WEB-DL.x265",
+            "category": "Movies",
+            "indexer": "MockMovies",
+            "size": 12_000_000_000,
+            "size_formatted": "11.18 GB",
+            "seeders": 30,
+            "leechers": 2,
+            "magnet_url": "magnet:?xt=urn:btih:" + ("a" * 40),
+            "info_hash": "a" * 40,
+        },
+        {
+            "guid": "m-1080",
+            "title": "Blade.Runner.2049.1080p.WEB-DL.x264",
+            "category": "Movies",
+            "indexer": "MockMovies",
+            "size": 5_000_000_000,
+            "size_formatted": "4.66 GB",
+            "seeders": 80,
+            "leechers": 3,
+            "magnet_url": "magnet:?xt=urn:btih:" + ("b" * 40),
+            "info_hash": "b" * 40,
+        },
+    ]
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (
+            await client.post(
+                "/api/auth/login",
+                json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            )
+        ).status_code == 200
+
+        with patch("backend.app.services.prowlarr.prowlarr_client.search", new=AsyncMock(return_value=movie_rows)):
+            s_res = await client.post(
+                "/api/search",
+                json={"query": "Blade Runner", "category": "Movies", "format_filter": "1080p"},
+            )
+            assert s_res.status_code == 200
+
+        from backend.app.ai_assistant import ai_assistant as ai_singleton
+        curated = SmartRankingSummary(
+            ai_active=True,
+            recommended_guid="m-1080",
+            recommended_title="Blade.Runner.2049.1080p.WEB-DL.x264",
+            recommendation_reason="Best 1080p stream",
+            model_used="mock-ai",
+        )
+        with patch.object(
+            ai_singleton,
+            "curate_top_candidates",
+            new=AsyncMock(return_value=(curated, {"m-1080": "Top pick"}, False)),
+        ):
+            c_res = await client.post(
+                "/api/search/curator",
+                json={"query": "Blade Runner", "category": "Movies", "format_filter": "1080p"},
+            )
+            assert c_res.status_code == 200
+            assert c_res.json()["ai_ranking"]["recommended_guid"] == "m-1080"
+
+        fmt_key = make_search_cache_key("Blade Runner", "Movies", False, format_filter="1080p")
+        updated = search_cache.get(fmt_key)
+        assert updated is not None
+        assert updated[1].recommended_guid == "m-1080"

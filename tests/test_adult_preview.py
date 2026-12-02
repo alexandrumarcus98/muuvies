@@ -668,3 +668,38 @@ async def test_adult_grab_skips_cross_seed_and_blocks_whisparr_route(monkeypatch
         )
         assert movie_res.status_code == 200
         cs_mock.assert_awaited_once_with(info_hash="e" * 40)
+
+
+def test_parser_fallback_on_disallowed_attr_and_preserves_upgraded_cover_role(monkeypatch):
+    """Fallback to allowlisted src when data-full is disallowed, and preserve cover role after link upgrade."""
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_SOURCES_JSON", _TEST_PREVIEW_SOURCES)
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_HOSTS", _TEST_IMAGE_HOSTS)
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS", _TEST_IMAGE_SUBDOMAIN_HOSTS)
+    ap_svc.clear_preview_caches()
+
+    bb_html = (
+        '<div class="post_body">'
+        '<img data-full="https://evil-outside.example/full.jpg" src="https://cdn-shots.example/1s/s1.jpg">'
+        "</div>"
+    )
+    bb_res = ap_svc.parse_bbcode_preview_images(bb_html, "https://forum-vault.example/thread-1.html")
+    assert [img["url"] for img in bb_res] == ["https://cdn-shots.example/1s/s1.jpg"]
+
+    shot_tags = "".join(
+        f'<img src="https://cdn-shots.example/1s/s{i}.jpg">'
+        for i in range(1, 6)
+    )
+    gal_html = (
+        f"<div>{shot_tags}"
+        '<a href="https://cdn-cover.example/full/c01.jpg">'
+        '<img data-full="https://evil-outside.example/bad.jpg" src="https://cdn-cover.example/p/c01.jpg">'
+        "</a></div>"
+    )
+    gal_res = ap_svc.parse_gallery_preview_images(
+        gal_html,
+        "https://gallery-vault.example/item/1",
+        cover_hint="cdn-cover.example/p/",
+        shot_hint="cdn-shots.example/1s/",
+    )
+    assert gal_res[0] == {"url": "https://cdn-cover.example/full/c01.jpg", "role": "cover"}
+    assert len(gal_res) == 5

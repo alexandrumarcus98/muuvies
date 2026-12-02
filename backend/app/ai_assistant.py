@@ -28,35 +28,37 @@ REPUTABLE_GROUPS = {
 def parse_release_attributes(title: str) -> Dict[str, Any]:
     """Extract resolution, source, HDR, audio codec, and release group from a torrent title."""
     t_lower = title.lower()
+    # Treat underscores as word separators so Movie_720p_WEB-DL.MP4 matches boundaries, while keeping "shadow" excluded.
+    t_norm = t_lower.replace("_", " ")
     badges: List[QualityBadge] = []
     tags: List[str] = []
 
     # Resolution (word-boundary safe so substrings like "shadow" never match "hd")
     res = None
-    if re.search(r"\b(?:2160p|4k|uhd)\b", t_lower):
+    if re.search(r"\b(?:2160p|4k|uhd)\b", t_norm):
         res = "4K 2160p"
         badges.append(QualityBadge(label="4K UHD", color="purple"))
         tags.append("4K UHD")
-    elif re.search(r"\b(?:1080p|fhd)\b", t_lower):
+    elif re.search(r"\b(?:1080p|fhd)\b", t_norm):
         res = "1080p"
         badges.append(QualityBadge(label="1080p", color="blue"))
         tags.append("1080p")
-    elif re.search(r"\b720p\b", t_lower):
+    elif re.search(r"\b720p\b", t_norm):
         res = "720p"
         badges.append(QualityBadge(label="720p", color="gray"))
         tags.append("720p")
-    elif re.search(r"\b(?:480p|360p|sd|dvdrip|web-?sd)\b", t_lower):
+    elif re.search(r"\b(?:480p|360p|sd|dvdrip|web-?sd)\b", t_norm):
         res = "480p"
         badges.append(QualityBadge(label="480p", color="gray"))
         tags.append("480p")
 
-    if re.search(r"\b(?:vr|vr180|180x180|360x180|sbs|oculus|gearvr)\b", t_lower):
+    if re.search(r"\b(?:vr|vr180|180x180|360x180|sbs|oculus|gearvr)\b", t_norm):
         if res is None:
             res = "VR"
         badges.append(QualityBadge(label="VR", color="purple"))
         tags.append("VR")
 
-    if re.search(r"\b60\s?fps\b", t_lower):
+    if re.search(r"\b60\s?fps\b", t_norm):
         badges.append(QualityBadge(label="60fps", color="blue"))
         tags.append("60fps")
 
@@ -78,16 +80,16 @@ def parse_release_attributes(title: str) -> Dict[str, Any]:
         source = "WEBRip"
         badges.append(QualityBadge(label="WEBRip", color="yellow"))
         tags.append("WEBRip")
-    elif "cam" in t_lower or "telesync" in t_lower or re.search(r"\bts\b", t_lower):
+    elif "cam" in t_norm or "telesync" in t_norm or re.search(r"\bts\b", t_norm):
         source = "CAM/TS"
         badges.append(QualityBadge(label="CAM / Low Quality", color="red"))
         tags.append("CAM/TS")
 
     # Codec & Container hints
-    if re.search(r"\b(?:hevc|x265|h\.?265)\b", t_lower):
+    if re.search(r"\b(?:hevc|x265|h\.?265)\b", t_norm):
         badges.append(QualityBadge(label="HEVC", color="blue"))
         tags.append("HEVC")
-    if re.search(r"(?:\.mp4\b|\bmp4\b)", t_lower):
+    if re.search(r"(?:\.mp4\b|\bmp4\b)", t_norm):
         badges.append(QualityBadge(label="MP4", color="gray"))
         tags.append("MP4")
 

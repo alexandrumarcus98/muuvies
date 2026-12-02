@@ -179,8 +179,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ws-actions,
-  .ws-actions.is-open,
-  .ws-preview-card img {
+  .ws-actions.is-open {
     transition: none;
     transform: none;
   }
@@ -255,7 +254,7 @@
   height: 52px;
   min-width: 148px;
   border-radius: 12px;
-  border: 1px solid var(--bp-field);
+  border: 1px solid var(--bp-line-strong);
   background: var(--bp-canvas);
   color: var(--bp-ink);
   padding: 0 2.1rem 0 0.9rem;
@@ -338,7 +337,7 @@
   padding: 0 0.75rem;
   min-height: 40px;
   border-radius: 10px;
-  border: 1px solid var(--bp-field);
+  border: 1px solid var(--bp-line-strong);
   font: 600 13px/1.2 var(--f-sans);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -391,14 +390,23 @@
   transform: scale(1.02);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .ws-preview-card img,
+  .ws-preview-card:hover img {
+    transition: none;
+    transform: none;
+  }
+}
+
 .ws-preview-badge {
   position: absolute;
   left: 0.55rem;
   bottom: 0.55rem;
   padding: 0.16rem 0.5rem;
   border-radius: 6px;
-  background: rgba(15, 0, 0, 0.78);
-  color: #f6efed;
+  background: var(--bp-raised);
+  color: var(--bp-ink);
+  border: 1px solid var(--bp-line-strong);
   font: 600 11px/1.3 var(--f-mono);
   letter-spacing: 0.02em;
   pointer-events: none;
@@ -476,4 +484,96 @@
   .ws-preview-grid {
     grid-template-columns: 1fr;
   }
+
+  .ws-dl-scrub-bar {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* Downloads filter & 5-second storyboard preview */
+.ws-dl-clear {
+  right: 0.7rem;
+}
+
+.ws-dl-preview {
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--bp-line);
+}
+
+.ws-dl-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.ws-dl-stage {
+  position: relative;
+  width: 100%;
+  max-width: 540px;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 1px solid var(--bp-line-strong);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bp-canvas);
+  cursor: pointer;
+}
+
+.ws-dl-stage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ws-dl-scrub-bar {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.4rem;
+  max-width: 540px;
+}
+
+.ws-dl-scrub-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: 8px;
+  border: 1px solid var(--bp-line);
+  background: var(--bp-canvas);
+  color: var(--bp-muted);
+  cursor: pointer;
+  text-align: center;
+}
+
+.ws-dl-scrub-slot.is-active {
+  border-color: var(--bp-red);
+  color: var(--bp-ink);
+}
+
+.ws-dl-scrub-slot:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.ws-dl-scrub-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--bp-surface);
+  display: block;
+}
+
+.ws-dl-scrub-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ws-dl-scrub-time {
+  font: 600 11px/1.2 var(--f-mono);
+  font-variant-numeric: tabular-nums;
 }
