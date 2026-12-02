@@ -172,6 +172,8 @@ export default function SearchView({
     images: PreviewImageItem[];
     index: number;
   } | null>(null);
+  const [lightboxZoom, setLightboxZoom] = useState<number>(1);
+  const ZOOM_LEVELS = [1, 1.5, 2, 3] as const;
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -496,6 +498,15 @@ export default function SearchView({
       if (e.key === 'Escape') {
         e.preventDefault();
         setLightbox(null);
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault();
+        setLightboxZoom((z) => ZOOM_LEVELS.find((lvl) => lvl > z) ?? ZOOM_LEVELS[ZOOM_LEVELS.length - 1]);
+      } else if (e.key === '-') {
+        e.preventDefault();
+        setLightboxZoom((z) => [...ZOOM_LEVELS].reverse().find((lvl) => lvl < z) ?? 1);
+      } else if (e.key === '0') {
+        e.preventDefault();
+        setLightboxZoom(1);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         setLightbox((prev) =>
@@ -521,6 +532,10 @@ export default function SearchView({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightbox]);
+
+  useEffect(() => {
+    setLightboxZoom(1);
+  }, [lightbox?.guid, lightbox?.index]);
 
   const handleRecommendOne = async () => {
     if (category.toLowerCase() === 'adult' || results.length === 0 || aiLoading) return;
@@ -1156,21 +1171,60 @@ export default function SearchView({
                 PREVIEW {lightbox.index + 1} / {lightbox.images.length}
                 {lightbox.images[lightbox.index]?.role === 'cover' ? ' · COVER' : ''}
               </span>
-              <button
-                type="button"
-                className="bp-pill bp-pill-ghost"
-                onClick={() => setLightbox(null)}
-                aria-label="Close preview lightbox"
-              >
-                Close (Esc)
-              </button>
+              <div className="ws-lightbox-controls">
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-ghost"
+                  disabled={lightboxZoom <= 1}
+                  onClick={() =>
+                    setLightboxZoom((z) => [...ZOOM_LEVELS].reverse().find((lvl) => lvl < z) ?? 1)
+                  }
+                  aria-label="Zoom out"
+                  title="Zoom out (-)"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-ghost"
+                  onClick={() => setLightboxZoom((z) => (z === 1 ? 2 : 1))}
+                  aria-label="Toggle zoom"
+                  title="Toggle fit / 200% (0 to reset)"
+                >
+                  {lightboxZoom === 1 ? 'Fit' : `${Math.round(lightboxZoom * 100)}%`}
+                </button>
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-ghost"
+                  disabled={lightboxZoom >= ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
+                  onClick={() =>
+                    setLightboxZoom(
+                      (z) => ZOOM_LEVELS.find((lvl) => lvl > z) ?? ZOOM_LEVELS[ZOOM_LEVELS.length - 1],
+                    )
+                  }
+                  aria-label="Zoom in"
+                  title="Zoom in (+)"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  className="bp-pill bp-pill-ghost"
+                  onClick={() => setLightbox(null)}
+                  aria-label="Close preview lightbox"
+                >
+                  Close (Esc)
+                </button>
+              </div>
             </div>
 
-            <div className="ws-lightbox-stage">
+            <div className={`ws-lightbox-stage ${lightboxZoom > 1 ? 'is-zoomed' : ''}`}>
               <img
                 src={`/api/vault/x/preview/img/${encodeURIComponent(lightbox.images[lightbox.index].id)}`}
                 alt={`${lightbox.title} frame ${lightbox.index + 1}`}
                 referrerPolicy="no-referrer"
+                onClick={() => setLightboxZoom((z) => (z === 1 ? 2 : 1))}
+                style={lightboxZoom > 1 ? { width: `${lightboxZoom * 100}%` } : undefined}
               />
             </div>
 

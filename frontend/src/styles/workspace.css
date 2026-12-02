@@ -529,10 +529,16 @@
 }
 
 .ws-lightbox-panel {
-  max-width: min(94vw, 1380px);
+  max-width: min(96vw, 1600px);
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
+}
+
+.ws-lightbox-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .ws-lightbox-stage {
@@ -543,13 +549,28 @@
   border-radius: var(--bp-radius);
   overflow: hidden;
   min-height: 240px;
+  max-height: 82vh;
 }
 
 .ws-lightbox-stage img {
   max-width: 100%;
-  max-height: 76vh;
+  max-height: 82vh;
   object-fit: contain;
   display: block;
+  cursor: zoom-in;
+}
+
+.ws-lightbox-stage.is-zoomed {
+  overflow: auto;
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+
+.ws-lightbox-stage.is-zoomed img {
+  max-width: none;
+  max-height: none;
+  height: auto;
+  cursor: zoom-out;
 }
 
 .ws-lightbox-strip {

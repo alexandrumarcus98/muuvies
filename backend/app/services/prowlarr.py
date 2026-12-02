@@ -132,8 +132,8 @@ class ProwlarrClient:
         except Exception:
             return False, None, None
 
-    async def _get_enabled_indexer_ids(self, categories: List[int]) -> List[int]:
-        """Return enabled Prowlarr indexer IDs matching any requested category bucket."""
+    async def _get_enabled_indexers(self, categories: List[int]) -> List[Tuple[int, Set[int]]]:
+        """Return enabled Prowlarr (indexer_id, supported_top_buckets) matching any requested category."""
         now = time.monotonic()
         if self._indexer_cache and (now - self._indexer_cache[0]) < self._indexer_cache_ttl:
             entries = self._indexer_cache[1]
@@ -165,13 +165,19 @@ class ProwlarrClient:
 
         wanted = set(categories)
         include_adult_markers = 6000 in wanted
-        return [
-            idx_id
-            for idx_id, name, buckets in entries
-            if not buckets
-            or (buckets & wanted)
-            or (include_adult_markers and (matches_adult_marker(name) or canonical_preview_indexer(name) is not None))
-        ]
+        matched: List[Tuple[int, Set[int]]] = []
+        for idx_id, name, buckets in entries:
+            if (
+                not buckets
+                or (buckets & wanted)
+                or (include_adult_markers and (matches_adult_marker(name) or canonical_preview_indexer(name) is not None))
+            ):
+                matched.append((idx_id, set(buckets)))
+        return matched
+
+    async def _get_enabled_indexer_ids(self, categories: List[int]) -> List[int]:
+        """Return enabled Prowlarr indexer IDs matching any requested category bucket."""
+        return [idx_id for idx_id, _buckets in await self._get_enabled_indexers(categories)]
 
     async def _fetch_search_items(
         self,
@@ -179,15 +185,16 @@ class ProwlarrClient:
         categories: List[int],
         limit: int,
         indexer_id: Optional[int] = None,
-        timeout_seconds: float = 6.5,
+        timeout_seconds: float = 12.0,
     ) -> List[Dict[str, Any]]:
         """Execute a single Prowlarr search call and return raw items or empty list on error."""
         params: Dict[str, Any] = {
             "query": query,
             "type": "search",
             "limit": limit,
-            "categories": list(categories),
         }
+        if categories:
+            params["categories"] = list(categories)
         if indexer_id is not None:
             params["indexerIds"] = indexer_id
 
@@ -303,15 +310,16 @@ class ProwlarrClient:
         format_filter: str = "all",
     ) -> List[Dict[str, Any]]:
         """Queries Prowlarr per-indexer in parallel for resilient partial results and enforces Adult Vault stealth mode."""
-        if category == "Movies":
+        cat_norm = (category or "all").strip().lower()
+        if cat_norm in ("movies", "movie"):
             categories = [2000]
-        elif category == "TV Shows":
+        elif cat_norm in ("tv", "tv shows", "shows", "series"):
             categories = [5000]
-        elif category == "Adult":
+        elif cat_norm in ("adult", "xxx"):
             if not vault_unlocked:
                 return []
             categories = [6000]
-        else:  # "All"
+        else:  # "all"
             categories = [2000, 5000]
             if vault_unlocked:
                 categories.append(6000)
@@ -321,7 +329,13 @@ class ProwlarrClient:
             return []
 
         indexer_ids = await self._get_enabled_indexer_ids(categories)
-        sem = asyncio.Semaphore(6)
+        bucket_map: Dict[int, Set[int]] = {}
+        if self._indexer_cache:
+            for idx_id, _name, buckets in self._indexer_cache[1]:
+                bucket_map[idx_id] = set(buckets)
+
+        wanted = set(categories)
+        sem = asyncio.Semaphore(8)
 
         async def _bounded_fetch(**kwargs: Any) -> List[Dict[str, Any]]:
             async with sem:
@@ -330,14 +344,22 @@ class ProwlarrClient:
         tasks = []
         if indexer_ids:
             for idx_id in indexer_ids:
+                idx_buckets = bucket_map.get(idx_id)
+                if idx_buckets:
+                    idx_cats = sorted(wanted & idx_buckets)
+                    # If an indexer was admitted via adult/preview marker without standard bucket 6000,
+                    # omit category filter so custom-category adult trackers still return results.
+                    per_idx_categories = idx_cats if idx_cats else []
+                else:
+                    per_idx_categories = categories
                 for q in query_variants:
                     tasks.append(
                         _bounded_fetch(
                             query=q,
-                            categories=categories,
+                            categories=per_idx_categories,
                             limit=limit,
                             indexer_id=idx_id,
-                            timeout_seconds=8.5,
+                            timeout_seconds=12.0,
                         )
                     )
         else:
@@ -348,7 +370,7 @@ class ProwlarrClient:
                         categories=categories,
                         limit=limit,
                         indexer_id=None,
-                        timeout_seconds=8.0,
+                        timeout_seconds=12.0,
                     )
                 )
 
