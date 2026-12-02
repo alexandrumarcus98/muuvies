@@ -299,14 +299,23 @@ def test_sentry_init_set_vs_unset_and_privacy_scrubbing():
         assert init_sentry(None) is False
         mock_init.assert_not_called()
 
-    # Valid DSN: initializes with send_default_pii=False and traces_sample_rate=0.2
+    # Valid DSN: initializes with valid options for the installed sentry-sdk (v2 or v3)
+    from sentry_sdk.client import get_options
+    from sentry_sdk.consts import DEFAULT_OPTIONS
+
     with patch("backend.app.observability.sentry_sdk.init") as mock_init:
         ok = init_sentry("https://abc@o1.ingest.sentry.io/12345")
         assert ok is True
         mock_init.assert_called_once()
         kwargs = mock_init.call_args.kwargs
         assert kwargs["traces_sample_rate"] == 0.2
-        assert kwargs["send_default_pii"] is False
+        if "send_default_pii" in DEFAULT_OPTIONS and "data_collection" not in DEFAULT_OPTIONS:
+            assert kwargs["send_default_pii"] is False
+        else:
+            assert "send_default_pii" not in kwargs
+        # Validate every passed option is accepted by the installed sentry-sdk version
+        validated = get_options(**kwargs)
+        assert validated["traces_sample_rate"] == 0.2
 
     # Privacy scrubber drops Adult Vault requests and redacts cookies/secrets
     vault_event = {"request": {"url": "https://media.example.com/api/vault/unlock", "data": {"pin": "1234"}}}
