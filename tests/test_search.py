@@ -151,6 +151,59 @@ async def test_prowlarr_partial_results_and_4k_2160p_expansion(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_prowlarr_custom_category_adult_indexer_omits_category_filter(monkeypatch):
+    from unittest.mock import MagicMock
+    from backend.app.services.prowlarr import ProwlarrClient
+
+    monkeypatch.setattr(settings, "ADULT_INDEXER_KEYWORDS", "customvault")
+    client = ProwlarrClient()
+    indexers_payload = [
+        {
+            "id": 12,
+            "name": "CustomVault",
+            "enable": True,
+            "capabilities": {"categories": [{"id": 100001}]},
+        },
+    ]
+    seen_params: list[dict] = []
+
+    async def fake_get(url, headers=None, params=None, timeout=None):
+        resp = MagicMock()
+        resp.status_code = 200
+        if url.endswith("/api/v1/indexer"):
+            resp.json.return_value = indexers_payload
+            return resp
+        seen_params.append(dict(params or {}))
+        resp.json.return_value = []
+        return resp
+
+    mock_http = MagicMock()
+    mock_http.get = AsyncMock(side_effect=fake_get)
+    monkeypatch.setattr("backend.app.services.prowlarr.get_search_client", lambda: mock_http)
+
+    await client.search("test release", category="Adult", vault_unlocked=True)
+    assert seen_params
+    assert all("categories" not in p for p in seen_params)
+    assert all(p.get("indexerIds") == 12 for p in seen_params)
+
+    # Non-adult indexer with empty capability buckets still retains requested categories
+    client._indexer_cache = None
+    indexers_payload = [
+        {
+            "id": 15,
+            "name": "GenericMovies",
+            "enable": True,
+            "capabilities": {"categories": []},
+        },
+    ]
+    seen_params.clear()
+    await client.search("test movie", category="Movies", vault_unlocked=False)
+    assert seen_params
+    assert all(p.get("categories") == [2000] for p in seen_params)
+    assert all(p.get("indexerIds") == 15 for p in seen_params)
+
+
+@pytest.mark.asyncio
 async def test_4k_query_heuristic_ranking_and_empty_cache_guard():
     from backend.app.ai_assistant import ai_assistant
     from backend.app.services.cache import search_cache

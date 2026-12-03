@@ -885,3 +885,113 @@ async def test_viewer_page_resolution_og_img_fallback_ssrf_cache_and_cap(monkeyp
         assert "https://viewer-exact.example/cap-7.html" not in fetch_counts
     finally:
         await mocked_client.aclose()
+
+
+def test_coderabbit_fixes_non_finite_dims_logo_og_fallback_and_href_cover_hint():
+    assert ap_svc._parse_html_dim("inf") == 0
+    assert ap_svc._parse_html_dim("nan") == 0
+    assert ap_svc._max_srcset_width("https://cdn-shots.example/a.jpg infw, https://cdn-shots.example/b.jpg 640w") == 640
+
+    # Allowlisted logo og:image should be skipped so largest real <img> fallback wins.
+    logo_og_html = """
+    <html>
+      <head><meta property="og:image" content="https://cdn-shots.example/assets/logo.png" /></head>
+      <body><img src="https://cdn-shots.example/full/real_shot.jpg" width="1280" height="720" /></body>
+    </html>
+    """
+    assert ap_svc.parse_viewer_page_image(logo_og_html, "https://viewer-exact.example/v1") == (
+        "https://cdn-shots.example/full/real_shot.jpg"
+    )
+
+    # Enclosing href matching cover_hint keeps cover role even when data-full wins.
+    shot_tags = "".join(f'<img src="https://cdn-shots.example/1s/s{i}.jpg">' for i in range(1, 6))
+    href_cover_html = (
+        f"<div>{shot_tags}"
+        '<a href="https://cdn-cover.example/p/c01.jpg">'
+        '<img data-full="https://cdn-shots.example/big/c01_full.jpg" src="https://cdn-shots.example/thumb/c01.jpg">'
+        "</a></div>"
+    )
+    res = ap_svc.parse_gallery_preview_images(
+        href_cover_html,
+        "https://gallery-vault.example/item/2",
+        cover_hint="cdn-cover.example/p/",
+        shot_hint="cdn-shots.example/1s/",
+    )
+    assert len(res) == 5
+    assert res[0]["role"] == "cover"
+    assert res[0]["url"] in ("https://cdn-cover.example/p/c01.jpg", "https://cdn-shots.example/big/c01_full.jpg")
+
+
+@pytest.mark.asyncio
+async def test_verify_connected_peer_blocks_dns_rebound_internal_ip(monkeypatch):
+    import httpcore
+    from backend.app.services import http_clients as hc
+
+    class _FakeStream(httpcore.AsyncNetworkStream):
+        def __init__(self, ip: str):
+            self._ip = ip
+            self.wrote = False
+            self.closed = False
+
+        async def read(self, max_bytes: int, timeout=None) -> bytes:
+            return b""
+
+        async def write(self, buffer: bytes, timeout=None) -> None:
+            self.wrote = True
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+        def get_extra_info(self, info: str):
+            return (self._ip, 443) if info == "server_addr" else None
+
+    priv_stream = _FakeStream("127.0.0.1")
+    pub_stream = _FakeStream("93.184.216.34")
+
+    class _FakeBackend(httpcore.AsyncNetworkBackend):
+        def __init__(self, stream):
+            self._stream = stream
+
+        async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+            return self._stream
+
+        async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+            raise AssertionError("unix socket not expected")
+
+        async def sleep(self, seconds: float):
+            return None
+
+    # Transport-level check closes private peer stream before any request bytes are written
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
+    transport = httpx.AsyncHTTPTransport(http2=False, trust_env=False)
+    transport._pool._network_backend = hc._SSRFSafeNetworkBackend(_FakeBackend(priv_stream))
+    client = hc._build_preview_client(transport=transport)
+    monkeypatch.setattr(ap_svc, "get_preview_client", lambda: client)
+
+    try:
+        with pytest.raises(ap_svc.PreviewBlockedError):
+            await ap_svc._fetch_bounded_with_url(
+                "http://viewer-exact.example/img.html",
+                host_validator=ap_svc.is_allowed_viewer_url,
+                max_bytes=ap_svc.MAX_PREVIEW_PAGE_BYTES,
+                timeout_seconds=ap_svc.PAGE_TIMEOUT_SECONDS,
+                accept_header="text/html",
+                session_key="rebind-test",
+            )
+        assert priv_stream.closed is True
+        assert priv_stream.wrote is False
+    finally:
+        await client.aclose()
+
+    # Public peer stream passes transport check
+    safe_backend = hc._SSRFSafeNetworkBackend(_FakeBackend(pub_stream))
+    assert (await safe_backend.connect_tcp("viewer-exact.example", 443)) is pub_stream
+
+    # Response-level helper also remains covered
+    with pytest.raises(ap_svc.PreviewBlockedError):
+        ap_svc._verify_connected_peer(httpx.Response(200, extensions={"network_stream": priv_stream}))
+    ap_svc._verify_connected_peer(httpx.Response(200, extensions={"network_stream": pub_stream}))

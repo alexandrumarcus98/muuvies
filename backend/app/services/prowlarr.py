@@ -329,10 +329,10 @@ class ProwlarrClient:
             return []
 
         indexer_ids = await self._get_enabled_indexer_ids(categories)
-        bucket_map: Dict[int, Set[int]] = {}
+        indexer_meta: Dict[int, Tuple[str, Set[int]]] = {}
         if self._indexer_cache:
-            for idx_id, _name, buckets in self._indexer_cache[1]:
-                bucket_map[idx_id] = set(buckets)
+            for idx_id, name, buckets in self._indexer_cache[1]:
+                indexer_meta[idx_id] = (name, set(buckets))
 
         wanted = set(categories)
         sem = asyncio.Semaphore(8)
@@ -344,12 +344,18 @@ class ProwlarrClient:
         tasks = []
         if indexer_ids:
             for idx_id in indexer_ids:
-                idx_buckets = bucket_map.get(idx_id)
-                if idx_buckets:
-                    idx_cats = sorted(wanted & idx_buckets)
-                    # If an indexer was admitted via adult/preview marker without standard bucket 6000,
-                    # omit category filter so custom-category adult trackers still return results.
-                    per_idx_categories = idx_cats if idx_cats else []
+                meta = indexer_meta.get(idx_id)
+                if meta is not None:
+                    idx_name, idx_buckets = meta
+                    idx_cats = sorted(wanted & idx_buckets) if idx_buckets else []
+                    is_adult_idx = matches_adult_marker(idx_name) or canonical_preview_indexer(idx_name) is not None
+                    if idx_cats:
+                        per_idx_categories = idx_cats
+                    elif is_adult_idx:
+                        # Custom-category adult tracker admitted via adult/preview marker without bucket 6000.
+                        per_idx_categories = []
+                    else:
+                        per_idx_categories = categories
                 else:
                     per_idx_categories = categories
                 for q in query_variants:

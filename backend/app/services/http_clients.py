@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import http.cookiejar
-from typing import Optional, Tuple
+import ipaddress
+from typing import Any, Iterable, Optional, Tuple
+import httpcore
 import httpx
+
+from backend.app.services.url_safety import _is_disallowed_ip
 
 _search_client: Optional[httpx.AsyncClient] = None
 _telemetry_client: Optional[httpx.AsyncClient] = None
@@ -31,17 +35,84 @@ def _build_telemetry_client() -> httpx.AsyncClient:
     )
 
 
+def _assert_public_peer_stream(stream: Any) -> None:
+    """Validate the connected TCP peer address before TLS/HTTP bytes are written."""
+    peername = stream.get_extra_info("server_addr") or stream.get_extra_info("peername")
+    if not isinstance(peername, (tuple, list)) or not peername:
+        raise httpcore.ConnectError("Preview connection missing peer address.")
+    addr_str = str(peername[0]).split("%", 1)[0]
+    try:
+        peer_ip = ipaddress.ip_address(addr_str)
+    except ValueError as exc:
+        raise httpcore.ConnectError("Invalid connected peer IP address.") from exc
+    if _is_disallowed_ip(peer_ip):
+        raise httpcore.ConnectError("Preview connection resolved to a disallowed internal IP address.")
+
+
+class _SSRFSafeNetworkBackend(httpcore.AsyncNetworkBackend):
+    """Wrap an httpcore network backend to reject private/internal peers immediately on TCP connect."""
+
+    def __init__(self, inner: httpcore.AsyncNetworkBackend) -> None:
+        self._inner = inner
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: Optional[float] = None,
+        local_address: Optional[str] = None,
+        socket_options: Optional[Iterable[Any]] = None,
+    ) -> httpcore.AsyncNetworkStream:
+        stream = await self._inner.connect_tcp(
+            host=host,
+            port=port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+        try:
+            _assert_public_peer_stream(stream)
+        except Exception:
+            await stream.aclose()
+            raise
+        return stream
+
+    async def connect_unix_socket(
+        self,
+        path: str,
+        timeout: Optional[float] = None,
+        socket_options: Optional[Iterable[Any]] = None,
+    ) -> httpcore.AsyncNetworkStream:
+        raise httpcore.ConnectError("Unix socket connections are disallowed.")
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+def _build_preview_transport(limits: httpx.Limits) -> httpx.AsyncHTTPTransport:
+    """Build an AsyncHTTPTransport whose connection pool checks peer IPs before sending bytes."""
+    transport = httpx.AsyncHTTPTransport(http2=False, limits=limits, trust_env=False)
+    pool = getattr(transport, "_pool", None)
+    inner_backend = getattr(pool, "_network_backend", None)
+    if inner_backend is not None and not isinstance(inner_backend, _SSRFSafeNetworkBackend):
+        pool._network_backend = _SSRFSafeNetworkBackend(inner_backend)
+    return transport
+
+
 def _build_preview_client(
     *,
     transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> httpx.AsyncClient:
     """Cookie-refusing, non-redirecting pool for Adult Vault preview fetches."""
+    limits = httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0)
+    resolved_transport = transport if transport is not None else _build_preview_transport(limits)
     client = httpx.AsyncClient(
         http2=False,
-        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0),
+        limits=limits,
         timeout=httpx.Timeout(connect=4.0, read=6.0, write=5.0, pool=5.0),
         follow_redirects=False,
-        **({"transport": transport} if transport is not None else {}),
+        trust_env=False,
+        transport=resolved_transport,
     )
     # Attach policy after AsyncClient init (AsyncClient copies a passed CookieJar and resets policy).
     client.cookies.jar.set_policy(
