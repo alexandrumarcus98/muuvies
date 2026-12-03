@@ -840,7 +840,7 @@ def _verify_connected_peer(res: httpx.Response) -> None:
     net_stream = ext.get("network_stream")
     if net_stream is None:
         return
-    peername = net_stream.get_extra_info("peername")
+    peername = net_stream.get_extra_info("server_addr") or net_stream.get_extra_info("peername")
     if not isinstance(peername, (tuple, list)) or not peername:
         return
     addr_str = str(peername[0]).split("%", 1)[0]

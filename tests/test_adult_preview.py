@@ -929,7 +929,7 @@ async def test_verify_connected_peer_blocks_dns_rebound_internal_ip(monkeypatch)
             self._ip = ip
 
         def get_extra_info(self, name: str):
-            return (self._ip, 443) if name == "peername" else None
+            return (self._ip, 443) if name == "server_addr" else None
 
     resp_priv = httpx.Response(200, extensions={"network_stream": _FakeStream("127.0.0.1")})
     with pytest.raises(ap_svc.PreviewBlockedError):

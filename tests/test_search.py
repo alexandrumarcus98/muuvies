@@ -186,6 +186,22 @@ async def test_prowlarr_custom_category_adult_indexer_omits_category_filter(monk
     assert all("categories" not in p for p in seen_params)
     assert all(p.get("indexerIds") == 12 for p in seen_params)
 
+    # Non-adult indexer with empty capability buckets still retains requested categories
+    client._indexer_cache = None
+    indexers_payload = [
+        {
+            "id": 15,
+            "name": "GenericMovies",
+            "enable": True,
+            "capabilities": {"categories": []},
+        },
+    ]
+    seen_params.clear()
+    await client.search("test movie", category="Movies", vault_unlocked=False)
+    assert seen_params
+    assert all(p.get("categories") == [2000] for p in seen_params)
+    assert all(p.get("indexerIds") == 15 for p in seen_params)
+
 
 @pytest.mark.asyncio
 async def test_4k_query_heuristic_ranking_and_empty_cache_guard():
