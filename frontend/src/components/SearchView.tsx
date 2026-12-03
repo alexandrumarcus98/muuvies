@@ -4,8 +4,11 @@ import '../styles/tokens.css';
 import { useBackdropDismiss, useDialogEnter } from './Modal';
 import { LoadingBar } from './LoadingBar';
 import { CloseIcon, DensityIcon, FiltersIcon, MoreIcon, SearchIcon } from './Icons';
+import { prefersReducedMotion } from '../motion/gsap';
 import type {
   AiRankingInfo,
+  MediaPreviewInfo,
+  MediaPreviewResponse,
   PreviewImageItem,
   PreviewResponse,
   SearchResponse,
@@ -126,6 +129,61 @@ function isEditableElement(el: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+function normalizeMediaLookupKey(rawTitle: string, cat?: string | null): string {
+  const cleaned = (rawTitle || '')
+    .trim()
+    .replace(/\.(?:mkv|mp4|avi|mov|m4v|ts|wmv|iso|webm)$/i, '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[._]+/g, ' ')
+    .replace(/\b(?:s\d{1,2}(?:\s*e\d{1,3})?|season\s*\d{1,2}|complete\s+series)\b.*$/i, '')
+    .replace(
+      /\b(?:2160p|1080p|720p|576p|480p|360p|4k|uhd|fhd|sd|hdr10\+?|hdr|dv|dovi|remux|blu-?ray|bdrip|brrip|web-?dl|webdl|webrip|hdtv|dvdrip|x264|x265|h\.?264|h\.?265|hevc|av1|atmos|truehd|dts|ddp?\d(?:\.\d)?|aac)\b.*$/i,
+      '',
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  const c = (cat || 'all').trim().toLowerCase();
+  const bucket = c.includes('tv') || c === 'shows' || c === 'series' ? 'tv' : c.includes('movie') ? 'movie' : 'multi';
+  return `${bucket}:${cleaned}`;
+}
+
+function isNonAdultRow(item: SearchResultItem, activeCat: CategoryKey): boolean {
+  if (activeCat === 'adult') return false;
+  if (item.is_adult || item.preview_token || isAdultCategory(item.category)) return false;
+  return true;
+}
+
+interface LightboxImageItem {
+  key: string;
+  src: string;
+  role?: string;
+}
+
+function adultToLightboxImages(imgs: PreviewImageItem[]): LightboxImageItem[] {
+  return imgs.map((img) => ({
+    key: img.id,
+    src: `/api/vault/x/preview/img/${encodeURIComponent(img.id)}`,
+    role: img.role,
+  }));
+}
+
+function mediaToLightboxImages(media: MediaPreviewInfo): LightboxImageItem[] {
+  return (media.frames || []).map((frame, i) => ({
+    key: frame,
+    src: `/api/media/preview/img/${encodeURIComponent(frame)}?size=w780`,
+    role: i === 0 ? 'cover' : 'shot',
+  }));
+}
+
+function formatMediaSub(media: MediaPreviewInfo): string {
+  const parts: string[] = [];
+  if (media.year) parts.push(media.year);
+  if (typeof media.rating === 'number' && media.rating > 0) parts.push(`★ ${media.rating.toFixed(1)}`);
+  parts.push(media.media_type === 'tv' ? 'TV Series' : 'Movie');
+  return parts.join(' · ');
+}
+
 export default function SearchView({
   vaultUnlocked,
   initialQuery = '',
@@ -165,21 +223,32 @@ export default function SearchView({
   const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
   const [expandedPreviewGuid, setExpandedPreviewGuid] = useState<string | null>(null);
 
-  // Floating hover preview popover state
+  // TMDB movie/TV preview state (non-adult only)
+  const [mediaPreviewsByKey, setMediaPreviewsByKey] = useState<Record<string, MediaPreviewInfo | null>>({});
+  const [mediaLoadingKeys, setMediaLoadingKeys] = useState<Record<string, boolean>>({});
+  const [expandedMediaRow, setExpandedMediaRow] = useState<{ guid: string; key: string } | null>(null);
+  const [queryMediaPreview, setQueryMediaPreview] = useState<MediaPreviewInfo | null>(null);
+
+  // Floating hover preview popover state (shared by Adult Vault and TMDB stills)
   const [hoverPreview, setHoverPreview] = useState<{
+    mode: 'adult' | 'media';
     guid: string;
     title: string;
+    lookupKey?: string;
     x: number;
     y: number;
   } | null>(null);
+  const [hoverFrameIdx, setHoverFrameIdx] = useState(0);
+  const [hoverFramePaused, setHoverFramePaused] = useState(false);
   const hoverOpenTimerRef = useRef<number | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
 
   // Lightbox state
   const [lightbox, setLightbox] = useState<{
+    kind: 'adult' | 'media';
     guid: string;
     title: string;
-    images: PreviewImageItem[];
+    images: LightboxImageItem[];
     index: number;
   } | null>(null);
   const [lightboxZoom, setLightboxZoom] = useState<number>(1);
@@ -189,7 +258,10 @@ export default function SearchView({
   const searchAbortRef = useRef<AbortController | null>(null);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const prefetchAbortRef = useRef<AbortController | null>(null);
+  const queryMediaAbortRef = useRef<AbortController | null>(null);
   const previewAbortMapRef = useRef<Map<string, AbortController>>(new Map());
+  const mediaAbortMapRef = useRef<Map<string, AbortController>>(new Map());
+  const mediaCacheRef = useRef<Map<string, MediaPreviewInfo | null>>(new Map());
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const latestResultsRef = useRef<SearchResultItem[]>([]);
   latestResultsRef.current = results;
@@ -197,7 +269,11 @@ export default function SearchView({
   const lightboxPanelRef = useRef<HTMLDivElement | null>(null);
   const closeLightbox = useCallback(() => setLightbox(null), []);
   const lightboxDismiss = useBackdropDismiss(closeLightbox);
-  useDialogEnter(lightboxBackdropRef, lightboxPanelRef, Boolean(lightbox && vaultUnlocked));
+  useDialogEnter(
+    lightboxBackdropRef,
+    lightboxPanelRef,
+    Boolean(lightbox && (lightbox.kind === 'media' || vaultUnlocked)),
+  );
 
   // No entrance motion on results: the console shows data as soon as it lands.
   const searchRootRef = useRef<HTMLElement | null>(null);
@@ -261,6 +337,9 @@ export default function SearchView({
       const controller = new AbortController();
       searchAbortRef.current = controller;
 
+      queryMediaAbortRef.current?.abort();
+      setQueryMediaPreview(null);
+      setExpandedMediaRow(null);
       setSuggestOpen(false);
       setActiveSuggestIdx(-1);
       setHoverPreview(null);
@@ -269,6 +348,26 @@ export default function SearchView({
       setAiRanking(null);
       setAiError(null);
       setGrabNotice(null);
+
+      // Fetch query-level TMDB movie/TV card in parallel for non-adult searches (on page 1).
+      if (cat !== 'adult' && !isAdultCategory(trimmed)) {
+        const mediaCtrl = new AbortController();
+        queryMediaAbortRef.current = mediaCtrl;
+        apiFetch<MediaPreviewResponse>(
+          `/api/media/preview?title=${encodeURIComponent(trimmed)}&category=${encodeURIComponent(cat)}`,
+          { signal: mediaCtrl.signal },
+        )
+          .then((mRes) => {
+            if (mediaCtrl.signal.aborted) return;
+            if (mRes.found && mRes.preview) {
+              setQueryMediaPreview(mRes.preview);
+              const qKey = normalizeMediaLookupKey(trimmed, cat);
+              mediaCacheRef.current.set(qKey, mRes.preview);
+              setMediaPreviewsByKey((prev) => ({ ...prev, [qKey]: mRes.preview }));
+            }
+          })
+          .catch(() => {});
+      }
 
       try {
         const res = await apiFetch<SearchResponse>('/api/search', {
@@ -330,7 +429,7 @@ export default function SearchView({
     setPreviewLoading({});
     setPreviewErrors({});
     setExpandedPreviewGuid(null);
-    setHoverPreview(null);
+    setHoverPreview((prev) => (prev?.mode === 'adult' ? null : prev));
     if (hoverOpenTimerRef.current !== null) {
       window.clearTimeout(hoverOpenTimerRef.current);
       hoverOpenTimerRef.current = null;
@@ -339,7 +438,7 @@ export default function SearchView({
       window.clearTimeout(hoverCloseTimerRef.current);
       hoverCloseTimerRef.current = null;
     }
-    setLightbox(null);
+    setLightbox((prev) => (prev?.kind === 'adult' ? null : prev));
 
     // Library suggestions carry no category, so drop them all and let the next
     // keystroke fetch a locked list.
@@ -458,8 +557,11 @@ export default function SearchView({
       searchAbortRef.current?.abort();
       suggestAbortRef.current?.abort();
       prefetchAbortRef.current?.abort();
+      queryMediaAbortRef.current?.abort();
       previewAbortMapRef.current.forEach((ctrl) => ctrl.abort());
       previewAbortMapRef.current.clear();
+      mediaAbortMapRef.current.forEach((ctrl) => ctrl.abort());
+      mediaAbortMapRef.current.clear();
       if (hoverOpenTimerRef.current !== null) window.clearTimeout(hoverOpenTimerRef.current);
       if (hoverCloseTimerRef.current !== null) window.clearTimeout(hoverCloseTimerRef.current);
     };
@@ -506,6 +608,36 @@ export default function SearchView({
     [vaultUnlocked, previewsByGuid, previewLoading],
   );
 
+  const fetchMediaPreviewForKey = useCallback(
+    async (lookupKey: string, title: string, itemCategory: string) => {
+      if (mediaCacheRef.current.has(lookupKey) || mediaAbortMapRef.current.has(lookupKey)) {
+        return;
+      }
+      const controller = new AbortController();
+      mediaAbortMapRef.current.set(lookupKey, controller);
+      setMediaLoadingKeys((prev) => ({ ...prev, [lookupKey]: true }));
+
+      try {
+        const res = await apiFetch<MediaPreviewResponse>(
+          `/api/media/preview?title=${encodeURIComponent(title)}&category=${encodeURIComponent(itemCategory)}`,
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        const val = res.found && res.preview ? res.preview : null;
+        mediaCacheRef.current.set(lookupKey, val);
+        setMediaPreviewsByKey((prev) => ({ ...prev, [lookupKey]: val }));
+      } catch {
+        if (controller.signal.aborted) return;
+      } finally {
+        mediaAbortMapRef.current.delete(lookupKey);
+        if (!controller.signal.aborted) {
+          setMediaLoadingKeys((prev) => ({ ...prev, [lookupKey]: false }));
+        }
+      }
+    },
+    [],
+  );
+
   const clearHoverTimers = useCallback(() => {
     if (hoverOpenTimerRef.current !== null) {
       window.clearTimeout(hoverOpenTimerRef.current);
@@ -519,23 +651,42 @@ export default function SearchView({
 
   const scheduleHoverPreview = useCallback(
     (item: SearchResultItem, anchorEl: HTMLElement) => {
-      if (!vaultUnlocked || !item.preview_token) return;
+      const canAdult = Boolean(vaultUnlocked && item.preview_token);
+      const canMedia = !canAdult && isNonAdultRow(item, category);
+      if (!canAdult && !canMedia) return;
+
       clearHoverTimers();
       const rect = anchorEl.getBoundingClientRect();
       const cardWidth = 340;
-      const cardHeight = 290;
+      const cardHeight = canMedia ? 330 : 290;
       const x = Math.max(12, Math.min(rect.left + 24, window.innerWidth - cardWidth - 16));
       const preferBelow = rect.bottom + cardHeight + 16 <= window.innerHeight;
       const y = preferBelow
         ? rect.bottom + 8
         : Math.max(12, rect.top - cardHeight - 8);
-      const delay = previewsByGuid[item.guid]?.length ? 120 : 320;
-      hoverOpenTimerRef.current = window.setTimeout(() => {
-        setHoverPreview({ guid: item.guid, title: item.title, x, y });
-        void fetchPreviewForItem(item);
-      }, delay);
+
+      if (canAdult) {
+        const delay = previewsByGuid[item.guid]?.length ? 120 : 320;
+        hoverOpenTimerRef.current = window.setTimeout(() => {
+          setHoverFrameIdx(0);
+          setHoverFramePaused(false);
+          setHoverPreview({ mode: 'adult', guid: item.guid, title: item.title, x, y });
+          void fetchPreviewForItem(item);
+        }, delay);
+      } else {
+        const rowCat = item.category || category;
+        const lookupKey = normalizeMediaLookupKey(item.title, rowCat);
+        const alreadyCached = mediaCacheRef.current.has(lookupKey);
+        const delay = alreadyCached ? 120 : 320;
+        hoverOpenTimerRef.current = window.setTimeout(() => {
+          setHoverFrameIdx(0);
+          setHoverFramePaused(false);
+          setHoverPreview({ mode: 'media', guid: item.guid, title: item.title, lookupKey, x, y });
+          void fetchMediaPreviewForKey(lookupKey, item.title, rowCat);
+        }, delay);
+      }
     },
-    [vaultUnlocked, clearHoverTimers, previewsByGuid, fetchPreviewForItem],
+    [vaultUnlocked, category, clearHoverTimers, previewsByGuid, fetchPreviewForItem, fetchMediaPreviewForKey],
   );
 
   const scheduleHoverClose = useCallback(() => {
@@ -567,6 +718,37 @@ export default function SearchView({
     },
     [vaultUnlocked, expandedPreviewGuid, previewsByGuid, clearHoverTimers, fetchPreviewForItem],
   );
+
+  const handleToggleMediaFrames = useCallback(
+    async (item: SearchResultItem) => {
+      if (!isNonAdultRow(item, category)) return;
+      clearHoverTimers();
+      setHoverPreview(null);
+      const rowCat = item.category || category;
+      const lookupKey = normalizeMediaLookupKey(item.title, rowCat);
+      if (expandedMediaRow?.guid === item.guid) {
+        setExpandedMediaRow(null);
+        return;
+      }
+      setExpandedMediaRow({ guid: item.guid, key: lookupKey });
+      await fetchMediaPreviewForKey(lookupKey, item.title, rowCat);
+    },
+    [category, expandedMediaRow, clearHoverTimers, fetchMediaPreviewForKey],
+  );
+
+  // Cycle stills automatically every ~1.1s on TMDB hover cards unless paused or reduced-motion.
+  useEffect(() => {
+    if (!hoverPreview || hoverPreview.mode !== 'media' || hoverFramePaused || prefersReducedMotion()) {
+      return;
+    }
+    const media = hoverPreview.lookupKey ? mediaPreviewsByKey[hoverPreview.lookupKey] : null;
+    const count = media?.frames?.length ?? 0;
+    if (count <= 1) return;
+    const timer = window.setInterval(() => {
+      setHoverFrameIdx((prev) => (prev + 1) % count);
+    }, 1100);
+    return () => window.clearInterval(timer);
+  }, [hoverPreview, hoverFramePaused, mediaPreviewsByKey]);
 
   // Dismiss hover preview on scroll or Escape
   useEffect(() => {
@@ -798,6 +980,10 @@ export default function SearchView({
                 aria-label="Clear search query"
                 onClick={() => {
                   searchAbortRef.current?.abort();
+                  queryMediaAbortRef.current?.abort();
+                  setQueryMediaPreview(null);
+                  setExpandedMediaRow(null);
+                  setHoverPreview(null);
                   setSearching(false);
                   setQuery('');
                   setSuggestions([]);
@@ -999,6 +1185,57 @@ export default function SearchView({
             </div>
           </div>
 
+          {queryMediaPreview && results.length > 0 && category !== 'adult' && (
+            <div className="ws-media-card" aria-label={`Media details for ${queryMediaPreview.title}`}>
+              <div className="ws-media-card-body">
+                {queryMediaPreview.poster && (
+                  <img
+                    className="ws-media-poster"
+                    src={`/api/media/preview/img/${encodeURIComponent(queryMediaPreview.poster)}?size=w342`}
+                    alt={`${queryMediaPreview.title} poster`}
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                  />
+                )}
+                <div className="ws-media-meta">
+                  <h3 className="ws-media-meta-title">{queryMediaPreview.title}</h3>
+                  <p className="ws-media-meta-sub">{formatMediaSub(queryMediaPreview)}</p>
+                  {queryMediaPreview.overview && (
+                    <p className="ws-media-overview">{queryMediaPreview.overview}</p>
+                  )}
+                </div>
+              </div>
+              {queryMediaPreview.frames.length > 0 && (
+                <div className="ws-media-strip">
+                  {queryMediaPreview.frames.map((frame, fIdx) => (
+                    <button
+                      key={frame}
+                      type="button"
+                      className="ws-media-frame-btn"
+                      onClick={() =>
+                        setLightbox({
+                          kind: 'media',
+                          guid: `query:${queryMediaPreview.tmdb_id}`,
+                          title: queryMediaPreview.title,
+                          images: mediaToLightboxImages(queryMediaPreview),
+                          index: fIdx,
+                        })
+                      }
+                      aria-label={`View ${queryMediaPreview.title} frame ${fIdx + 1}`}
+                    >
+                      <img
+                        src={`/api/media/preview/img/${encodeURIComponent(frame)}?size=w780`}
+                        alt={`${queryMediaPreview.title} still ${fIdx + 1}`}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {results.length === 0 && !searching ? (
             <p className="bp-muted" style={{ margin: '4px 0 0' }}>
               No results. Try Deep search in the filters, or a shorter query.
@@ -1025,6 +1262,12 @@ export default function SearchView({
                       : 'Radarr';
                 const canPlay = Boolean(item.in_library && item.library_item_id !== null && item.library_item_id !== undefined);
                 const canPreview = Boolean(vaultUnlocked && item.preview_token);
+                const canMediaFrames = !canPreview && isNonAdultRow(item, category);
+                const canHover = canPreview || canMediaFrames;
+                const rowMediaKey = canMediaFrames ? normalizeMediaLookupKey(item.title, item.category || category) : '';
+                const rowMedia = rowMediaKey ? mediaPreviewsByKey[rowMediaKey] : undefined;
+                const isMediaLoading = Boolean(rowMediaKey && mediaLoadingKeys[rowMediaKey]);
+                const isMediaExpanded = Boolean(canMediaFrames && expandedMediaRow?.guid === item.guid);
                 const previewImgs = previewsByGuid[item.guid] || [];
                 const previewErr = previewErrors[item.guid];
                 const isPreviewLoading = Boolean(previewLoading[item.guid]);
@@ -1044,6 +1287,9 @@ export default function SearchView({
                       if ((e.key === 'p' || e.key === 'P') && canPreview) {
                         e.preventDefault();
                         void handleLoadPreview(item);
+                      } else if ((e.key === 'p' || e.key === 'P') && canMediaFrames) {
+                        e.preventDefault();
+                        void handleToggleMediaFrames(item);
                       } else if ((e.key === 'g' || e.key === 'G') && !isGrabbing && !isGrabbed && item.can_grab !== false) {
                         e.preventDefault();
                         void handleQuickGrab(item);
@@ -1052,13 +1298,13 @@ export default function SearchView({
                     className={`ws-result${isRecommended ? ' is-pick' : ''}`}
                   >
                     <div
-                      className={`ws-result-main${canPreview ? ' has-preview-hover' : ''}`}
+                      className={`ws-result-main${canHover ? ' has-preview-hover' : ''}`}
                       onPointerEnter={(e) => {
-                        if (e.pointerType !== 'mouse' || !canPreview || isPreviewExpanded) return;
+                        if (e.pointerType !== 'mouse' || !canHover || isPreviewExpanded || isMediaExpanded) return;
                         scheduleHoverPreview(item, e.currentTarget);
                       }}
                       onPointerLeave={(e) => {
-                        if (e.pointerType !== 'mouse' || !canPreview) return;
+                        if (e.pointerType !== 'mouse' || !canHover) return;
                         scheduleHoverClose();
                       }}
                     >
@@ -1107,6 +1353,16 @@ export default function SearchView({
                           title="Toggle inline preview (P)"
                         >
                           {isPreviewLoading ? 'Loading…' : isPreviewExpanded ? 'Hide' : 'Preview'}
+                        </button>
+                      )}
+                      {canMediaFrames && (
+                        <button
+                          type="button"
+                          className="bp-pill bp-pill-ghost ws-media-frames-btn"
+                          onClick={() => void handleToggleMediaFrames(item)}
+                          title="Toggle frames preview (P)"
+                        >
+                          {isMediaLoading ? 'Loading…' : isMediaExpanded ? 'Hide' : 'Frames'}
                         </button>
                       )}
                       <button
@@ -1173,9 +1429,10 @@ export default function SearchView({
                                   className={`ws-preview-card ${isCover ? 'is-cover' : ''} ${previewImgs.length > 1 ? 'has-siblings' : ''}`}
                                   onClick={() =>
                                     setLightbox({
+                                      kind: 'adult',
                                       guid: item.guid,
                                       title: item.title,
-                                      images: previewImgs,
+                                      images: adultToLightboxImages(previewImgs),
                                       index: idx,
                                     })
                                   }
@@ -1192,6 +1449,62 @@ export default function SearchView({
                                 </button>
                               );
                             })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {canMediaFrames && isMediaExpanded && (
+                      <div className="ws-result-preview">
+                        {isMediaLoading && (
+                          <p className="bp-muted" style={{ margin: 0, fontSize: 13 }}>
+                            Loading preview frames…
+                          </p>
+                        )}
+                        {!isMediaLoading && (!rowMedia || rowMedia.frames.length === 0) && (
+                          <p className="bp-muted" style={{ margin: 0, fontSize: 13 }}>
+                            No preview frames found for this title.
+                          </p>
+                        )}
+                        {!isMediaLoading && rowMedia && (rowMedia.frames.length > 0 || rowMedia.poster) && (
+                          <div>
+                            <div style={{ marginBottom: 8 }}>
+                              <strong style={{ fontSize: 13.5 }}>{rowMedia.title}</strong>{' '}
+                              <span className="bp-muted" style={{ fontSize: 12.5 }}>
+                                · {formatMediaSub(rowMedia)}
+                              </span>
+                              {rowMedia.overview && (
+                                <p className="ws-media-overview">{rowMedia.overview}</p>
+                              )}
+                            </div>
+                            {rowMedia.frames.length > 0 && (
+                              <div className="ws-media-strip">
+                                {rowMedia.frames.map((frame, fIdx) => (
+                                  <button
+                                    key={frame}
+                                    type="button"
+                                    className="ws-media-frame-btn"
+                                    onClick={() =>
+                                      setLightbox({
+                                        kind: 'media',
+                                        guid: item.guid,
+                                        title: rowMedia.title,
+                                        images: mediaToLightboxImages(rowMedia),
+                                        index: fIdx,
+                                      })
+                                    }
+                                    aria-label={`View ${rowMedia.title} frame ${fIdx + 1}`}
+                                  >
+                                    <img
+                                      src={`/api/media/preview/img/${encodeURIComponent(frame)}?size=w780`}
+                                      alt={`${rowMedia.title} still ${fIdx + 1}`}
+                                      referrerPolicy="no-referrer"
+                                      loading="lazy"
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1228,7 +1541,109 @@ export default function SearchView({
         </div>
       )}
 
-      {hoverPreview && vaultUnlocked && !lightbox && (() => {
+      {hoverPreview && !lightbox && (hoverPreview.mode === 'media' || vaultUnlocked) && (() => {
+        if (hoverPreview.mode === 'media') {
+          const media = hoverPreview.lookupKey ? mediaPreviewsByKey[hoverPreview.lookupKey] : undefined;
+          const mLoading = Boolean(hoverPreview.lookupKey && mediaLoadingKeys[hoverPreview.lookupKey]);
+          const frames = media?.frames || [];
+          const activeIdx = frames.length > 0 ? hoverFrameIdx % frames.length : 0;
+          const activeFrame = frames[activeIdx];
+          return (
+            <div
+              className="ws-hover-preview"
+              role="tooltip"
+              style={{ left: hoverPreview.x, top: hoverPreview.y }}
+              onPointerEnter={clearHoverTimers}
+              onPointerLeave={scheduleHoverClose}
+            >
+              {mLoading && (
+                <div className="ws-hover-preview-empty">Loading frames…</div>
+              )}
+              {!mLoading && (!media || (frames.length === 0 && !media.poster)) && (
+                <div className="ws-hover-preview-empty">No TMDB preview found.</div>
+              )}
+              {!mLoading && media && (frames.length > 0 || media.poster) && (
+                <>
+                  <div className="ws-hover-media-head">
+                    <p className="ws-hover-media-title">{media.title}</p>
+                    <p className="ws-hover-media-sub">{formatMediaSub(media)}</p>
+                    {media.overview && <p className="ws-media-overview">{media.overview}</p>}
+                  </div>
+                  {activeFrame ? (
+                    <button
+                      type="button"
+                      className="ws-hover-preview-cover"
+                      onMouseEnter={() => setHoverFramePaused(true)}
+                      onMouseLeave={() => setHoverFramePaused(false)}
+                      onClick={() => {
+                        setHoverPreview(null);
+                        setLightbox({
+                          kind: 'media',
+                          guid: hoverPreview.guid,
+                          title: media.title,
+                          images: mediaToLightboxImages(media),
+                          index: activeIdx,
+                        });
+                      }}
+                    >
+                      <img
+                        src={`/api/media/preview/img/${encodeURIComponent(activeFrame)}?size=w780`}
+                        alt={`${media.title} frame ${activeIdx + 1}`}
+                        referrerPolicy="no-referrer"
+                      />
+                      <span className="ws-preview-badge">
+                        {frames.length > 1
+                          ? `${activeIdx + 1} / ${frames.length} · Click to zoom`
+                          : 'Click to zoom'}
+                      </span>
+                    </button>
+                  ) : media.poster ? (
+                    <div className="ws-hover-preview-cover">
+                      <img
+                        src={`/api/media/preview/img/${encodeURIComponent(media.poster)}?size=w342`}
+                        alt={`${media.title} poster`}
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                  ) : null}
+                  {frames.length > 1 && (
+                    <div className="ws-hover-preview-thumbs">
+                      {frames.slice(0, 5).map((frame, i) => (
+                        <button
+                          key={frame}
+                          type="button"
+                          className={`ws-hover-preview-thumb ${i === activeIdx ? 'is-active' : ''}`}
+                          onMouseEnter={() => {
+                            setHoverFramePaused(true);
+                            setHoverFrameIdx(i);
+                          }}
+                          onMouseLeave={() => setHoverFramePaused(false)}
+                          onClick={() => {
+                            setHoverPreview(null);
+                            setLightbox({
+                              kind: 'media',
+                              guid: hoverPreview.guid,
+                              title: media.title,
+                              images: mediaToLightboxImages(media),
+                              index: i,
+                            });
+                          }}
+                        >
+                          <img
+                            src={`/api/media/preview/img/${encodeURIComponent(frame)}?size=w780`}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        }
+
         const hoverImgs = previewsByGuid[hoverPreview.guid] || [];
         const hoverLoading = Boolean(previewLoading[hoverPreview.guid]);
         const hoverErr = previewErrors[hoverPreview.guid];
@@ -1257,9 +1672,10 @@ export default function SearchView({
                   onClick={() => {
                     setHoverPreview(null);
                     setLightbox({
+                      kind: 'adult',
                       guid: hoverPreview.guid,
                       title: hoverPreview.title,
-                      images: hoverImgs,
+                      images: adultToLightboxImages(hoverImgs),
                       index: 0,
                     });
                   }}
@@ -1283,9 +1699,10 @@ export default function SearchView({
                         onClick={() => {
                           setHoverPreview(null);
                           setLightbox({
+                            kind: 'adult',
                             guid: hoverPreview.guid,
                             title: hoverPreview.title,
-                            images: hoverImgs,
+                            images: adultToLightboxImages(hoverImgs),
                             index: i + 1,
                           });
                         }}
@@ -1305,7 +1722,7 @@ export default function SearchView({
         );
       })()}
 
-      {lightbox && vaultUnlocked && (
+      {lightbox && (lightbox.kind === 'media' || vaultUnlocked) && (
         <div
           ref={lightboxBackdropRef}
           className="bp-modal-backdrop"
@@ -1399,7 +1816,7 @@ export default function SearchView({
 
             <div className={`ws-lightbox-stage ${lightboxZoom > 1 ? 'is-zoomed' : ''}`}>
               <img
-                src={`/api/vault/x/preview/img/${encodeURIComponent(lightbox.images[lightbox.index].id)}`}
+                src={lightbox.images[lightbox.index].src}
                 alt={`${lightbox.title} frame ${lightbox.index + 1}`}
                 referrerPolicy="no-referrer"
                 onClick={() => setLightboxZoom((z) => (z === 1 ? 2 : 1))}
@@ -1411,7 +1828,7 @@ export default function SearchView({
               <div className="ws-lightbox-strip" role="group" aria-label="Preview thumbnails">
                 {lightbox.images.map((thumb, idx) => (
                   <button
-                    key={thumb.id}
+                    key={thumb.key}
                     type="button"
                     className={`ws-lightbox-thumb ${idx === lightbox.index ? 'is-active' : ''}`}
                     onClick={() => setLightbox((prev) => (prev ? { ...prev, index: idx } : null))}
@@ -1419,7 +1836,7 @@ export default function SearchView({
                     aria-current={idx === lightbox.index ? 'true' : undefined}
                   >
                     <img
-                      src={`/api/vault/x/preview/img/${encodeURIComponent(thumb.id)}`}
+                      src={thumb.src}
                       alt=""
                       referrerPolicy="no-referrer"
                     />

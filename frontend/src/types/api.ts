@@ -122,6 +122,22 @@ export interface PreviewResponse {
   source?: string;
 }
 
+export interface MediaPreviewInfo {
+  tmdb_id: number;
+  media_type: 'movie' | 'tv' | string;
+  title: string;
+  year?: string | null;
+  rating?: number | null;
+  overview?: string;
+  poster?: string | null;
+  frames: string[];
+}
+
+export interface MediaPreviewResponse {
+  found: boolean;
+  preview: MediaPreviewInfo | null;
+}
+
 export interface QueueTorrentItem {
   hash: string;
   name: string;

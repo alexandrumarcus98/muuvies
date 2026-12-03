@@ -34,6 +34,7 @@ from backend.app.routers import (
     telemetry,
     maintenance,
     library,
+    media_preview,
     public_media,
     stream,
     settings as settings_router,
@@ -176,6 +177,7 @@ app.include_router(search.router)
 app.include_router(grab.router)
 app.include_router(queue.router)
 app.include_router(library.router)
+app.include_router(media_preview.router)
 app.include_router(public_media.router)
 app.include_router(stream.router)
 app.include_router(stream.playback_router)
