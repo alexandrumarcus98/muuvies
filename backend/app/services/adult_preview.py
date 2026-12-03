@@ -897,19 +897,22 @@ async def _fetch_bounded_with_url(
                 ok_ssrf, reason = await validate_download_url(current_url, allow_prowlarr=False)
                 if not ok_ssrf:
                     raise PreviewBlockedError(reason or "Preview URL failed SSRF validation.")
-                async with client.stream(
-                    "GET",
-                    current_url,
-                    headers=headers,
-                    follow_redirects=False,
-                    timeout=timeout,
-                ) as res:
-                    _verify_connected_peer(res)
-                    status_code = res.status_code
-                    res_headers = res.headers
-                    body = await _read_bounded_stream(res, max_bytes) if status_code == 200 else b""
+                async with asyncio.timeout(timeout_seconds + 2.0):
+                    async with client.stream(
+                        "GET",
+                        current_url,
+                        headers=headers,
+                        follow_redirects=False,
+                        timeout=timeout,
+                    ) as res:
+                        _verify_connected_peer(res)
+                        status_code = res.status_code
+                        res_headers = res.headers
+                        body = await _read_bounded_stream(res, max_bytes) if status_code == 200 else b""
         except PreviewError:
             raise
+        except TimeoutError as exc:
+            raise PreviewUpstreamError("Preview upstream timed out.") from exc
         except (httpx.HTTPError, OSError) as exc:
             if "disallowed" in str(exc).lower() or "peer address" in str(exc).lower():
                 raise PreviewBlockedError("Preview connection resolved to a disallowed internal IP address.") from exc

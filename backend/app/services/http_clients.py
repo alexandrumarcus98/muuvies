@@ -91,7 +91,7 @@ class _SSRFSafeNetworkBackend(httpcore.AsyncNetworkBackend):
 
 def _build_preview_transport(limits: httpx.Limits) -> httpx.AsyncHTTPTransport:
     """Build an AsyncHTTPTransport whose connection pool checks peer IPs before sending bytes."""
-    transport = httpx.AsyncHTTPTransport(http2=False, limits=limits, trust_env=False)
+    transport = httpx.AsyncHTTPTransport(http2=True, limits=limits, trust_env=False)
     pool = getattr(transport, "_pool", None)
     inner_backend = getattr(pool, "_network_backend", None)
     if inner_backend is not None and not isinstance(inner_backend, _SSRFSafeNetworkBackend):
@@ -107,7 +107,7 @@ def _build_preview_client(
     limits = httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0)
     resolved_transport = transport if transport is not None else _build_preview_transport(limits)
     client = httpx.AsyncClient(
-        http2=False,
+        http2=True,
         limits=limits,
         timeout=httpx.Timeout(connect=4.0, read=6.0, write=5.0, pool=5.0),
         follow_redirects=False,

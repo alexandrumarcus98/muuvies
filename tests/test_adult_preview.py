@@ -995,3 +995,44 @@ async def test_verify_connected_peer_blocks_dns_rebound_internal_ip(monkeypatch)
     with pytest.raises(ap_svc.PreviewBlockedError):
         ap_svc._verify_connected_peer(httpx.Response(200, extensions={"network_stream": priv_stream}))
     ap_svc._verify_connected_peer(httpx.Response(200, extensions={"network_stream": pub_stream}))
+
+
+@pytest.mark.asyncio
+async def test_fetch_bounded_enforces_overall_asyncio_deadline(monkeypatch):
+    import asyncio
+    from backend.app.services import http_clients as hc
+
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+
+    cancelled = False
+
+    class _StalledTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            nonlocal cancelled
+            try:
+                await asyncio.sleep(10.0)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+            return httpx.Response(200, content=b"never")
+
+    client = hc._build_preview_client(transport=_StalledTransport())
+    monkeypatch.setattr(ap_svc, "get_preview_client", lambda: client)
+
+    try:
+        with pytest.raises(ap_svc.PreviewUpstreamError, match="timed out"):
+            await ap_svc._fetch_bounded_with_url(
+                "https://viewer-exact.example/stalled.html",
+                host_validator=ap_svc.is_allowed_viewer_url,
+                max_bytes=ap_svc.MAX_PREVIEW_PAGE_BYTES,
+                timeout_seconds=0.05,
+                accept_header="text/html",
+                session_key="deadline-test",
+            )
+        assert cancelled is True
+    finally:
+        await client.aclose()
