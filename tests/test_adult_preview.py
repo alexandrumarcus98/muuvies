@@ -885,3 +885,55 @@ async def test_viewer_page_resolution_og_img_fallback_ssrf_cache_and_cap(monkeyp
         assert "https://viewer-exact.example/cap-7.html" not in fetch_counts
     finally:
         await mocked_client.aclose()
+
+
+def test_coderabbit_fixes_non_finite_dims_logo_og_fallback_and_href_cover_hint():
+    assert ap_svc._parse_html_dim("inf") == 0
+    assert ap_svc._parse_html_dim("nan") == 0
+    assert ap_svc._max_srcset_width("https://cdn-shots.example/a.jpg infw, https://cdn-shots.example/b.jpg 640w") == 640
+
+    # Allowlisted logo og:image should be skipped so largest real <img> fallback wins.
+    logo_og_html = """
+    <html>
+      <head><meta property="og:image" content="https://cdn-shots.example/assets/logo.png" /></head>
+      <body><img src="https://cdn-shots.example/full/real_shot.jpg" width="1280" height="720" /></body>
+    </html>
+    """
+    assert ap_svc.parse_viewer_page_image(logo_og_html, "https://viewer-exact.example/v1") == (
+        "https://cdn-shots.example/full/real_shot.jpg"
+    )
+
+    # Enclosing href matching cover_hint keeps cover role even when data-full wins.
+    shot_tags = "".join(f'<img src="https://cdn-shots.example/1s/s{i}.jpg">' for i in range(1, 6))
+    href_cover_html = (
+        f"<div>{shot_tags}"
+        '<a href="https://cdn-cover.example/p/c01.jpg">'
+        '<img data-full="https://cdn-shots.example/big/c01_full.jpg" src="https://cdn-shots.example/thumb/c01.jpg">'
+        "</a></div>"
+    )
+    res = ap_svc.parse_gallery_preview_images(
+        href_cover_html,
+        "https://gallery-vault.example/item/2",
+        cover_hint="cdn-cover.example/p/",
+        shot_hint="cdn-shots.example/1s/",
+    )
+    assert len(res) == 5
+    assert res[0]["role"] == "cover"
+    assert res[0]["url"] in ("https://cdn-cover.example/p/c01.jpg", "https://cdn-shots.example/big/c01_full.jpg")
+
+
+@pytest.mark.asyncio
+async def test_verify_connected_peer_blocks_dns_rebound_internal_ip(monkeypatch):
+    class _FakeStream:
+        def __init__(self, ip: str):
+            self._ip = ip
+
+        def get_extra_info(self, name: str):
+            return (self._ip, 443) if name == "peername" else None
+
+    resp_priv = httpx.Response(200, extensions={"network_stream": _FakeStream("127.0.0.1")})
+    with pytest.raises(ap_svc.PreviewBlockedError):
+        ap_svc._verify_connected_peer(resp_priv)
+
+    resp_pub = httpx.Response(200, extensions={"network_stream": _FakeStream("93.184.216.34")})
+    ap_svc._verify_connected_peer(resp_pub)

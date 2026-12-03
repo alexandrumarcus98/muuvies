@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import json
 import logging
+import math
 import re
 import time
 from collections import OrderedDict, deque
@@ -17,7 +18,7 @@ import httpx
 
 from backend.app.config import settings
 from backend.app.services.http_clients import get_preview_client
-from backend.app.services.url_safety import has_control_chars, validate_download_url
+from backend.app.services.url_safety import _is_disallowed_ip, has_control_chars, validate_download_url
 
 logger = logging.getLogger("muuvies.adult_preview")
 
@@ -572,9 +573,10 @@ def parse_gallery_preview_images(
         seen.add(chosen)
         lowered = chosen.lower()
         orig_lowered = orig_img.lower()
-        if cover_h and (cover_h in lowered or cover_h in orig_lowered):
+        href_lowered = (raw_href or "").lower()
+        if cover_h and (cover_h in lowered or cover_h in orig_lowered or cover_h in href_lowered):
             covers.append(chosen)
-        elif shot_h and (shot_h in lowered or shot_h in orig_lowered):
+        elif shot_h and (shot_h in lowered or shot_h in orig_lowered or shot_h in href_lowered):
             shots_primary.append(chosen)
         else:
             shots_other.append(chosen)
@@ -710,9 +712,12 @@ def _parse_html_dim(raw: str) -> int:
     if not clean:
         return 0
     try:
-        val = int(float(clean))
+        val_f = float(clean)
+        if not math.isfinite(val_f):
+            return 0
+        val = int(val_f)
         return val if val > 0 else 0
-    except ValueError:
+    except (ValueError, OverflowError):
         return 0
 
 
@@ -722,10 +727,13 @@ def _max_srcset_width(raw_srcset: str) -> int:
         tokens = part.strip().split()
         if len(tokens) > 1 and tokens[1].strip().lower().endswith("w"):
             try:
-                w = int(float(tokens[1].strip()[:-1]))
+                w_f = float(tokens[1].strip()[:-1])
+                if not math.isfinite(w_f):
+                    continue
+                w = int(w_f)
                 if w > best:
                     best = w
-            except ValueError:
+            except (ValueError, OverflowError):
                 pass
     return best
 
@@ -782,9 +790,12 @@ def parse_viewer_page_image(html: str, page_url: str) -> Optional[str]:
             og_resolved = urljoin(page_url, parser.og_image)
         except ValueError:
             return None
-        if not _DECORATIVE_URL_RE.search(og_resolved) and is_allowed_image_url(og_resolved):
+        if not is_allowed_image_url(og_resolved):
+            return None
+        if not _DECORATIVE_URL_RE.search(og_resolved) and not _VIEWER_LOGO_RE.search(
+            urlparse(og_resolved).path or ""
+        ):
             return og_resolved
-        return None
 
     best_url: Optional[str] = None
     best_score: Tuple[int, int, int] = (-1, -1, -1)
@@ -819,6 +830,26 @@ def parse_viewer_page_image(html: str, page_url: str) -> Optional[str]:
             best_url = chosen
 
     return best_url
+
+
+def _verify_connected_peer(res: httpx.Response) -> None:
+    """Reject internal/private peer IPs at connect time (defends against DNS rebinding)."""
+    ext = getattr(res, "extensions", None)
+    if not isinstance(ext, dict):
+        return
+    net_stream = ext.get("network_stream")
+    if net_stream is None:
+        return
+    peername = net_stream.get_extra_info("peername")
+    if not isinstance(peername, (tuple, list)) or not peername:
+        return
+    addr_str = str(peername[0]).split("%", 1)[0]
+    try:
+        peer_ip = ipaddress.ip_address(addr_str)
+    except ValueError as exc:
+        raise PreviewBlockedError("Invalid connected peer IP address.") from exc
+    if _is_disallowed_ip(peer_ip):
+        raise PreviewBlockedError("Preview connection resolved to a disallowed internal IP address.")
 
 
 async def _read_bounded_stream(res: httpx.Response, max_bytes: int) -> bytes:
@@ -861,12 +892,11 @@ async def _fetch_bounded_with_url(
         if not host_validator(current_url):
             raise PreviewBlockedError("Preview URL host is not allowlisted.")
 
-        ok_ssrf, reason = await validate_download_url(current_url, allow_prowlarr=False)
-        if not ok_ssrf:
-            raise PreviewBlockedError(reason or "Preview URL failed SSRF validation.")
-
         try:
             async with sem:
+                ok_ssrf, reason = await validate_download_url(current_url, allow_prowlarr=False)
+                if not ok_ssrf:
+                    raise PreviewBlockedError(reason or "Preview URL failed SSRF validation.")
                 async with client.stream(
                     "GET",
                     current_url,
@@ -874,6 +904,7 @@ async def _fetch_bounded_with_url(
                     follow_redirects=False,
                     timeout=timeout,
                 ) as res:
+                    _verify_connected_peer(res)
                     status_code = res.status_code
                     res_headers = res.headers
                     body = await _read_bounded_stream(res, max_bytes) if status_code == 200 else b""

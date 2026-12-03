@@ -759,6 +759,7 @@
 }
 
 .ws-lightbox-stage.is-zoomed img {
+  flex: none;
   max-width: none;
   max-height: none;
   height: auto;

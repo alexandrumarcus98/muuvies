@@ -1732,13 +1732,18 @@ export default function SearchView({
           onPointerDown={lightboxDismiss.onPointerDown}
           onClick={lightboxDismiss.onClick}
           onTouchStart={(e) => {
+            if (lightboxZoom > 1) {
+              touchStartRef.current = null;
+              return;
+            }
             const t = e.touches[0];
             if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
           }}
           onTouchEnd={(e) => {
             const start = touchStartRef.current;
-            const t = e.changedTouches[0];
             touchStartRef.current = null;
+            if (lightboxZoom > 1) return;
+            const t = e.changedTouches[0];
             if (!start || !t) return;
             const dx = t.clientX - start.x;
             const dy = t.clientY - start.y;

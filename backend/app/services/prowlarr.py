@@ -344,8 +344,8 @@ class ProwlarrClient:
         tasks = []
         if indexer_ids:
             for idx_id in indexer_ids:
-                idx_buckets = bucket_map.get(idx_id)
-                if idx_buckets:
+                if idx_id in bucket_map:
+                    idx_buckets = bucket_map[idx_id]
                     idx_cats = sorted(wanted & idx_buckets)
                     # If an indexer was admitted via adult/preview marker without standard bucket 6000,
                     # omit category filter so custom-category adult trackers still return results.
