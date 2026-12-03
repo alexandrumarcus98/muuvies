@@ -924,16 +924,74 @@ def test_coderabbit_fixes_non_finite_dims_logo_og_fallback_and_href_cover_hint()
 
 @pytest.mark.asyncio
 async def test_verify_connected_peer_blocks_dns_rebound_internal_ip(monkeypatch):
-    class _FakeStream:
+    import httpcore
+    from backend.app.services import http_clients as hc
+
+    class _FakeStream(httpcore.AsyncNetworkStream):
         def __init__(self, ip: str):
             self._ip = ip
+            self.wrote = False
+            self.closed = False
 
-        def get_extra_info(self, name: str):
-            return (self._ip, 443) if name == "server_addr" else None
+        async def read(self, max_bytes: int, timeout=None) -> bytes:
+            return b""
 
-    resp_priv = httpx.Response(200, extensions={"network_stream": _FakeStream("127.0.0.1")})
+        async def write(self, buffer: bytes, timeout=None) -> None:
+            self.wrote = True
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+        def get_extra_info(self, info: str):
+            return (self._ip, 443) if info == "server_addr" else None
+
+    priv_stream = _FakeStream("127.0.0.1")
+    pub_stream = _FakeStream("93.184.216.34")
+
+    class _FakeBackend(httpcore.AsyncNetworkBackend):
+        def __init__(self, stream):
+            self._stream = stream
+
+        async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+            return self._stream
+
+        async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+            raise AssertionError("unix socket not expected")
+
+        async def sleep(self, seconds: float):
+            return None
+
+    # Transport-level check closes private peer stream before any request bytes are written
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
+    transport = httpx.AsyncHTTPTransport(http2=False, trust_env=False)
+    transport._pool._network_backend = hc._SSRFSafeNetworkBackend(_FakeBackend(priv_stream))
+    client = hc._build_preview_client(transport=transport)
+    monkeypatch.setattr(ap_svc, "get_preview_client", lambda: client)
+
+    try:
+        with pytest.raises(ap_svc.PreviewBlockedError):
+            await ap_svc._fetch_bounded_with_url(
+                "http://viewer-exact.example/img.html",
+                host_validator=ap_svc.is_allowed_viewer_url,
+                max_bytes=ap_svc.MAX_PREVIEW_PAGE_BYTES,
+                timeout_seconds=ap_svc.PAGE_TIMEOUT_SECONDS,
+                accept_header="text/html",
+                session_key="rebind-test",
+            )
+        assert priv_stream.closed is True
+        assert priv_stream.wrote is False
+    finally:
+        await client.aclose()
+
+    # Public peer stream passes transport check
+    safe_backend = hc._SSRFSafeNetworkBackend(_FakeBackend(pub_stream))
+    assert (await safe_backend.connect_tcp("viewer-exact.example", 443)) is pub_stream
+
+    # Response-level helper also remains covered
     with pytest.raises(ap_svc.PreviewBlockedError):
-        ap_svc._verify_connected_peer(resp_priv)
-
-    resp_pub = httpx.Response(200, extensions={"network_stream": _FakeStream("93.184.216.34")})
-    ap_svc._verify_connected_peer(resp_pub)
+        ap_svc._verify_connected_peer(httpx.Response(200, extensions={"network_stream": priv_stream}))
+    ap_svc._verify_connected_peer(httpx.Response(200, extensions={"network_stream": pub_stream}))

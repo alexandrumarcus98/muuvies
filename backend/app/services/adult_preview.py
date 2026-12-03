@@ -911,6 +911,8 @@ async def _fetch_bounded_with_url(
         except PreviewError:
             raise
         except (httpx.HTTPError, OSError) as exc:
+            if "disallowed" in str(exc).lower() or "peer address" in str(exc).lower():
+                raise PreviewBlockedError("Preview connection resolved to a disallowed internal IP address.") from exc
             raise PreviewUpstreamError(f"Preview upstream failed ({type(exc).__name__}).") from exc
 
         if status_code in (301, 302, 303, 307, 308):
