@@ -2,17 +2,22 @@
 import {
   Activity,
   Bell,
+  Check,
   ChevronDown,
   CirclePlay,
+  Copy,
   Download,
   Ellipsis,
+  Info,
   List,
   Menu,
   Moon,
   PanelLeft,
+  Play,
   Search,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   X,
   type LucideIcon,
@@ -48,3 +53,8 @@ export const DownloadIcon = wrap(Download);
 export const PulseIcon = wrap(Activity);
 export const ShieldIcon = wrap(Shield);
 export const ChevronDownIcon = wrap(ChevronDown);
+export const SparklesIcon = wrap(Sparkles);
+export const InfoIcon = wrap(Info);
+export const CopyIcon = wrap(Copy);
+export const CheckIcon = wrap(Check);
+export const PlayIcon = wrap(Play);

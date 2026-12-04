@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { apiFetch } from '@/lib/api';
+import { PlayIcon } from './Icons';
 import type {
   GrabHistoryItem,
   LibraryItem,
@@ -73,6 +74,19 @@ export default function IdleLibraryView({
 
   const continueWatching = playbackItems.filter((p) => !p.completed);
 
+  const posterById = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!library) return map;
+    for (const group of [library.movies, library.shows, library.adult]) {
+      for (const item of group || []) {
+        if (item.poster_url) {
+          map.set(String(item.id), item.poster_url);
+        }
+      }
+    }
+    return map;
+  }, [library]);
+
   // Shelves and cards rise in once their data arrives.
   const rootRef = useRef<HTMLElement | null>(null);
   useStaggerIn(rootRef, 'article', [library, playbackItems]);
@@ -80,62 +94,45 @@ export default function IdleLibraryView({
   const renderShelf = (title: string, items: LibraryItem[], total?: number) => {
     if (!items || items.length === 0) return null;
     return (
-      <div style={{ marginTop: '2rem' }}>
-        <div className="bp-row" style={{ marginBottom: '0.85rem' }}>
+      <div className="ws-shelf">
+        <div className="ws-shelf-head">
           <h2 className="bp-section-title">{title}</h2>
           {typeof total === 'number' && <span className="bp-kicker">{total} items</span>}
         </div>
-        <div className="bp-grid-3">
+        <div className="ws-media-grid">
           {items.map((item) => {
             const idStr = String(item.id);
+            const meta = [item.year, item.resolution, item.type].filter(Boolean).join(' · ');
             return (
-              <article
-                key={idStr}
-                className="bp-card"
-                style={{
-                  padding: '1rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  gap: '0.75rem',
-                }}
-              >
-                <div>
-                  {item.poster_url && (
-                    <div
-                      style={{
-                        borderRadius: 12,
-                        overflow: 'hidden',
-                        marginBottom: '0.75rem',
-                        aspectRatio: '16 / 9',
-                        background: 'var(--bp-canvas)',
-                      }}
-                    >
+              <article key={idStr} className="ws-tile-card">
+                <button
+                  type="button"
+                  className="ws-tile"
+                  onMouseEnter={() => onPrefetchManifest(idStr)}
+                  onFocus={() => onPrefetchManifest(idStr)}
+                  onClick={() => onOpenPlayer(idStr, item.title)}
+                >
+                  <div className="ws-tile-art">
+                    {item.poster_url ? (
                       <img
                         src={item.poster_url}
                         alt={item.title}
                         referrerPolicy="no-referrer"
                         loading="lazy"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
-                    </div>
-                  )}
-                  <h3 style={{ margin: 0, fontSize: 15, lineHeight: 1.3 }}>{item.title}</h3>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.45rem' }}>
-                    {item.year && <span className="bp-tag">{item.year}</span>}
-                    {item.resolution && <span className="bp-tag">{item.resolution}</span>}
-                    {item.type && <span className="bp-tag">{item.type}</span>}
+                    ) : (
+                      <span className="ws-tile-fallback" aria-hidden="true">
+                        {item.title.trim().slice(0, 1) || '·'}
+                      </span>
+                    )}
+                    <span className="ws-tile-play" aria-hidden="true">
+                      <PlayIcon />
+                    </span>
                   </div>
-                </div>
-
-                <button
-                  type="button"
-                  className="bp-pill bp-pill-ghost"
-                  onMouseEnter={() => onPrefetchManifest(idStr)}
-                  onFocus={() => onPrefetchManifest(idStr)}
-                  onClick={() => onOpenPlayer(idStr, item.title)}
-                >
-                  Play
+                  <div className="ws-tile-body">
+                    <h3 className="ws-tile-title">{item.title}</h3>
+                    {meta && <p className="ws-tile-meta">{meta}</p>}
+                  </div>
                 </button>
               </article>
             );
@@ -146,52 +143,57 @@ export default function IdleLibraryView({
   };
 
   return (
-    <section ref={rootRef} className="bp-container" aria-label="Library overview" style={{ paddingTop: '0.5rem' }}>
+    <section ref={rootRef} className="bp-container ws-idle" aria-label="Library overview">
       {continueWatching.length > 0 && (
-        <div style={{ marginTop: '1rem' }}>
-          <div className="bp-row" style={{ marginBottom: '0.85rem' }}>
+        <div className="ws-shelf">
+          <div className="ws-shelf-head">
             <h2 className="bp-section-title">Continue watching</h2>
-            <span className="bp-kicker">{continueWatching.length} IN PROGRESS</span>
+            <span className="bp-kicker">{continueWatching.length} in progress</span>
           </div>
-          <div className="bp-grid-3">
+          <div className="ws-media-grid">
             {continueWatching.map((item) => {
               const pct = calcProgressPct(item);
+              const posterUrl = posterById.get(String(item.item_id));
               return (
-                <article key={item.item_id} className="bp-card" style={{ padding: '1rem' }}>
-                  <div className="bp-row" style={{ marginBottom: '0.4rem' }}>
-                    <span className="bp-kicker">Resume</span>
-                    <span className="bp-tag">{pct}%</span>
-                  </div>
-                  <h3 style={{ margin: '0 0 0.75rem', fontSize: 15, lineHeight: 1.35 }}>{item.title}</h3>
-                  <div
-                    role="progressbar"
-                    aria-valuenow={pct}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    style={{
-                      height: 6,
-                      borderRadius: 999,
-                      background: 'var(--bp-line)',
-                      overflow: 'hidden',
-                      marginBottom: '0.85rem',
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: `${pct}%`,
-                        height: '100%',
-                        background: 'var(--bp-red)',
-                      }}
-                    />
-                  </div>
+                <article key={item.item_id} className="ws-tile-card">
                   <button
                     type="button"
-                    className="bp-pill bp-pill-ghost"
+                    className="ws-tile"
                     onMouseEnter={() => onPrefetchManifest(item.item_id)}
                     onFocus={() => onPrefetchManifest(item.item_id)}
                     onClick={() => onOpenPlayer(item.item_id, item.title)}
                   >
-                    RESUME ({pct}%)
+                    <div className="ws-tile-art">
+                      {posterUrl ? (
+                        <img
+                          src={posterUrl}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <span className="ws-tile-fallback" aria-hidden="true">
+                          {item.title.trim().slice(0, 1) || '·'}
+                        </span>
+                      )}
+                      <span className="ws-tile-play" aria-hidden="true">
+                        <PlayIcon />
+                      </span>
+                      <div
+                        className="ws-tile-progress"
+                        role="progressbar"
+                        aria-valuenow={pct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${pct}% watched`}
+                      >
+                        <span style={{ width: `${pct}%` }} />
+                      </div>
+                    </div>
+                    <div className="ws-tile-body">
+                      <h3 className="ws-tile-title">{item.title}</h3>
+                      <p className="ws-tile-meta">{pct}% watched</p>
+                    </div>
                   </button>
                 </article>
               );
@@ -200,17 +202,11 @@ export default function IdleLibraryView({
         </div>
       )}
 
-      {error && (
-        <div className="bp-alert" style={{ marginTop: '1.25rem' }}>
-          {error}
-        </div>
-      )}
+      {error && <div className="bp-alert ws-idle-state">{error}</div>}
 
       {loading && !library && (
-        <div className="bp-card" style={{ marginTop: '1.25rem' }}>
-          <p className="bp-muted" style={{ margin: 0 }}>
-            Loading library shelves…
-          </p>
+        <div className="bp-card ws-idle-state">
+          <p className="bp-muted">Loading library shelves…</p>
         </div>
       )}
 
@@ -223,39 +219,26 @@ export default function IdleLibraryView({
       )}
 
       {history.length > 0 && (
-        <div style={{ marginTop: '2rem' }}>
-          <div className="bp-row" style={{ marginBottom: '0.85rem' }}>
+        <div className="ws-shelf">
+          <div className="ws-shelf-head">
             <h2 className="bp-section-title">Recent grabs</h2>
             <span className="bp-kicker">Click to search</span>
           </div>
-          <div className="bp-card" style={{ padding: '0.75rem' }}>
-            <div className="bp-list" style={{ gap: '0.45rem' }}>
-              {history.map((grab, idx) => (
+          <div className="bp-card ws-grab-card">
+            {history.map((grab, idx) => {
+              const meta = [grab.target, grab.category, grab.indexer].filter(Boolean).join(' · ');
+              return (
                 <button
                   key={`${grab.id ?? idx}-${grab.title}`}
                   type="button"
                   onClick={() => onRunSearch(grab.title)}
-                  className="bp-row"
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '0.65rem 0.9rem',
-                    borderRadius: 12,
-                    border: '1px solid var(--bp-line)',
-                    background: 'var(--bp-canvas)',
-                    color: 'var(--bp-ink)',
-                    cursor: 'pointer',
-                  }}
+                  className="ws-grab-row"
                 >
-                  <span style={{ fontWeight: 500, fontSize: 14 }}>{grab.title}</span>
-                  <span style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center' }}>
-                    {grab.target && <span className="bp-tag">{grab.target}</span>}
-                    {grab.category && <span className="bp-tag">{grab.category}</span>}
-                    {grab.indexer && <span className="bp-tag">{grab.indexer}</span>}
-                  </span>
+                  <span className="ws-grab-title">{grab.title}</span>
+                  {meta && <span className="ws-grab-meta">{meta}</span>}
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
         </div>
       )}

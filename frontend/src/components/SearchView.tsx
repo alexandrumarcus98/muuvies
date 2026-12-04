@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/lib/api';
-import { useBackdropDismiss, useDialogEnter } from './Modal';
+import { Modal, useBackdropDismiss, useDialogEnter } from './Modal';
 import { LoadingBar } from './LoadingBar';
-import { CloseIcon, DensityIcon, FiltersIcon, MoreIcon, SearchIcon } from './Icons';
+import {
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  DensityIcon,
+  MoreIcon,
+  SearchIcon,
+  SparklesIcon,
+} from './Icons';
 import { prefersReducedMotion } from '@/motion/gsap';
 import type {
   AiRankingInfo,
@@ -277,7 +285,43 @@ export default function SearchView({
   // No entrance motion on results: the console shows data as soon as it lands.
   const searchRootRef = useRef<HTMLElement | null>(null);
   const resultsRef = useRef<HTMLDivElement | null>(null);
+  const rankPopoverRef = useRef<HTMLDivElement | null>(null);
+  const rankTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFiltersOpen(false);
+        rankTriggerRef.current?.focus();
+      }
+    };
+    const onPointer = (e: PointerEvent) => {
+      if (rankPopoverRef.current && !rankPopoverRef.current.contains(e.target as Node)) {
+        setFiltersOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointer);
+    };
+  }, [filtersOpen]);
+
+  useEffect(() => {
+    setCopiedLink(false);
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, [detailItem]);
   const [compact, setCompact] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('muuvies.compactRows') === '1';
@@ -438,6 +482,11 @@ export default function SearchView({
       hoverCloseTimerRef.current = null;
     }
     setLightbox((prev) => (prev?.kind === 'adult' ? null : prev));
+    setDetailItem((prev) =>
+      prev && (prev.is_adult || isAdultCategory(prev.category) || Boolean(prev.preview_token) || category === 'adult')
+        ? null
+        : prev,
+    );
 
     // Library suggestions carry no category, so drop them all and let the next
     // keystroke fetch a locked list.
@@ -930,18 +979,45 @@ export default function SearchView({
     [category, results.length, aiLoading],
   );
 
+  const hasActiveRankFilters = formatFilter !== 'all' || sortBy !== 'smart' || deep;
+
+  const handleCopyReleaseLink = useCallback(async (item: SearchResultItem) => {
+    const link = item.magnet_url || item.download_url;
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedLink(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  }, []);
+
   return (
     <section ref={searchRootRef} className="bp-container" aria-label="Search">
       <LoadingBar active={searching} />
+      <header className="ws-page-head">
+        <div>
+          <nav className="ws-breadcrumb" aria-label="Breadcrumb">
+            <span>Muuvies</span>
+            <span aria-hidden="true">/</span>
+            <span>Search &amp; Home</span>
+          </nav>
+          <h1 className="ws-page-heading">Media Discovery &amp; Library</h1>
+        </div>
+      </header>
+
       <div className="bp-card ws-search-panel">
         <form
           className="ws-search-bar"
           onSubmit={(e) => {
             e.preventDefault();
+            setFiltersOpen(false);
             void runSearch(query, category, deep, 1, formatFilter, sortBy);
           }}
         >
-          <div className={`ws-searchbox${filtersOpen ? ' filters-open' : ''}`}>
+          <div className="ws-searchbox">
             <SearchIcon className="ws-searchbox-icon" />
             <label htmlFor="muuvies-search-input" className="sr-only">
               Search media
@@ -954,7 +1030,7 @@ export default function SearchView({
               placeholder={
                 category === 'adult' && vaultUnlocked
                   ? 'Performer, studio, title…'
-                  : 'Movies, shows, releases…'
+                  : 'Search movies, shows, releases…'
               }
               value={query}
               onChange={(e) => {
@@ -995,73 +1071,83 @@ export default function SearchView({
             ) : (
               <kbd className="ws-search-kbd" aria-hidden="true">/</kbd>
             )}
+          </div>
 
+          <div className="ws-rank-wrap" ref={rankPopoverRef}>
             <button
+              ref={rankTriggerRef}
               type="button"
-              className="ws-searchbox-btn ws-filters-toggle"
-              aria-label="Filters"
+              className={`bp-pill bp-pill-ghost ws-rank-btn${hasActiveRankFilters ? ' has-active' : ''}`}
+              aria-haspopup="true"
               aria-expanded={filtersOpen}
               aria-controls="muuvies-search-filters"
               onClick={() => setFiltersOpen((v) => !v)}
             >
-              <FiltersIcon />
+              <SparklesIcon />
+              <span>Smart Rank</span>
             </button>
 
-            <div id="muuvies-search-filters" className="ws-searchbox-tools">
-              <label htmlFor="muuvies-format-select" className="sr-only">
-                Format or resolution
-              </label>
-              <select
-                id="muuvies-format-select"
-                className="ws-inline-select"
-                value={formatFilter}
-                onChange={(e) => {
-                  const nextFmt = e.target.value as FormatKey;
-                  setFormatFilter(nextFmt);
-                  if (query.trim()) {
-                    void runSearch(query, category, deep, 1, nextFmt, sortBy);
-                  }
-                }}
-              >
-                {FORMAT_OPTIONS.filter((opt) => !opt.adultOnly || (vaultUnlocked && category === 'adult')).map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+            {filtersOpen && (
+              <div id="muuvies-search-filters" className="ws-rank-popover" role="region" aria-label="Smart Rank options">
+                <div className="ws-rank-field">
+                  <label htmlFor="muuvies-format-select" className="ws-rank-label">
+                    Format / Resolution
+                  </label>
+                  <select
+                    id="muuvies-format-select"
+                    className="ws-rank-select"
+                    value={formatFilter}
+                    onChange={(e) => {
+                      const nextFmt = e.target.value as FormatKey;
+                      setFormatFilter(nextFmt);
+                      if (query.trim()) {
+                        void runSearch(query, category, deep, 1, nextFmt, sortBy);
+                      }
+                    }}
+                  >
+                    {FORMAT_OPTIONS.filter((opt) => !opt.adultOnly || (vaultUnlocked && category === 'adult')).map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <label htmlFor="muuvies-sort-select" className="sr-only">
-                Sort results
-              </label>
-              <select
-                id="muuvies-sort-select"
-                className="ws-inline-select"
-                value={sortBy}
-                onChange={(e) => {
-                  const nextSort = e.target.value as SortKey;
-                  setSortBy(nextSort);
-                  if (query.trim()) {
-                    void runSearch(query, category, deep, 1, formatFilter, nextSort);
-                  }
-                }}
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                <div className="ws-rank-field">
+                  <label htmlFor="muuvies-sort-select" className="ws-rank-label">
+                    Sort order
+                  </label>
+                  <select
+                    id="muuvies-sort-select"
+                    className="ws-rank-select"
+                    value={sortBy}
+                    onChange={(e) => {
+                      const nextSort = e.target.value as SortKey;
+                      setSortBy(nextSort);
+                      if (query.trim()) {
+                        void runSearch(query, category, deep, 1, formatFilter, nextSort);
+                      }
+                    }}
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <label className="ws-inline-check" title="Query every indexer, slower">
-                <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} />
-                Deep
-              </label>
-            </div>
+                <label className="ws-rank-check" title="Query every indexer, slower">
+                  <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} />
+                  <span>Deep search (all indexers)</span>
+                </label>
+              </div>
+            )}
           </div>
 
           <button
             type="submit"
-            className="bp-pill bp-pill-solid ws-search-submit"
+            className="bp-pill bp-pill-accent ws-search-submit"
             disabled={searching || !query.trim()}
           >
             {searching ? 'Searching…' : 'Search'}
@@ -1385,6 +1471,13 @@ export default function SearchView({
                             }
                           }}
                         >
+                          <button
+                            type="button"
+                            className="ws-menu-item"
+                            onClick={() => setDetailItem(item)}
+                          >
+                            Release details
+                          </button>
                           <button
                             type="button"
                             className="ws-menu-item"
@@ -1768,8 +1861,8 @@ export default function SearchView({
           >
             <div className="bp-row">
               <span className="bp-kicker">
-                PREVIEW {lightbox.index + 1} / {lightbox.images.length}
-                {lightbox.images[lightbox.index]?.role === 'cover' ? ' · COVER' : ''}
+                Preview {lightbox.index + 1} / {lightbox.images.length}
+                {lightbox.images[lightbox.index]?.role === 'cover' ? ' · Cover' : ''}
               </span>
               <div className="ws-lightbox-controls">
                 <button
@@ -1861,7 +1954,7 @@ export default function SearchView({
                   )
                 }
               >
-                PREV (←)
+                Prev (←)
               </button>
               <button
                 type="button"
@@ -1878,6 +1971,152 @@ export default function SearchView({
           </div>
         </div>
       )}
+
+      <Modal
+        open={Boolean(detailItem)}
+        onClose={() => setDetailItem(null)}
+        label={detailItem ? `Release details for ${detailItem.title}` : 'Release details'}
+      >
+        {detailItem && (() => {
+          const [detailName, detailTail] = splitReleaseTitle(detailItem.title);
+          const detailCanPlay = Boolean(
+            detailItem.in_library &&
+              detailItem.library_item_id !== null &&
+              detailItem.library_item_id !== undefined,
+          );
+          const detailGrabbing = Boolean(grabbingMap[detailItem.guid]);
+          const detailGrabbed = Boolean(grabbedMap[detailItem.guid] || detailItem.already_grabbed);
+          const detailRecommended = aiRanking?.recommended_guid === detailItem.guid;
+          const detailHasLink = Boolean(detailItem.magnet_url || detailItem.download_url);
+          const detailArrTarget = resolveArrTarget(detailItem.category || category);
+          const detailArrLabel =
+            detailArrTarget === 'sonarr'
+              ? 'Sonarr'
+              : detailArrTarget === 'whisparr'
+                ? 'Whisparr'
+                : 'Radarr';
+
+          return (
+            <div className="ws-detail-modal">
+              <div className="ws-detail-head">
+                <div style={{ minWidth: 0 }}>
+                  <div className="ws-detail-badges">
+                    {detailItem.indexer && (
+                      <span className="ws-detail-badge">{detailItem.indexer}</span>
+                    )}
+                    {detailItem.res && (
+                      <span className="ws-detail-badge">{detailItem.res}</span>
+                    )}
+                    {detailCanPlay && (
+                      <span className="ws-detail-badge is-ok">Direct Play</span>
+                    )}
+                    {detailRecommended && (
+                      <span className="ws-detail-badge is-accent">Best pick</span>
+                    )}
+                  </div>
+                  <h2 className="ws-detail-title">{detailName || detailItem.title}</h2>
+                  {detailTail && <p className="ws-detail-raw">{detailItem.title}</p>}
+                </div>
+                <button
+                  type="button"
+                  className="bp-icon-btn"
+                  aria-label="Close release details"
+                  onClick={() => setDetailItem(null)}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+
+              <div className="ws-detail-stats">
+                <div className="ws-detail-stat">
+                  <span className="ws-detail-stat-label">File Size</span>
+                  <span className="ws-detail-stat-val">{detailItem.size_formatted || '—'}</span>
+                </div>
+                <div className="ws-detail-stat">
+                  <span className="ws-detail-stat-label">Seeds / Peers</span>
+                  <span className="ws-detail-stat-val">
+                    {typeof detailItem.seeders === 'number' ? detailItem.seeders : '—'}
+                    {typeof detailItem.leechers === 'number' ? ` / ${detailItem.leechers}` : ''}
+                  </span>
+                </div>
+                <div className="ws-detail-stat">
+                  <span className="ws-detail-stat-label">Rank Score</span>
+                  <span className="ws-detail-stat-val">
+                    {typeof detailItem.muuvies_score === 'number' ? detailItem.muuvies_score : '—'}
+                  </span>
+                </div>
+              </div>
+
+              {detailRecommended && aiRanking?.recommendation_reason && (
+                <p className="ws-detail-note">{aiRanking.recommendation_reason}</p>
+              )}
+
+              <div className="ws-detail-footer">
+                {detailHasLink && (
+                  <button
+                    type="button"
+                    className="bp-pill bp-pill-ghost"
+                    onClick={() => void handleCopyReleaseLink(detailItem)}
+                  >
+                    {copiedLink ? <CheckIcon /> : <CopyIcon />}
+                    <span>{copiedLink ? 'Copied' : 'Copy link'}</span>
+                  </button>
+                )}
+
+                <div className="ws-detail-footer-actions">
+                  <button
+                    type="button"
+                    className="bp-pill bp-pill-ghost"
+                    onClick={() => setDetailItem(null)}
+                  >
+                    Close
+                  </button>
+
+                  {detailCanPlay ? (
+                    <button
+                      type="button"
+                      className="bp-pill bp-pill-accent"
+                      onMouseEnter={() => onPrefetchManifest(String(detailItem.library_item_id))}
+                      onFocus={() => onPrefetchManifest(String(detailItem.library_item_id))}
+                      onClick={() => {
+                        const id = String(detailItem.library_item_id);
+                        const title = detailItem.title;
+                        setDetailItem(null);
+                        onOpenPlayer(id, title);
+                      }}
+                    >
+                      Play Direct
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="bp-pill bp-pill-ghost"
+                        disabled={detailGrabbing || detailGrabbed || detailItem.can_grab === false}
+                        onClick={() => void handleArrGrab(detailItem)}
+                      >
+                        Send to {detailArrLabel}
+                      </button>
+                      <button
+                        type="button"
+                        className="bp-pill bp-pill-accent"
+                        disabled={detailGrabbing || detailGrabbed || detailItem.can_grab === false}
+                        onClick={() => void handleQuickGrab(detailItem, true)}
+                      >
+                        {detailGrabbed
+                          ? 'Grabbed'
+                          : detailGrabbing
+                            ? 'Grabbing…'
+                            : 'Stream & Grab'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
     </section>
   );
 }

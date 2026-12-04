@@ -191,7 +191,7 @@
     display: none;
   }
 
-  @media (hover: none), (max-width: 720px) {
+  @media (hover: none), (width < 720px) {
     .ws-hover-preview {
       display: none;
     }
@@ -201,7 +201,17 @@
     }
 
     .ws-media-strip {
-      grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+      display: flex;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      gap: 8px;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+
+    .ws-media-strip .ws-media-frame-btn {
+      flex: 0 0 156px;
+      scroll-snap-align: start;
     }
   }
 
