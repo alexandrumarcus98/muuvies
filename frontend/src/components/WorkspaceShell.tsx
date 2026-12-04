@@ -21,8 +21,8 @@ import TheaterModal from './TheaterModal';
 import { LoadingBar } from './LoadingBar';
 import { CloseIcon, MenuIcon, MoonIcon, SunIcon } from './Icons';
 import { gsap, useGSAP, prefersReducedMotion } from '../motion/gsap';
-import '../styles/motion.css';
-import '../styles/workspace.css';
+import '../styles/motion.scss';
+import '../styles/workspace.scss';
 import {
   HistoryModal,
   PasskeysModal,

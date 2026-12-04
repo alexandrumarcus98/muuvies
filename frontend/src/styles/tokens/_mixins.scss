@@ -1,0 +1,21 @@
+@mixin focus-ring($offset: 2px) {
+  outline: 2px solid var(--bp-ink);
+  outline-offset: $offset;
+}
+
+@mixin coarse-touch {
+  @media (pointer: coarse) {
+    @content;
+  }
+}
+
+@mixin reduced-motion {
+  @media (prefers-reduced-motion: reduce) {
+    @content;
+  }
+}
+
+@mixin container-panel($name: panel) {
+  container-type: inline-size;
+  container-name: $name;
+}

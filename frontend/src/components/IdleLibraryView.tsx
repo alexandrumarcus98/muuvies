@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStaggerIn } from '../motion/useStaggerIn';
 import { apiFetch } from '../lib/api';
-import '../styles/tokens.css';
 import type {
   GrabHistoryItem,
   LibraryItem,

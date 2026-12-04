@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '../lib/api';
-import '../styles/tokens.css';
 import { useBackdropDismiss, useDialogEnter } from './Modal';
 import { LoadingBar } from './LoadingBar';
 import { CloseIcon, DensityIcon, FiltersIcon, MoreIcon, SearchIcon } from './Icons';

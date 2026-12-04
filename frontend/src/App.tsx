@@ -1,5 +1,6 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from './lib/api';
+import { applyTheme, readStoredTheme } from './lib/theme';
 import type { AuthConfigResponse, AuthMeResponse, ThemeMode } from './types/api';
 
 const AuthPage = lazy(() => import('./components/AuthPage'));
@@ -11,14 +12,6 @@ const DEFAULT_AUTH_CONFIG: AuthConfigResponse = {
   invite_required: false,
   vault_timeout_minutes: 15,
 };
-
-function readStoredTheme(): ThemeMode {
-  try {
-    return localStorage.getItem('theme') === 'light' ? 'light' : 'dark';
-  } catch {
-    return 'dark';
-  }
-}
 
 function isAuthRoute(pathname: string): boolean {
   return (
@@ -33,14 +26,12 @@ export default function App() {
   const [authConfig, setAuthConfig] = useState<AuthConfigResponse>(DEFAULT_AUTH_CONFIG);
   const [theme, setTheme] = useState<ThemeMode>(readStoredTheme);
   const [pathname, setPathname] = useState(() => window.location.pathname);
+  const isInitialTheme = useRef(true);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme !== 'light');
-    try {
-      localStorage.setItem('theme', theme);
-    } catch {
-      // ignore storage errors
-    }
+    const animate = !isInitialTheme.current;
+    isInitialTheme.current = false;
+    applyTheme(theme, animate);
   }, [theme]);
 
   useEffect(() => {
