@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { ApiError, apiFetch } from '@/lib/api';
-import type { MaintenanceReport } from '@/types/api';
+import { AlertIcon, HardDriveIcon, RefreshIcon, SparklesIcon, TrashIcon } from './Icons';
+import type { MaintenanceReport, TelemetryResponse } from '@/types/api';
 
 interface MaintenanceViewProps {
   report: MaintenanceReport | null;
   loading: boolean;
+  telemetry?: TelemetryResponse | null;
   onRefresh: (force?: boolean) => void;
   onQueueChanged: () => void;
 }
@@ -22,6 +24,7 @@ interface AiTriageResult {
 export default function MaintenanceView({
   report,
   loading,
+  telemetry,
   onRefresh,
   onQueueChanged,
 }: MaintenanceViewProps) {
@@ -106,85 +109,75 @@ export default function MaintenanceView({
   const indexerIssues = report?.indexer_issues ?? [];
   const duplicates = report?.duplicates ?? [];
   const heavyFiles = report?.heavy_files ?? [];
+  const services = telemetry?.services ?? [];
+  const healthyCount = services.filter((s) => s.connected).length;
 
   return (
-    <section ref={rootRef} className="bp-list" aria-label="Maintenance Watchdog">
-      <div className="bp-card">
-        <div className="bp-row">
-          <div>
-            <h2 className="bp-page-title">
-              Maintenance {report ? `(${report.issue_count} ${report.issue_count === 1 ? 'issue' : 'issues'})` : ''}
-            </h2>
-          </div>
-          <div className="bp-nav-actions">
-            <button
-              type="button"
-              className="bp-pill bp-pill-ghost"
-              onClick={runAiTriage}
-              disabled={triageLoading || loading}
-            >
-              {triageLoading ? 'Analyzing…' : 'AI triage'}
-            </button>
-            <button
-              type="button"
-              className="bp-pill bp-pill-ghost"
-              onClick={() => onRefresh(false)}
-              disabled={loading}
-            >
-              Refresh
-            </button>
-            <button
-              type="button"
-              className="bp-pill bp-pill-solid"
-              onClick={() => onRefresh(true)}
-              disabled={loading}
-            >
-              {loading ? 'Scanning…' : 'Force rescan'}
-            </button>
-          </div>
+    <section ref={rootRef} className="bp-container" aria-label="Maintenance Watchdog">
+      <header className="ws-page-head">
+        <div>
+          <nav className="ws-breadcrumb" aria-label="Breadcrumb">
+            <span>Muuvies</span>
+            <span aria-hidden="true">/</span>
+            <span>Maintenance</span>
+          </nav>
+          <h1 className="ws-page-heading">System Health &amp; Maintenance</h1>
         </div>
-
-        <div className="bp-grid-3" style={{ marginTop: '1.25rem' }}>
-          <div className="bp-card" style={{ background: 'var(--bp-canvas)', padding: '1rem 1.25rem' }}>
-            <p className="bp-kicker">Disk space</p>
-            <p style={{ margin: '0.35rem 0 0', fontVariantNumeric: 'tabular-nums', fontSize: '1rem', fontWeight: 600 }}>
-              {report?.disk_free_formatted || '—'}
-            </p>
-            {report?.low_disk_space ? (
-              <span className="bp-tag" style={{ marginTop: '0.45rem', borderColor: 'var(--bp-red)', color: 'var(--bp-red-text)' }}>
-                Low Disk Space
+        <div className="bp-nav-actions">
+          {services.length > 0 && (
+            <span className="ws-live-pill">
+              <span
+                className={`ws-sb-health-dot${healthyCount < services.length ? ' is-warn' : ''}`}
+                aria-hidden="true"
+              />
+              <span>
+                {healthyCount} / {services.length} Healthy
               </span>
-            ) : null}
-          </div>
-          <div className="bp-card" style={{ background: 'var(--bp-canvas)', padding: '1rem 1.25rem' }}>
-            <p className="bp-kicker">Reclaimable</p>
-            <p style={{ margin: '0.35rem 0 0', fontVariantNumeric: 'tabular-nums', fontSize: '1rem', fontWeight: 600 }}>
-              {typeof report?.reclaimable_gb === 'number' ? `${report.reclaimable_gb.toFixed(1)} GB` : '—'}
-            </p>
-          </div>
-          <div className="bp-card" style={{ background: 'var(--bp-canvas)', padding: '1rem 1.25rem' }}>
-            <p className="bp-kicker">Seeding locked</p>
-            <p style={{ margin: '0.35rem 0 0', fontVariantNumeric: 'tabular-nums', fontSize: '1rem', fontWeight: 600 }}>
-              {typeof report?.seeding_locked_gb === 'number' ? `${report.seeding_locked_gb.toFixed(1)} GB` : '—'}
-            </p>
-          </div>
+            </span>
+          )}
+          <button
+            type="button"
+            className="bp-pill bp-pill-ghost"
+            onClick={runAiTriage}
+            disabled={triageLoading || loading}
+          >
+            <SparklesIcon />
+            <span>{triageLoading ? 'Analyzing…' : 'AI triage'}</span>
+          </button>
+          <button
+            type="button"
+            className="bp-pill bp-pill-ghost"
+            onClick={() => onRefresh(false)}
+            disabled={loading}
+          >
+            <RefreshIcon />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            className="bp-pill bp-pill-accent"
+            onClick={() => onRefresh(true)}
+            disabled={loading}
+          >
+            {loading ? 'Scanning…' : 'Force rescan'}
+          </button>
         </div>
-      </div>
+      </header>
 
       {error ? (
-        <div className="bp-alert" role="alert">
+        <div className="bp-alert" role="alert" style={{ marginBottom: 16 }}>
           {error}
         </div>
       ) : null}
 
       {statusMessage ? (
-        <div className="bp-card" style={{ borderColor: 'var(--bp-ok)' }}>
+        <div className="bp-card" style={{ borderColor: 'var(--bp-ok)', marginBottom: 16 }}>
           <p style={{ margin: 0 }}>{statusMessage}</p>
         </div>
       ) : null}
 
       {triageResult ? (
-        <div className="bp-card" style={{ borderColor: 'var(--bp-red)' }}>
+        <div className="bp-card ws-maint-triage">
           <div className="bp-row">
             <p className="bp-kicker">AI triage plan</p>
             <button type="button" className="bp-pill bp-pill-ghost" onClick={() => setTriageResult(null)}>
@@ -192,24 +185,24 @@ export default function MaintenanceView({
             </button>
           </div>
           {typeof triageResult === 'string' ? (
-            <p style={{ margin: '0.75rem 0 0', whiteSpace: 'pre-wrap' }}>{triageResult}</p>
+            <div className="ws-maint-triage-body">
+              <p>{triageResult}</p>
+            </div>
           ) : (
-            <div className="bp-list" style={{ marginTop: '0.75rem' }}>
-              {triageResult.severity ? <span className="bp-tag">{String(triageResult.severity)}</span> : null}
+            <div className="ws-maint-triage-body">
+              {triageResult.severity ? <span className="ws-detail-badge">{String(triageResult.severity)}</span> : null}
               {triageResult.summary || triageResult.diagnosis ? (
-                <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
-                  {String(triageResult.summary || triageResult.diagnosis)}
-                </p>
+                <p>{String(triageResult.summary || triageResult.diagnosis)}</p>
               ) : null}
               {Array.isArray(triageResult.recommendations) && triageResult.recommendations.length > 0 ? (
-                <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
+                <ul>
                   {triageResult.recommendations.map((rec, idx) => (
                     <li key={idx}>{rec}</li>
                   ))}
                 </ul>
               ) : null}
               {Array.isArray(triageResult.actions) && triageResult.actions.length > 0 ? (
-                <ul style={{ margin: 0, paddingLeft: '1.25rem' }}>
+                <ul>
                   {triageResult.actions.map((act, idx) => (
                     <li key={idx}>{typeof act === 'string' ? act : JSON.stringify(act)}</li>
                   ))}
@@ -219,9 +212,7 @@ export default function MaintenanceView({
               !triageResult.diagnosis &&
               !triageResult.recommendations &&
               !triageResult.actions ? (
-                <pre style={{ margin: 0, fontVariantNumeric: 'tabular-nums', fontSize: 13, overflowX: 'auto' }}>
-                  {JSON.stringify(triageResult, null, 2)}
-                </pre>
+                <pre>{JSON.stringify(triageResult, null, 2)}</pre>
               ) : null}
             </div>
           )}
@@ -229,170 +220,208 @@ export default function MaintenanceView({
       ) : null}
 
       {loading && !report ? (
-        <div className="bp-card">
+        <div className="bp-card" style={{ marginBottom: 16 }}>
           <p className="bp-muted" style={{ margin: 0 }}>
             Running maintenance diagnostics…
           </p>
         </div>
       ) : null}
 
-      {report ? (
-        <div className="bp-grid-2">
-          <div className="bp-card">
-            <p className="bp-kicker">Stalled torrents ({stalled.length})</p>
-            {stalled.length === 0 ? (
-              <p className="bp-muted" style={{ margin: '0.75rem 0 0' }}>
-                No stalled torrents detected.
+      <div className="ws-maint-grid">
+        {/* Column 1: Storage Pool & Heavy Files */}
+        <div className="bp-card ws-maint-col">
+          <div className="ws-maint-col-head">
+            <div>
+              <h2 className="ws-maint-col-title">Media Storage Pool</h2>
+              <p className="ws-maint-col-sub">{telemetry?.seedbox_host || 'Seedbox volume'}</p>
+            </div>
+            <HardDriveIcon />
+          </div>
+
+          <div className="ws-maint-metrics">
+            <div className="ws-maint-metric-row">
+              <span className="ws-maint-metric-label">Disk free</span>
+              <span className="ws-maint-metric-val">{report?.disk_free_formatted || telemetry?.free_disk_space_formatted || '—'}</span>
+            </div>
+            <div className="ws-maint-metric-row">
+              <span className="ws-maint-metric-label">Reclaimable</span>
+              <span className="ws-maint-metric-val">
+                {typeof report?.reclaimable_gb === 'number' ? `${report.reclaimable_gb.toFixed(1)} GB` : '—'}
+              </span>
+            </div>
+            <div className="ws-maint-metric-row">
+              <span className="ws-maint-metric-label">Seeding locked</span>
+              <span className="ws-maint-metric-val">
+                {typeof report?.seeding_locked_gb === 'number' ? `${report.seeding_locked_gb.toFixed(1)} GB` : '—'}
+              </span>
+            </div>
+          </div>
+
+          {report?.low_disk_space ? (
+            <span className="ws-detail-badge is-accent">Low Disk Space</span>
+          ) : null}
+
+          {heavyFiles.length > 0 && (
+            <div className="ws-maint-list">
+              <p className="bp-kicker" style={{ marginBottom: 6 }}>
+                Heavy files ({heavyFiles.length})
               </p>
-            ) : (
-              <div className="bp-list" style={{ marginTop: '0.85rem' }}>
-                {stalled.map((t) => {
-                  const isBusy = busyKey === `torrent:${t.hash}`;
-                  return (
-                    <div
-                      key={t.hash}
-                      className="bp-row"
-                      style={{
-                        paddingTop: '0.65rem',
-                        borderTop: '1px solid var(--bp-line)',
-                        alignItems: 'flex-start',
-                      }}
+              {heavyFiles.map((hf, idx) => (
+                <div key={`${hf.name}-${idx}`} className="ws-maint-item">
+                  <span className="ws-maint-item-title">{hf.name}</span>
+                  {hf.size_formatted ? <span className="ws-detail-badge">{hf.size_formatted}</span> : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Column 2: Services & Indexer Status */}
+        <div className="bp-card ws-maint-col">
+          <div className="ws-maint-col-head">
+            <div>
+              <h2 className="ws-maint-col-title">Services &amp; Indexers</h2>
+              <p className="ws-maint-col-sub">
+                {indexerIssues.length === 0 ? 'All indexers healthy' : `${indexerIssues.length} indexer warning(s)`}
+              </p>
+            </div>
+            {report ? (
+              <span className={`ws-dl-pill${report.issue_count > 0 ? ' is-active' : ''}`}>
+                {report.issue_count} {report.issue_count === 1 ? 'issue' : 'issues'}
+              </span>
+            ) : null}
+          </div>
+
+          {services.length > 0 && (
+            <div className="ws-maint-list">
+              {services.map((svc) => (
+                <div key={svc.name} className="ws-maint-item">
+                  <div className="ws-maint-item-main">
+                    <p className="ws-maint-item-title">{svc.name}</p>
+                    {svc.detail ? <p className="ws-maint-item-sub">{svc.detail}</p> : null}
+                  </div>
+                  <span className={`ws-detail-badge${svc.connected ? ' is-ok' : ' is-accent'}`}>
+                    {svc.connected ? 'Healthy' : 'Offline'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {indexerIssues.length > 0 && (
+            <div className="ws-maint-list">
+              <p className="bp-kicker" style={{ marginBottom: 6 }}>
+                Indexer issues ({indexerIssues.length})
+              </p>
+              {indexerIssues.map((iss, idx) => (
+                <div key={`${iss.name}-${idx}`} className="ws-maint-item">
+                  <div className="ws-maint-item-main">
+                    <p className="ws-maint-item-title">{iss.name}</p>
+                    {iss.message ? <p className="ws-maint-item-sub">{iss.message}</p> : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Column 3: Stalled Torrents, *arr Warnings & Duplicates */}
+        <div className="bp-card ws-maint-col">
+          <div className="ws-maint-col-head">
+            <div>
+              <h2 className="ws-maint-col-title">Queue &amp; Cleanup</h2>
+              <p className="ws-maint-col-sub">
+                {stalled.length} stalled · {arrWarnings.length} *arr · {duplicates.length} dupes
+              </p>
+            </div>
+            <AlertIcon />
+          </div>
+
+          {report && stalled.length === 0 && arrWarnings.length === 0 && duplicates.length === 0 ? (
+            <p className="bp-muted" style={{ margin: 0 }}>
+              No stalled torrents, *arr warnings, or duplicates detected.
+            </p>
+          ) : null}
+
+          {stalled.length > 0 && (
+            <div className="ws-maint-list">
+              <p className="bp-kicker" style={{ marginBottom: 6 }}>
+                Stalled torrents ({stalled.length})
+              </p>
+              {stalled.map((t) => {
+                const isBusy = busyKey === `torrent:${t.hash}`;
+                return (
+                  <div key={t.hash} className="ws-maint-item">
+                    <div className="ws-maint-item-main">
+                      <p className="ws-maint-item-title">{t.name}</p>
+                      <p className="ws-maint-item-sub">
+                        {t.state || 'stalled'}
+                        {typeof t.age_hours === 'number' ? ` · ${t.age_hours.toFixed(1)}h` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="bp-pill bp-pill-ghost"
+                      disabled={isBusy}
+                      onClick={() => removeStalledTorrent(t.hash)}
                     >
-                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                        <p style={{ margin: 0, fontWeight: 600, wordBreak: 'break-word' }}>{t.name}</p>
-                        <p className="bp-muted" style={{ margin: '0.25rem 0 0', fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
-                          {t.state || 'stalled'}
-                          {typeof t.age_hours === 'number' ? ` · ${t.age_hours.toFixed(1)}h` : ''}
-                        </p>
-                      </div>
+                      <TrashIcon />
+                      <span>{isBusy ? 'Removing…' : 'Remove'}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {arrWarnings.length > 0 && (
+            <div className="ws-maint-list">
+              <p className="bp-kicker" style={{ marginBottom: 6 }}>
+                *arr warnings ({arrWarnings.length})
+              </p>
+              {arrWarnings.map((w, idx) => {
+                const key = `arr:${w.service}:${w.queue_id ?? idx}`;
+                const isBusy = busyKey === key;
+                return (
+                  <div key={key} className="ws-maint-item">
+                    <div className="ws-maint-item-main">
+                      <span className="ws-detail-badge" style={{ marginBottom: 4 }}>
+                        {w.service}
+                      </span>
+                      <p className="ws-maint-item-title">{w.title}</p>
+                      {w.message ? <p className="ws-maint-item-sub">{w.message}</p> : null}
+                    </div>
+                    {w.queue_id ? (
                       <button
                         type="button"
                         className="bp-pill bp-pill-ghost"
                         disabled={isBusy}
-                        onClick={() => removeStalledTorrent(t.hash)}
+                        onClick={() => blacklistAndResearch(w)}
                       >
-                        {isBusy ? 'Removing…' : 'Remove'}
+                        {isBusy ? 'Processing…' : 'Blacklist & Re-search'}
                       </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="bp-card">
-            <p className="bp-kicker">*arr warnings ({arrWarnings.length})</p>
-            {arrWarnings.length === 0 ? (
-              <p className="bp-muted" style={{ margin: '0.75rem 0 0' }}>
-                No Radarr/Sonarr/Whisparr queue warnings.
-              </p>
-            ) : (
-              <div className="bp-list" style={{ marginTop: '0.85rem' }}>
-                {arrWarnings.map((w, idx) => {
-                  const key = `arr:${w.service}:${w.queue_id ?? idx}`;
-                  const isBusy = busyKey === key;
-                  return (
-                    <div
-                      key={key}
-                      className="bp-row"
-                      style={{
-                        paddingTop: '0.65rem',
-                        borderTop: '1px solid var(--bp-line)',
-                        alignItems: 'flex-start',
-                      }}
-                    >
-                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                        <span className="bp-tag">{w.service}</span>
-                        <p style={{ margin: '0.35rem 0 0', fontWeight: 600, wordBreak: 'break-word' }}>{w.title}</p>
-                        {w.message ? (
-                          <p className="bp-muted" style={{ margin: '0.25rem 0 0', fontSize: 13 }}>
-                            {w.message}
-                          </p>
-                        ) : null}
-                      </div>
-                      {w.queue_id ? (
-                        <button
-                          type="button"
-                          className="bp-pill bp-pill-ghost"
-                          disabled={isBusy}
-                          onClick={() => blacklistAndResearch(w)}
-                        >
-                          {isBusy ? 'Processing…' : 'Blacklist & Re-search'}
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="bp-card">
-            <p className="bp-kicker">Indexer issues ({indexerIssues.length})</p>
-            {indexerIssues.length === 0 ? (
-              <p className="bp-muted" style={{ margin: '0.75rem 0 0' }}>
-                All indexers healthy.
-              </p>
-            ) : (
-              <div className="bp-list" style={{ marginTop: '0.85rem' }}>
-                {indexerIssues.map((iss, idx) => (
-                  <div
-                    key={`${iss.name}-${idx}`}
-                    style={{ paddingTop: '0.65rem', borderTop: '1px solid var(--bp-line)' }}
-                  >
-                    <p style={{ margin: 0, fontWeight: 600 }}>{iss.name}</p>
-                    {iss.message ? (
-                      <p className="bp-muted" style={{ margin: '0.25rem 0 0', fontSize: 13 }}>
-                        {iss.message}
-                      </p>
                     ) : null}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
+                );
+              })}
+            </div>
+          )}
 
-          <div className="bp-card">
-            <p className="bp-kicker">Duplicates ({duplicates.length})</p>
-            {duplicates.length === 0 ? (
-              <p className="bp-muted" style={{ margin: '0.75rem 0 0' }}>
-                No duplicate releases found.
+          {duplicates.length > 0 && (
+            <div className="ws-maint-list">
+              <p className="bp-kicker" style={{ marginBottom: 6 }}>
+                Duplicates ({duplicates.length})
               </p>
-            ) : (
-              <div className="bp-list" style={{ marginTop: '0.85rem' }}>
-                {duplicates.map((dup, idx) => (
-                  <div
-                    key={`${dup.title}-${idx}`}
-                    className="bp-row"
-                    style={{ paddingTop: '0.65rem', borderTop: '1px solid var(--bp-line)' }}
-                  >
-                    <span style={{ fontWeight: 600 }}>{dup.title}</span>
-                    <span className="bp-tag">{dup.count}x</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+              {duplicates.map((dup, idx) => (
+                <div key={`${dup.title}-${idx}`} className="ws-maint-item">
+                  <span className="ws-maint-item-title">{dup.title}</span>
+                  <span className="ws-detail-badge">{dup.count}x</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      ) : null}
-
-      {heavyFiles.length > 0 ? (
-        <div className="bp-card">
-          <p className="bp-kicker">Heavy files ({heavyFiles.length})</p>
-          <div className="bp-list" style={{ marginTop: '0.85rem' }}>
-            {heavyFiles.map((hf, idx) => (
-              <div
-                key={`${hf.name}-${idx}`}
-                className="bp-row"
-                style={{ paddingTop: '0.65rem', borderTop: '1px solid var(--bp-line)' }}
-              >
-                <span style={{ wordBreak: 'break-word' }}>{hf.name}</span>
-                {hf.size_formatted ? <span className="bp-tag">{hf.size_formatted}</span> : null}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      </div>
     </section>
   );
 }

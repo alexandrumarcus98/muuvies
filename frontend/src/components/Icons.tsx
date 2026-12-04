@@ -8,17 +8,22 @@ import {
   Copy,
   Download,
   Ellipsis,
+  HardDrive,
   Info,
   List,
   Menu,
   Moon,
   PanelLeft,
+  Pause,
   Play,
+  RefreshCw,
   Search,
   Shield,
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Trash2,
+  TriangleAlert,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -58,3 +63,8 @@ export const InfoIcon = wrap(Info);
 export const CopyIcon = wrap(Copy);
 export const CheckIcon = wrap(Check);
 export const PlayIcon = wrap(Play);
+export const PauseIcon = wrap(Pause);
+export const RefreshIcon = wrap(RefreshCw);
+export const TrashIcon = wrap(Trash2);
+export const HardDriveIcon = wrap(HardDrive);
+export const AlertIcon = wrap(TriangleAlert);
