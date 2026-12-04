@@ -1,3 +1,4 @@
+import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -23,6 +24,18 @@ function stylesBeforeScripts(): Plugin {
 
 export default defineConfig({
   plugins: [react(), stylesBeforeScripts()],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
+  css: {
+    preprocessorOptions: {
+      scss: {
+        loadPaths: [fileURLToPath(new URL('./src/styles', import.meta.url))],
+      },
+    },
+  },
   base: '/static/app/',
   server: {
     host: '127.0.0.1',

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { gsap, useGSAP, prefersReducedMotion } from '../../motion/gsap';
+import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 
 interface PreloaderOvertureProps {
   /** Real asset readiness [0, 1] from LoadingManager + fonts + compileAsync */

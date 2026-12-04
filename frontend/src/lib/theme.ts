@@ -1,4 +1,4 @@
-import type { ThemeMode } from '../types/api';
+import type { ThemeMode } from '@/types/api';
 
 type ViewTransitionDoc = Document & {
   startViewTransition?: (update: () => void) => void;

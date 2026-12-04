@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStaggerIn } from '../motion/useStaggerIn';
-import { apiFetch } from '../lib/api';
+import { useStaggerIn } from '@/motion/useStaggerIn';
+import { apiFetch } from '@/lib/api';
 import type {
   GrabHistoryItem,
   LibraryItem,
   LibraryResponse,
   PlaybackProgressItem,
-} from '../types/api';
+} from '@/types/api';
 
 export interface IdleLibraryViewProps {
   vaultUnlocked: boolean;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiFetch } from '../lib/api';
+import { apiFetch } from '@/lib/api';
 import type {
   AuthConfigResponse,
   AuthMeResponse,
@@ -11,7 +11,7 @@ import type {
   ThemeMode,
   VaultStatusResponse,
   WorkspaceTab,
-} from '../types/api';
+} from '@/types/api';
 import DownloadsView from './DownloadsView';
 import IdleLibraryView from './IdleLibraryView';
 import MaintenanceView from './MaintenanceView';
@@ -20,9 +20,9 @@ import SearchView from './SearchView';
 import TheaterModal from './TheaterModal';
 import { LoadingBar } from './LoadingBar';
 import { CloseIcon, MenuIcon, MoonIcon, SunIcon } from './Icons';
-import { gsap, useGSAP, prefersReducedMotion } from '../motion/gsap';
-import '../styles/motion.scss';
-import '../styles/workspace.scss';
+import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
+import '@/styles/motion.scss';
+import '@/styles/workspace.scss';
 import {
   HistoryModal,
   PasskeysModal,

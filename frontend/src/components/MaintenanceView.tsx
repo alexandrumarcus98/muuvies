@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { useStaggerIn } from '../motion/useStaggerIn';
-import { ApiError, apiFetch } from '../lib/api';
-import type { MaintenanceReport } from '../types/api';
+import { useStaggerIn } from '@/motion/useStaggerIn';
+import { ApiError, apiFetch } from '@/lib/api';
+import type { MaintenanceReport } from '@/types/api';
 
 interface MaintenanceViewProps {
   report: MaintenanceReport | null;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Modal } from './Modal';
-import { ApiError, apiFetch } from '../lib/api';
+import { ApiError, apiFetch } from '@/lib/api';
 import {
   isPasskeySupported,
   normalizeWebAuthnError,
@@ -8,8 +8,8 @@ import {
   prepareRequestOptions,
   serializeAuthenticationCredential,
   serializeRegistrationCredential,
-} from '../lib/passkeys';
-import type { AdminUserItem, AdminUsersResponse, GrabHistoryItem, PasskeyItem, VaultStatusResponse } from '../types/api';
+} from '@/lib/passkeys';
+import type { AdminUserItem, AdminUsersResponse, GrabHistoryItem, PasskeyItem, VaultStatusResponse } from '@/types/api';
 
 interface VaultModalProps {
   open: boolean;

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { prefersReducedMotion } from '../motion/gsap';
-import { useStaggerIn } from '../motion/useStaggerIn';
-import { ApiError, apiFetch } from '../lib/api';
-import type { QueueTorrentItem, StreamManifestResponse, TelemetryResponse } from '../types/api';
+import { prefersReducedMotion } from '@/motion/gsap';
+import { useStaggerIn } from '@/motion/useStaggerIn';
+import { ApiError, apiFetch } from '@/lib/api';
+import type { QueueTorrentItem, StreamManifestResponse, TelemetryResponse } from '@/types/api';
 
 interface DownloadsViewProps {
   queue: QueueTorrentItem[];
