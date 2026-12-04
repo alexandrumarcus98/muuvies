@@ -1,14 +1,234 @@
 @use 'tokens/mixins' as m;
 
 @layer components {
+  /* Downloads header & 4-card KPI strip (Figma 1:367 / 1:2384). */
+  .ws-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  @container ws-main (width < 820px) {
+    .ws-kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container ws-main (width < 480px) {
+    .ws-kpi-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .ws-kpi-card {
+    background: var(--bp-surface);
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .ws-kpi-label {
+    margin: 0;
+    font: 500 11px/16px var(--f-mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--bp-muted);
+  }
+
+  .ws-kpi-val {
+    margin: 0;
+    font: 600 20px/26px var(--f-mono);
+    letter-spacing: -0.02em;
+    color: var(--bp-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-kpi-sub {
+    margin: 0;
+    font: 400 12px/16px var(--f-mono);
+    color: var(--bp-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .ws-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: var(--bp-radius);
+    background: var(--bp-surface);
+    border: 1px solid var(--bp-line);
+    font: 500 12px/16px var(--f-mono);
+    color: var(--bp-muted);
+  }
+
+  .ws-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--bp-ok);
+    flex: none;
+  }
+
+  .ws-dl-card {
+    padding: 16px 18px 8px;
+  }
+
+  .ws-dl-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--bp-line);
+  }
+
+  .ws-dl-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ws-dl-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-raised);
+    border: 1px solid var(--bp-line);
+    font: 500 12px/16px var(--f-mono);
+    color: var(--bp-muted);
+    font-variant-numeric: tabular-nums;
+
+    &.is-active {
+      background: var(--bp-accent-tint);
+      border-color: transparent;
+      color: var(--bp-accent-text);
+    }
+  }
+
+  .ws-dl-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--bp-line);
+  }
+
+  .ws-dl-meta-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 0;
+    font: 400 12.5px/18px var(--f-ui);
+    color: var(--bp-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-dl-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ws-dl-row {
+    padding: 14px 2px;
+    border-bottom: 1px solid var(--bp-line);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+
+  .ws-dl-row-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px 16px;
+  }
+
+  .ws-dl-row-main {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+
+  .ws-dl-row-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  .ws-dl-row-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--bp-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .ws-dl-row-sub {
+    margin: 4px 0 0;
+    font: 400 12.5px/18px var(--f-mono);
+    color: var(--bp-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-dl-row-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ws-dl-progress {
+    height: 4px;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-track);
+    overflow: hidden;
+  }
+
+  .ws-dl-progress-fill {
+    height: 100%;
+    transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.25s;
+
+    @include m.reduced-motion {
+      transition: none;
+    }
+  }
+
+  .ws-dl-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 12px 0 6px;
+    border-top: 1px solid var(--bp-line);
+    font: 400 13px/18px var(--f-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* Downloads filter & 5-second storyboard preview */
   .ws-dl-clear {
     right: 0.7rem;
   }
 
   .ws-dl-preview {
-    margin-top: 0.9rem;
-    padding-top: 0.9rem;
+    padding-top: 10px;
     border-top: 1px solid var(--bp-line);
   }
 
@@ -89,7 +309,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Standalone filter field + select (Downloads), console sizes. */
+  /* Standalone filter field + select (Downloads). */
   .ws-search-field {
     position: relative;
     flex: 1 1 240px;
@@ -99,7 +319,10 @@
 
     .bp-search-input {
       width: 100%;
+      height: 38px;
       padding-right: 34px;
+      border-color: var(--bp-line);
+      border-radius: var(--bp-radius);
     }
   }
 
@@ -131,10 +354,10 @@
   }
 
   .ws-select {
-    height: 34px;
-    min-width: 120px;
-    border-radius: var(--bp-radius-sm);
-    border: 1px solid var(--bp-field);
+    height: 38px;
+    min-width: 140px;
+    border-radius: var(--bp-radius);
+    border: 1px solid var(--bp-line);
     background-color: var(--bp-canvas);
     color: var(--bp-ink);
     padding: 0 26px 0 10px;
@@ -151,5 +374,25 @@
     @include m.coarse-touch {
       height: 40px;
     }
+  }
+
+  /* Confirmation modal callout (shared by Downloads Delete & Maintenance Purge modals). */
+  .ws-confirm-box {
+    padding: 12px 14px;
+    border-radius: var(--bp-radius);
+    background: var(--bp-canvas);
+    border: 1px solid var(--bp-line);
+    font: 400 12.5px/1.45 var(--f-mono);
+    color: var(--bp-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .ws-confirm-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--bp-ink);
+    cursor: pointer;
   }
 }

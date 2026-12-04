@@ -783,6 +783,7 @@ export default function WorkspaceShell({
           <MaintenanceView
             report={maintenanceReport}
             loading={maintenanceLoading}
+            telemetry={telemetry}
             onRefresh={(force) => void fetchMaintenanceReport(Boolean(force))}
             onQueueChanged={() => void fetchTelemetryAndQueue()}
           />
