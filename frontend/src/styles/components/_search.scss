@@ -88,12 +88,8 @@
       height: 14px;
       fill: none;
       stroke: currentColor;
-      stroke-width: 1.4;
+      stroke-width: 1.5;
       stroke-linecap: round;
-    }
-
-    svg circle[r='0.6'] {
-      fill: currentColor;
     }
   }
 
@@ -411,6 +407,10 @@
     span {
       flex: 1;
       padding-top: 3px;
+    }
+
+    @media (width < 960px) {
+      bottom: calc(var(--bp-mobile-nav-h) + env(safe-area-inset-bottom) + 12px);
     }
   }
 

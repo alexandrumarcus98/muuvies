@@ -19,7 +19,20 @@ import AdminView from './AdminView';
 import SearchView from './SearchView';
 import TheaterModal from './TheaterModal';
 import { LoadingBar } from './LoadingBar';
-import { CloseIcon, MenuIcon, MoonIcon, SunIcon } from './Icons';
+import {
+  BellIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  DownloadIcon,
+  MenuIcon,
+  MoonIcon,
+  PlayCircleIcon,
+  PulseIcon,
+  SearchIcon,
+  ShieldIcon,
+  SidebarIcon,
+  SunIcon,
+} from './Icons';
 import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 import '@/styles/motion.scss';
 import '@/styles/workspace.scss';
@@ -70,6 +83,24 @@ function formatCountdown(totalSeconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function readSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem('muuvies_sidebar_collapsed') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function calcPlaybackPct(item: PlaybackProgressItem): number {
+  if (typeof item.progress_pct === 'number' && !Number.isNaN(item.progress_pct)) {
+    return Math.max(0, Math.min(100, Math.round(item.progress_pct)));
+  }
+  if (item.duration_seconds > 0) {
+    return Math.max(0, Math.min(100, Math.round((item.position_seconds / item.duration_seconds) * 100)));
+  }
+  return 0;
+}
+
 export default function WorkspaceShell({
   auth,
   authConfig,
@@ -103,6 +134,8 @@ export default function WorkspaceShell({
 
   const manifestCacheRef = useRef<Map<string, ManifestCacheEntry>>(new Map());
   const manifestInFlightRef = useRef<Map<string, Promise<StreamManifestResponse | null>>>(new Map());
+  const vaultGenRef = useRef(0);
+  const playbackAbortRef = useRef<AbortController | null>(null);
 
   const fetchTelemetryAndQueue = useCallback(async (signal?: AbortSignal) => {
     const [telRes, queueRes] = await Promise.allSettled([
@@ -123,16 +156,33 @@ export default function WorkspaceShell({
   }, []);
 
   const fetchPlaybackProgress = useCallback(async (signal?: AbortSignal) => {
+    const reqGen = vaultGenRef.current;
+    playbackAbortRef.current?.abort();
+    const localController = new AbortController();
+    playbackAbortRef.current = localController;
+    const onParentAbort = () => localController.abort();
+    if (signal) {
+      if (signal.aborted) {
+        localController.abort();
+        return;
+      }
+      signal.addEventListener('abort', onParentAbort, { once: true });
+    }
     try {
       const res = await apiFetch<PlaybackProgressItem[] | { items?: PlaybackProgressItem[] }>(
         '/api/playback/progress',
-        { signal },
+        { signal: localController.signal },
       );
-      if (signal?.aborted) return;
+      if (localController.signal.aborted || reqGen !== vaultGenRef.current) return;
       const list = Array.isArray(res) ? res : res.items || [];
       setPlaybackItems(list);
     } catch {
       // ignore playback fetch errors
+    } finally {
+      if (signal) signal.removeEventListener('abort', onParentAbort);
+      if (playbackAbortRef.current === localController) {
+        playbackAbortRef.current = null;
+      }
     }
   }, []);
 
@@ -274,6 +324,8 @@ export default function WorkspaceShell({
     const was = prevVaultRef.current;
     prevVaultRef.current = vaultUnlocked;
     if (was === vaultUnlocked) return;
+    vaultGenRef.current += 1;
+    playbackAbortRef.current?.abort();
     if (!vaultUnlocked) {
       setTheaterTarget((target) => {
         if (!target) return target;
@@ -309,6 +361,8 @@ export default function WorkspaceShell({
     } catch {
       // Clear local state regardless of network outcome
     } finally {
+      vaultGenRef.current += 1;
+      playbackAbortRef.current?.abort();
       manifestCacheRef.current.clear();
       manifestInFlightRef.current.clear();
       setTelemetry(null);
@@ -334,18 +388,38 @@ export default function WorkspaceShell({
   }, [loggingOut, onLoggedOut]);
 
   const activeDownloadsCount = telemetry?.active_torrents_count ?? queue.length;
+  const offlineServices = (telemetry?.services || []).filter((svc) => !svc.connected);
+  const continueWatching = playbackItems.filter((p) => !p.completed).slice(0, 4);
+  const hostLabel = telemetry?.seedbox_host || (typeof window !== 'undefined' ? window.location.hostname : 'Seedbox');
 
-  // Account actions (vault, history, passkeys, settings, sign out) sit behind one
-  // menu button at every width; the header carries only brand, sections, theme.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readSidebarCollapsed);
+  const [cwExpanded, setCwExpanded] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const desktopMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('muuvies_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenuOpen(false);
     };
     const onPointer = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+      const target = e.target as Node;
+      if (!desktopMenuRef.current?.contains(target) && !mobileMenuRef.current?.contains(target)) {
+        setMenuOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onPointer);
@@ -355,7 +429,45 @@ export default function WorkspaceShell({
     };
   }, [menuOpen]);
 
-  const offlineServices = (telemetry?.services || []).filter((svc) => !svc.connected);
+  const renderAccountMenu = (id: string, upward = false) => (
+    <div
+      id={id}
+      className={`ws-actions${upward ? ' ws-actions--up' : ''}${menuOpen ? ' is-open' : ''}`}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('button')) setMenuOpen(false);
+      }}
+    >
+      <p className="ws-menu-user" title={auth.email || auth.username || 'Member'}>
+        {auth.username || 'Member'}
+      </p>
+      <button
+        type="button"
+        className={`ws-menu-item${vaultUnlocked ? ' is-open' : ''}`}
+        onClick={() => setVaultModalOpen(true)}
+      >
+        {vaultUnlocked ? 'Vault (unlocked)' : 'Unlock vault'}
+      </button>
+      <button type="button" className="ws-menu-item" onClick={() => setHistoryModalOpen(true)}>
+        History
+      </button>
+      <button type="button" className="ws-menu-item" onClick={() => setPasskeysModalOpen(true)}>
+        Passkeys
+      </button>
+      {isAdmin && (
+        <button type="button" className="ws-menu-item" onClick={() => setSettingsModalOpen(true)}>
+          Settings
+        </button>
+      )}
+      <button
+        type="button"
+        className="ws-menu-item ws-menu-signout"
+        onClick={() => void handleLogout()}
+        disabled={loggingOut}
+      >
+        {loggingOut ? 'Signing out…' : 'Sign out'}
+      </button>
+    </div>
+  );
 
   // Short fade-and-rise when switching sections.
   const mainRef = useRef<HTMLElement>(null);
@@ -372,141 +484,270 @@ export default function WorkspaceShell({
   );
 
   return (
-    <div className="bp-shell" style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-      {/* Console header (malex-dashboard layout): brand + controls, then sections. */}
-      <header className="ws-header">
-        <div className="ws-top">
-          <a
-            href="/"
-            className="bp-brand"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab('search');
-            }}
-          >
-            <span className="bp-brand-dot" aria-hidden="true" />
-            <span>Muuvies</span>
-          </a>
+    <div className="bp-shell ws-layout">
+      {/* Desktop collapsible sidebar */}
+      <aside
+        className={`ws-sidebar${sidebarCollapsed ? ' is-collapsed' : ''}`}
+        aria-label="Workspace navigation"
+      >
+        <div className="ws-sb-top">
+          <div className="ws-sb-brand">
+            <a
+              href="/"
+              className="bp-brand ws-sb-brand-link"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveTab('search');
+              }}
+            >
+              <span className="bp-brand-dot" aria-hidden="true" />
+              <span>Muuvies</span>
+            </a>
+            <button
+              type="button"
+              className="bp-icon-btn ws-sb-collapse-btn"
+              onClick={toggleSidebar}
+              aria-expanded={!sidebarCollapsed}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            >
+              <SidebarIcon />
+            </button>
+          </div>
 
-          <div className="ws-controls">
+          <div className="ws-sb-activity">
+            <button
+              type="button"
+              className="ws-sb-item ws-sb-item--activity"
+              onClick={() => setHistoryModalOpen(true)}
+              title={sidebarCollapsed ? 'Grab history' : undefined}
+            >
+              <span className="ws-sb-item-main">
+                <BellIcon />
+                <span className="ws-sb-item-text">Grab history</span>
+              </span>
+            </button>
+
             {vaultUnlocked && (
               <button
                 type="button"
-                className="ws-vault-chip"
+                className="ws-sb-item is-vault"
                 onClick={() => setVaultModalOpen(true)}
                 title="Vault unlocked"
               >
-                Vault {vaultExpiresIn > 0 ? formatCountdown(vaultExpiresIn) : 'open'}
+                <span className="ws-sb-item-main">
+                  <ShieldIcon />
+                  <span className="ws-sb-item-text">
+                    Vault {vaultExpiresIn > 0 ? formatCountdown(vaultExpiresIn) : 'open'}
+                  </span>
+                </span>
               </button>
+            )}
+          </div>
+
+          <nav className="ws-sb-nav" aria-label="Workspace">
+            <p className="ws-sb-label">Main menu</p>
+
+            <button
+              type="button"
+              className="ws-sb-item"
+              aria-current={activeTab === 'search' ? 'page' : undefined}
+              onClick={() => setActiveTab('search')}
+              title={sidebarCollapsed ? 'Search & Home' : undefined}
+            >
+              <span className="ws-sb-item-main">
+                <SearchIcon />
+                <span className="ws-sb-item-text">Search &amp; Home</span>
+              </span>
+            </button>
+
+            {continueWatching.length > 0 && (
+              <div className="ws-sb-group">
+                <button
+                  type="button"
+                  className="ws-sb-item"
+                  aria-expanded={sidebarCollapsed ? undefined : cwExpanded}
+                  aria-label={sidebarCollapsed ? 'Continue Watching (open Search & Home)' : undefined}
+                  onClick={() => {
+                    if (sidebarCollapsed) {
+                      setActiveTab('search');
+                    } else {
+                      setCwExpanded((v) => !v);
+                    }
+                  }}
+                  title={sidebarCollapsed ? 'Continue Watching (Search & Home)' : undefined}
+                >
+                  <span className="ws-sb-item-main">
+                    <PlayCircleIcon />
+                    <span className="ws-sb-item-text">Continue Watching</span>
+                  </span>
+                  <ChevronDownIcon className={`ws-sb-chevron${cwExpanded ? '' : ' is-collapsed'}`} />
+                </button>
+
+                {cwExpanded && (
+                  <div className="ws-sb-sublist">
+                    {continueWatching.map((item) => {
+                      const pct = calcPlaybackPct(item);
+                      return (
+                        <button
+                          key={item.item_id}
+                          type="button"
+                          className="ws-sb-subitem"
+                          onMouseEnter={() => handlePrefetchManifest(item.item_id)}
+                          onFocus={() => handlePrefetchManifest(item.item_id)}
+                          onClick={() => handleOpenPlayer(item.item_id, item.title)}
+                          title={`${item.title} · ${pct}%`}
+                        >
+                          <span className="ws-sb-subitem-title">{item.title}</span>
+                          <span className="ws-sb-subitem-pct">{pct}%</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
 
             <button
               type="button"
-              className="bp-icon-btn"
-              onClick={onToggleTheme}
-              aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-              title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+              className="ws-sb-item"
+              aria-current={activeTab === 'downloads' ? 'page' : undefined}
+              onClick={() => setActiveTab('downloads')}
+              title={sidebarCollapsed ? 'Downloads' : undefined}
             >
-              {theme === 'light' ? <MoonIcon /> : <SunIcon />}
+              <span className="ws-sb-item-main">
+                <DownloadIcon />
+                <span className="ws-sb-item-text">Downloads</span>
+              </span>
+              {activeDownloadsCount > 0 ? (
+                <span className="ws-sb-speed">
+                  {telemetry?.download_speed_formatted || activeDownloadsCount}
+                </span>
+              ) : null}
             </button>
 
-            <div className="ws-menu" ref={menuRef}>
-              <button
-                type="button"
-                className="bp-icon-btn"
-                aria-label="Account menu"
-                aria-haspopup="true"
-                aria-expanded={menuOpen}
-                aria-controls="ws-account-actions"
-                onClick={() => setMenuOpen((v) => !v)}
-              >
-                {menuOpen ? <CloseIcon /> : <MenuIcon />}
-              </button>
-
-              <div
-                id="ws-account-actions"
-                className={`ws-actions${menuOpen ? ' is-open' : ''}`}
-                onClick={(e) => {
-                  if ((e.target as HTMLElement).closest('button')) setMenuOpen(false);
-                }}
-              >
-                <p className="ws-menu-user" title={auth.email || auth.username || 'Member'}>
-                  {auth.username || 'Member'}
-                </p>
-                <button
-                  type="button"
-                  className={`ws-menu-item${vaultUnlocked ? ' is-open' : ''}`}
-                  onClick={() => setVaultModalOpen(true)}
-                >
-                  {vaultUnlocked ? 'Vault (unlocked)' : 'Unlock vault'}
-                </button>
-                <button type="button" className="ws-menu-item" onClick={() => setHistoryModalOpen(true)}>
-                  History
-                </button>
-                <button type="button" className="ws-menu-item" onClick={() => setPasskeysModalOpen(true)}>
-                  Passkeys
-                </button>
-                {isAdmin && (
-                  <button type="button" className="ws-menu-item" onClick={() => setSettingsModalOpen(true)}>
-                    Settings
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="ws-menu-item ws-menu-signout"
-                  onClick={() => void handleLogout()}
-                  disabled={loggingOut}
-                >
-                  {loggingOut ? 'Signing out…' : 'Sign out'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <nav className="ws-subnav" aria-label="Workspace">
-          <button
-            type="button"
-            className="ws-link"
-            aria-current={activeTab === 'search' ? 'page' : undefined}
-            onClick={() => setActiveTab('search')}
-          >
-            Search
-          </button>
-          <button
-            type="button"
-            className="ws-link"
-            aria-current={activeTab === 'downloads' ? 'page' : undefined}
-            onClick={() => setActiveTab('downloads')}
-          >
-            Downloads
-            {activeDownloadsCount > 0 ? <span className="ws-count">{activeDownloadsCount}</span> : null}
-          </button>
-          <button
-            type="button"
-            className="ws-link"
-            aria-current={activeTab === 'maintenance' ? 'page' : undefined}
-            onClick={() => setActiveTab('maintenance')}
-          >
-            Maintenance
-          </button>
-          {isAdmin && (
             <button
               type="button"
-              className="ws-link"
-              aria-current={activeTab === 'admin' ? 'page' : undefined}
-              onClick={() => setActiveTab('admin')}
+              className="ws-sb-item"
+              aria-current={activeTab === 'maintenance' ? 'page' : undefined}
+              onClick={() => setActiveTab('maintenance')}
+              title={sidebarCollapsed ? 'Maintenance' : undefined}
             >
-              Admin
+              <span className="ws-sb-item-main">
+                <PulseIcon />
+                <span className="ws-sb-item-text">Maintenance</span>
+              </span>
+            </button>
+
+            {isAdmin && (
+              <button
+                type="button"
+                className="ws-sb-item"
+                aria-current={activeTab === 'admin' ? 'page' : undefined}
+                onClick={() => setActiveTab('admin')}
+                title={sidebarCollapsed ? 'Admin' : undefined}
+              >
+                <span className="ws-sb-item-main">
+                  <ShieldIcon />
+                  <span className="ws-sb-item-text">Admin</span>
+                </span>
+              </button>
+            )}
+          </nav>
+        </div>
+
+        <div className="ws-sb-footer" ref={desktopMenuRef}>
+          <button
+            type="button"
+            className="ws-sb-user-btn"
+            aria-label="Account menu"
+            aria-haspopup="true"
+            aria-expanded={menuOpen}
+            aria-controls="ws-account-actions-desktop"
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <span className="ws-sb-avatar" aria-hidden="true">
+              <span className={`ws-sb-health-dot${offlineServices.length > 0 ? ' is-warn' : ''}`} />
+            </span>
+            <span className="ws-sb-user-meta">
+              <span className="ws-sb-username">{auth.username || 'Member'}</span>
+              <span className="ws-sb-host">{hostLabel}</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="bp-icon-btn ws-sb-theme-btn"
+            onClick={onToggleTheme}
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+            title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+          >
+            {theme === 'light' ? <MoonIcon /> : <SunIcon />}
+          </button>
+
+          {renderAccountMenu('ws-account-actions-desktop', true)}
+        </div>
+      </aside>
+
+      {/* Mobile sticky header (< 960px) */}
+      <header className="ws-mobile-header">
+        <a
+          href="/"
+          className="bp-brand ws-sb-brand-link"
+          onClick={(e) => {
+            e.preventDefault();
+            setActiveTab('search');
+          }}
+        >
+          <span className="bp-brand-dot" aria-hidden="true" />
+          <span>Muuvies</span>
+        </a>
+
+        <div className="ws-mobile-controls">
+          {vaultUnlocked && (
+            <button
+              type="button"
+              className="ws-vault-chip"
+              onClick={() => setVaultModalOpen(true)}
+              title="Vault unlocked"
+            >
+              Vault {vaultExpiresIn > 0 ? formatCountdown(vaultExpiresIn) : 'open'}
             </button>
           )}
-        </nav>
+          <span className="ws-mobile-user" title={auth.email || auth.username || 'Member'}>
+            {auth.username || 'Member'}
+          </span>
+          <button
+            type="button"
+            className="bp-icon-btn"
+            onClick={onToggleTheme}
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+            title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+          >
+            {theme === 'light' ? <MoonIcon /> : <SunIcon />}
+          </button>
+          <div className="ws-menu" ref={mobileMenuRef}>
+            <button
+              type="button"
+              className="bp-icon-btn"
+              aria-label="Account menu"
+              aria-haspopup="true"
+              aria-expanded={menuOpen}
+              aria-controls="ws-account-actions-mobile"
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              {menuOpen ? <CloseIcon /> : <MenuIcon />}
+            </button>
+            {renderAccountMenu('ws-account-actions-mobile', false)}
+          </div>
+        </div>
       </header>
 
-      {/* Main Workspace Content */}
-      <LoadingBar active={activeTab === 'maintenance' && maintenanceLoading} />
+      {/* Main Workspace Column */}
+      <div className="ws-main-col">
+        <LoadingBar active={activeTab === 'maintenance' && maintenanceLoading} />
 
-      <main ref={mainRef} className="bp-container" style={{ flex: 1, width: '100%' }}>
+        <main ref={mainRef} className="ws-main">
         {activeTab === 'search' && (
           <div className="bp-list" style={{ gap: '16px' }}>
             <SearchView
@@ -578,6 +819,50 @@ export default function WorkspaceShell({
           </a>
         )}
       </footer>
+      </div>
+
+      {/* Mobile sticky 4-tab bottom bar (< 960px) */}
+      <nav className="ws-mobile-nav" aria-label="Mobile workspace">
+        <button
+          type="button"
+          className="ws-mobile-tab"
+          aria-current={activeTab === 'search' ? 'page' : undefined}
+          onClick={() => setActiveTab('search')}
+        >
+          <SearchIcon />
+          <span>Search</span>
+        </button>
+        <button
+          type="button"
+          className="ws-mobile-tab"
+          aria-current={activeTab === 'downloads' ? 'page' : undefined}
+          onClick={() => setActiveTab('downloads')}
+        >
+          <DownloadIcon />
+          <span>Downloads</span>
+          {activeDownloadsCount > 0 ? <span className="ws-mobile-tab-badge">{activeDownloadsCount}</span> : null}
+        </button>
+        <button
+          type="button"
+          className="ws-mobile-tab"
+          aria-current={activeTab === 'maintenance' ? 'page' : undefined}
+          onClick={() => setActiveTab('maintenance')}
+        >
+          <PulseIcon />
+          <span>Health</span>
+        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            className="ws-mobile-tab"
+            aria-current={activeTab === 'admin' ? 'page' : undefined}
+            onClick={() => setActiveTab('admin')}
+          >
+            <ShieldIcon />
+            <span>Admin</span>
+          </button>
+        )}
+      </nav>
 
       {/* Modals */}
       <TheaterModal
