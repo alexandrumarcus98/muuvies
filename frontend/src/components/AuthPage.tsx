@@ -10,39 +10,6 @@ import type { AuthActionResponse, ThemeMode } from '@/types/api';
 import { MoonIcon, SunIcon } from './Icons';
 import '@/styles/auth.scss';
 
-const POSTER_WALL_STILLS: readonly string[] = [
-  '/static/media/ribbon/red-metropolis.jpg',
-  '/static/media/ribbon/bw-nosferatu.jpg',
-  '/static/media/ribbon/red-general.jpg',
-  '/static/media/ribbon/bw-caligari.jpg',
-  '/static/media/ribbon/bw-moon.jpg',
-  '/static/media/ribbon/red-safety-last.jpg',
-  '/static/media/ribbon/bw-metropolis.jpg',
-  '/static/media/ribbon/red-nosferatu.jpg',
-  '/static/media/ribbon/bw-general.jpg',
-  '/static/media/ribbon/red-caligari.jpg',
-  '/static/media/ribbon/red-moon.jpg',
-  '/static/media/ribbon/bw-safety-last.jpg',
-];
-
-function useIsDesktopWall(): boolean {
-  const [matches, setMatches] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return window.matchMedia('(min-width: 900px)').matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mql = window.matchMedia('(min-width: 900px)');
-    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
-    setMatches(mql.matches);
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
-  }, []);
-
-  return matches;
-}
-
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 interface AuthPageProps {
@@ -145,7 +112,7 @@ export default function AuthPage({
   const [statusMessage, setStatusMessage] = useState('');
 
   const passkeySupported = isPasskeySupported();
-  const showPosterWall = useIsDesktopWall();
+  const hostLabel = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'Session';
 
   useEffect(() => {
     if (!allowRegistration && mode === 'register') {
@@ -357,7 +324,7 @@ export default function AuthPage({
         ? 'Reset your password'
         : mode === 'reset'
           ? 'Choose a new password'
-          : 'Sign in';
+          : 'Sign in to Muuvies';
 
   const subtitle =
     mode === 'register'
@@ -380,27 +347,33 @@ export default function AuthPage({
 
   return (
     <div className="auth-page">
-      {showPosterWall && (
-        <div className="auth-wall" aria-hidden="true">
-          <div className="auth-wall-grid">
-            {POSTER_WALL_STILLS.map((src) => (
-              <div key={src} className="auth-wall-tile">
-                <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />
-              </div>
-            ))}
-          </div>
-          <div className="auth-wall-scrim" />
-        </div>
-      )}
+      <header className="auth-topbar">
+        <a href="/" className="bp-brand auth-brand">
+          <span className="bp-brand-dot" aria-hidden="true" />
+          <span>Muuvies</span>
+        </a>
 
-      <main className="auth-panel">
-        <div className="auth-body">
+        <div className="auth-topbar-right">
+          <span className="auth-host-pill" title={hostLabel}>
+            <span className="auth-host-dot" aria-hidden="true" />
+            <span className="auth-host-text">{hostLabel}</span>
+          </span>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="bp-icon-btn auth-theme-btn"
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+          >
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </button>
+        </div>
+      </header>
+
+      <main className="auth-main">
+        <div className="auth-card">
           <header className="auth-header">
-            <a href="/" className="bp-brand auth-brand">
-              <span className="bp-brand-dot" aria-hidden="true" />
-              <span>Muuvies</span>
-            </a>
-            <h1 className="bp-page-title">{heading}</h1>
+            <h1 className="auth-title">{heading}</h1>
             <p className="auth-subtitle">{subtitle}</p>
           </header>
 
@@ -460,7 +433,7 @@ export default function AuthPage({
                 <input
                   id="auth-username"
                   type="text"
-                  className="bp-input"
+                  className="bp-input auth-input"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   autoComplete="username"
@@ -477,7 +450,7 @@ export default function AuthPage({
                 <input
                   id="auth-email"
                   type="email"
-                  className="bp-input"
+                  className="bp-input auth-input"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
@@ -503,7 +476,7 @@ export default function AuthPage({
                 <input
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
-                  className="bp-input"
+                  className="bp-input auth-input"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -521,7 +494,7 @@ export default function AuthPage({
                 <input
                   id="auth-confirm-password"
                   type={showPassword ? 'text' : 'password'}
-                  className="bp-input"
+                  className="bp-input auth-input"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   autoComplete="new-password"
@@ -539,7 +512,7 @@ export default function AuthPage({
                 <input
                   id="auth-invite"
                   type="text"
-                  className="bp-input"
+                  className="bp-input auth-input"
                   value={inviteCode}
                   onChange={(e) => setInviteCode(e.target.value)}
                   required={inviteRequired}
@@ -551,7 +524,7 @@ export default function AuthPage({
               <button
                 type="submit"
                 disabled={loading || passkeyLoading}
-                className="bp-pill bp-pill-solid auth-btn-full"
+                className="bp-pill bp-pill-accent auth-btn-full auth-btn-primary"
               >
                 {submitLabel}
               </button>
@@ -597,7 +570,7 @@ export default function AuthPage({
               <input
                 id="auth-resend-email"
                 type="email"
-                className="bp-input"
+                className="bp-input auth-input"
                 placeholder="you@example.com"
                 value={resendEmail}
                 onChange={(e) => setResendEmail(e.target.value)}
@@ -612,22 +585,13 @@ export default function AuthPage({
               </button>
             </form>
           )}
+          <footer className="auth-card-footer">
+            <span>Private session</span>
+            <a href="/" className="auth-footer-link">
+              Home
+            </a>
+          </footer>
         </div>
-
-        <footer className="auth-footer">
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="auth-footer-link"
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-          >
-            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-            <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
-          </button>
-          <a href="/" className="auth-footer-link">
-            Home
-          </a>
-        </footer>
       </main>
     </div>
   );
