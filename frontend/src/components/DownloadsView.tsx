@@ -250,10 +250,23 @@ export default function DownloadsView({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const downloadingCount = useMemo(
-    () => queue.filter((q) => !q.state.toLowerCase().includes('pause') && !q.state.toLowerCase().includes('stop')).length,
+    () =>
+      queue.filter((q) => {
+        const s = q.state.toLowerCase();
+        if (s.includes('pause') || s.includes('stop')) return false;
+        if (s.includes('up') || Number(q.progress || 0) >= 100) return false;
+        return true;
+      }).length,
     [queue],
   );
-  const pausedCount = queue.length - downloadingCount;
+  const pausedCount = useMemo(
+    () =>
+      queue.filter((q) => {
+        const s = q.state.toLowerCase();
+        return s.includes('pause') || s.includes('stop');
+      }).length,
+    [queue],
+  );
   const confirmDeleteItem = useMemo(
     () => (confirmDeleteHash ? queue.find((q) => q.hash === confirmDeleteHash) ?? null : null),
     [confirmDeleteHash, queue],
@@ -944,6 +957,12 @@ export default function DownloadsView({
             </div>
 
             <div className="ws-confirm-box">{confirmDeleteItem.name}</div>
+
+            {error ? (
+              <div className="bp-alert" role="alert">
+                {error}
+              </div>
+            ) : null}
 
             <label className="ws-confirm-check">
               <input

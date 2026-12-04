@@ -125,7 +125,7 @@ export default function MaintenanceView({
         </div>
         <div className="bp-nav-actions">
           {services.length > 0 && (
-            <span className="ws-live-pill">
+            <span className="ws-live-pill" role="status">
               <span
                 className={`ws-sb-health-dot${healthyCount < services.length ? ' is-warn' : ''}`}
                 aria-hidden="true"
@@ -282,7 +282,13 @@ export default function MaintenanceView({
             <div>
               <h2 className="ws-maint-col-title">Services &amp; Indexers</h2>
               <p className="ws-maint-col-sub">
-                {indexerIssues.length === 0 ? 'All indexers healthy' : `${indexerIssues.length} indexer warning(s)`}
+                {!report
+                  ? loading
+                    ? 'Scanning indexers…'
+                    : 'Diagnostics pending'
+                  : indexerIssues.length === 0
+                    ? 'All indexers healthy'
+                    : `${indexerIssues.length} indexer warning(s)`}
               </p>
             </div>
             {report ? (
