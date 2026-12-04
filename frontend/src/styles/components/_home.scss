@@ -1,0 +1,262 @@
+@use 'tokens/mixins' as m;
+
+@layer components {
+  /* Home library shelves (Continue watching, Movies, TV Shows, Adult Vault, Recent grabs).
+     Uses @container ws-main so grids adapt cleanly when the desktop sidebar collapses/expands. */
+  .ws-idle {
+    padding-top: 4px;
+  }
+
+  .ws-shelf {
+    margin-top: 32px;
+
+    &:first-child {
+      margin-top: 8px;
+    }
+  }
+
+  .ws-shelf-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .ws-media-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px 18px;
+  }
+
+  @container ws-main (width < 760px) {
+    .ws-media-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .ws-tile-card {
+    min-width: 0;
+    margin: 0;
+  }
+
+  .ws-tile {
+    appearance: none;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    font: inherit;
+
+    &:focus-visible {
+      outline: none;
+
+      .ws-tile-art {
+        @include m.focus-ring(2px);
+      }
+    }
+
+    &:hover,
+    &:focus-visible {
+      .ws-tile-art img {
+        transform: scale(1.03);
+      }
+
+      .ws-tile-play {
+        opacity: 1;
+        transform: none;
+      }
+    }
+  }
+
+  .ws-tile-art {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--bp-radius);
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--bp-surface), var(--bp-raised));
+    border: 1px solid var(--bp-line);
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+  }
+
+  .ws-tile-fallback {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    color: var(--bp-muted);
+    font: 500 22px/1 var(--f-serif);
+    font-style: italic;
+    opacity: 0.7;
+  }
+
+  .ws-tile-play {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--bp-radius-pill);
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--bp-canvas) 84%, transparent);
+    color: var(--bp-ink);
+    border: 1px solid var(--bp-border-strong);
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity 0.16s ease-out, transform 0.16s ease-out;
+    pointer-events: none;
+
+    svg {
+      width: 13px;
+      height: 13px;
+      fill: currentColor;
+      stroke: currentColor;
+      transform: translateX(1px);
+    }
+
+    @media (hover: none) {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .ws-tile-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: color-mix(in srgb, var(--bp-canvas) 55%, transparent);
+
+    > span {
+      display: block;
+      height: 100%;
+      background: var(--bp-accent);
+    }
+  }
+
+  .ws-tile-body {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .ws-tile-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 500;
+    line-height: 1.3;
+    color: var(--bp-ink);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .ws-tile-meta {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--bp-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (width < 560px) {
+    .ws-media-grid {
+      display: flex;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      gap: 12px;
+      scrollbar-width: none;
+      padding-bottom: 4px;
+    }
+
+    .ws-tile-card {
+      flex: 0 0 78%;
+      scroll-snap-align: start;
+    }
+  }
+
+  @include m.reduced-motion {
+    .ws-tile-art img,
+    .ws-tile:hover .ws-tile-art img,
+    .ws-tile:focus-visible .ws-tile-art img,
+    .ws-tile-play,
+    .ws-tile:hover .ws-tile-play,
+    .ws-tile:focus-visible .ws-tile-play {
+      transition: none;
+      transform: none;
+    }
+  }
+
+  .ws-grab-card {
+    padding: 4px 0;
+  }
+
+  .ws-grab-row {
+    appearance: none;
+    width: 100%;
+    border: 0;
+    border-bottom: 1px solid var(--bp-line);
+    background: transparent;
+    color: var(--bp-ink);
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 14px;
+    text-align: left;
+    cursor: pointer;
+    font: inherit;
+    transition: background-color 0.12s ease-out;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+
+    &:hover {
+      background: var(--bp-row-hover);
+    }
+  }
+
+  .ws-grab-title {
+    font-size: 13.5px;
+    font-weight: 500;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ws-grab-meta {
+    font: 400 12px/16px var(--f-mono);
+    color: var(--bp-muted);
+    white-space: normal;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-idle-state {
+    margin-top: 20px;
+
+    p {
+      margin: 0;
+    }
+  }
+}
