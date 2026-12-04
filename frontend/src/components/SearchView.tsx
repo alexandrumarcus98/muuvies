@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, apiFetch } from '../lib/api';
-import '../styles/tokens.css';
+import { ApiError, apiFetch } from '@/lib/api';
 import { useBackdropDismiss, useDialogEnter } from './Modal';
 import { LoadingBar } from './LoadingBar';
 import { CloseIcon, DensityIcon, FiltersIcon, MoreIcon, SearchIcon } from './Icons';
-import { prefersReducedMotion } from '../motion/gsap';
+import { prefersReducedMotion } from '@/motion/gsap';
 import type {
   AiRankingInfo,
   MediaPreviewInfo,
@@ -14,7 +13,7 @@ import type {
   SearchResponse,
   SearchResultItem,
   SuggestionItem,
-} from '../types/api';
+} from '@/types/api';
 
 export interface SearchViewProps {
   vaultUnlocked: boolean;

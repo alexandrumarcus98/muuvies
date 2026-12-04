@@ -1,0 +1,77 @@
+@use 'tokens/mixins' as m;
+
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+}
+
+@layer base {
+  ::selection {
+    background: color-mix(in srgb, var(--bp-accent) 32%, transparent);
+    color: var(--bp-ink);
+  }
+
+  html {
+    accent-color: var(--bp-accent);
+    caret-color: var(--bp-accent);
+    scrollbar-color: var(--bp-field) transparent;
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    margin: 0;
+    background: var(--bp-canvas);
+    color: var(--bp-ink);
+    font: 14px/1.5 var(--f-ui);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  summary:focus-visible,
+  select:focus-visible,
+  [tabindex]:focus-visible {
+    @include m.focus-ring(2px);
+  }
+
+  /* The custom clear button is the only one: drop the browser's own (blue in dark). */
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  /* Smooth View Transitions crossfade on theme toggle */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.22s;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @include m.reduced-motion {
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+      animation: none !important;
+    }
+  }
+}

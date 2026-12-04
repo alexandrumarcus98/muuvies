@@ -1,0 +1,553 @@
+@use 'tokens/mixins' as m;
+
+@layer components {
+  /* Search: one field that holds its filters (format, sort, deep), then the
+     category segmented control. Below 640px the filters fold behind an icon. */
+  .ws-search-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .ws-search-bar {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .ws-searchbox {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    border: 1px solid var(--bp-field);
+    border-radius: var(--bp-radius-sm);
+    background: var(--bp-canvas);
+
+    &:focus-within {
+      @include m.focus-ring(1px);
+    }
+  }
+
+  .ws-searchbox-icon {
+    width: 15px;
+    height: 15px;
+    margin-left: 10px;
+    flex: none;
+    fill: none;
+    stroke: var(--bp-muted);
+    stroke-width: 1.4;
+    stroke-linecap: round;
+  }
+
+  .ws-searchbox-input {
+    flex: 1 1 160px;
+    min-width: 0;
+    height: 34px;
+    border: 0;
+    background: transparent;
+    color: var(--bp-ink);
+    padding: 0 8px;
+    font: 14px/1.4 var(--f-ui);
+
+    &:focus {
+      outline: none;
+    }
+
+    &::placeholder {
+      color: var(--bp-muted);
+    }
+  }
+
+  .ws-searchbox-btn {
+    appearance: none;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin-right: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--bp-radius-sm);
+    background: transparent;
+    color: var(--bp-muted);
+    cursor: pointer;
+
+    &:hover,
+    &[aria-expanded='true'] {
+      color: var(--bp-ink);
+      background: var(--bp-row-hover);
+    }
+
+    svg {
+      width: 14px;
+      height: 14px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.4;
+      stroke-linecap: round;
+    }
+
+    svg circle[r='0.6'] {
+      fill: currentColor;
+    }
+  }
+
+  .ws-search-kbd {
+    flex: none;
+    margin-right: 6px;
+    padding: 0 6px;
+    border: 1px solid var(--bp-border-strong);
+    border-radius: 4px;
+    color: var(--bp-muted);
+    font: 12px/18px var(--f-ui);
+
+    @include m.coarse-touch {
+      display: none;
+    }
+  }
+
+  .ws-filters-toggle {
+    display: none;
+  }
+
+  .ws-searchbox-tools {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    border-left: 1px solid var(--bp-border);
+  }
+
+  .ws-inline-select {
+    appearance: none;
+    align-self: stretch;
+    border: 0;
+    border-right: 1px solid var(--bp-border);
+    background: transparent;
+    color: var(--bp-ink);
+    padding: 0 26px 0 10px;
+    font: 13px/1.3 var(--f-ui);
+    cursor: pointer;
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--bp-muted) 50%),
+      linear-gradient(135deg, var(--bp-muted) 50%, transparent 50%);
+    background-position: calc(100% - 14px) 50%, calc(100% - 10px) 50%;
+    background-size: 4px 4px, 4px 4px;
+    background-repeat: no-repeat;
+
+    &:hover {
+      background-color: var(--bp-row-hover);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    option {
+      background: var(--bp-surface);
+      color: var(--bp-ink);
+    }
+  }
+
+  .ws-inline-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    color: var(--bp-muted);
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:has(input:checked) {
+      color: var(--bp-ink);
+    }
+  }
+
+  .ws-search-submit {
+    flex: none;
+    padding: 5px 16px;
+  }
+
+  .ws-search-cats {
+    align-self: flex-start;
+  }
+
+  .ws-search-alert {
+    margin: 0;
+  }
+
+  .ws-suggest-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 40;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    background: var(--bp-surface);
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius);
+    box-shadow: 0 16px 32px -16px var(--bp-scrim);
+    max-height: 320px;
+    overflow-y: auto;
+  }
+
+  .ws-suggest-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 6px 10px;
+    border-radius: var(--bp-radius-sm);
+    cursor: pointer;
+
+    &.is-active {
+      background: var(--bp-track);
+    }
+  }
+
+  @media (max-width: 639px) {
+    .ws-search-bar {
+      flex-wrap: wrap;
+    }
+
+    .ws-search-submit {
+      flex: 1 1 100%;
+    }
+
+    .ws-filters-toggle {
+      display: inline-grid;
+    }
+
+    .ws-searchbox-tools {
+      display: none;
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+      min-height: 36px;
+      border-left: 0;
+      border-top: 1px solid var(--bp-border);
+    }
+
+    .ws-searchbox.filters-open .ws-searchbox-tools {
+      display: flex;
+    }
+
+    .ws-inline-select {
+      flex: 1 1 auto;
+    }
+  }
+
+  /* Results: a dashboard table panel. Columns: release, size, seeds, score, actions. */
+  .ws-results {
+    margin-top: 16px;
+    padding-bottom: 8px;
+  }
+
+  .ws-results-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* One grid for the whole table; rows are subgrids so header and cells line up
+     whatever the actions column holds. */
+  .ws-result-table {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+    column-gap: 16px;
+  }
+
+  .ws-result-headrow,
+  .ws-result {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+
+  .ws-result-headrow {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--bp-border);
+    color: var(--bp-muted);
+    font-size: 13px;
+  }
+
+  .ws-result {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--bp-border);
+    border-radius: 0;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+
+    &:hover,
+    &:focus-within {
+      background: var(--bp-row-hover);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &.is-pick {
+      background: var(--bp-canvas);
+    }
+  }
+
+  .ws-result-main {
+    min-width: 0;
+  }
+
+  .ws-result-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .ws-result-sub,
+  .ws-result-why {
+    margin: 2px 0 0;
+    color: var(--bp-muted);
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+
+  .ws-result-why {
+    color: var(--bp-ink);
+    font-size: 13px;
+  }
+
+  .ws-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ws-result .ws-num {
+    color: var(--bp-ink);
+    font-size: 13px;
+  }
+
+  .ws-result-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .ws-result-preview {
+    grid-column: 1 / -1;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--bp-border);
+  }
+
+  .ws-more {
+    position: relative;
+
+    > summary {
+      list-style: none;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+    }
+  }
+
+  .ws-more-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 30;
+    min-width: 200px;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    background: var(--bp-surface);
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius);
+    box-shadow: 0 16px 32px -16px var(--bp-scrim);
+
+    .ws-menu-item {
+      font-size: 13px;
+      text-decoration: none;
+    }
+  }
+
+  .ws-pager {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 10px 8px 4px;
+    border-top: 1px solid var(--bp-border);
+  }
+
+  .ws-toast {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: var(--bp-z-popover);
+    max-width: min(420px, calc(100vw - 32px));
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 8px 10px 14px;
+    background: var(--bp-surface);
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius);
+    box-shadow: 0 16px 32px -16px var(--bp-scrim);
+    font-size: 13px;
+
+    span {
+      flex: 1;
+      padding-top: 3px;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .ws-result-headrow {
+      display: none;
+    }
+
+    .ws-result-table {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .ws-result {
+      grid-template-columns: auto auto minmax(0, 1fr);
+      grid-template-areas: 'main main main' 'size seeds actions';
+      row-gap: 8px;
+      column-gap: 14px;
+      padding: 12px 4px;
+
+      > .ws-num {
+        text-align: left;
+        color: var(--bp-muted);
+
+        &[data-label='Size'] {
+          grid-area: size;
+
+          &::after {
+            content: '';
+          }
+        }
+
+        &[data-label='Seeds'] {
+          grid-area: seeds;
+        }
+
+        &[data-label]::after {
+          content: ' ' attr(data-label);
+        }
+      }
+    }
+
+    .ws-result-main {
+      grid-area: main;
+    }
+
+    .ws-result-actions {
+      grid-area: actions;
+    }
+
+    .ws-hide-sm {
+      display: none;
+    }
+
+    .ws-results-tools {
+      width: 100%;
+      justify-content: space-between;
+    }
+  }
+
+  /* Two-tone release names (after SpeedApp): title/year/episode in ink, the
+     technical tail muted. Same text, nothing hidden. */
+  .ws-title-tail {
+    color: var(--bp-muted);
+    font-weight: 400;
+  }
+
+  /* Seed health: a 3px bar under the count. Muted when healthy, accent under 5 seeds. */
+  .ws-seeds {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+
+  .ws-health {
+    display: block;
+    width: 44px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--bp-track);
+    overflow: hidden;
+
+    > span {
+      display: block;
+      height: 100%;
+      border-radius: 2px;
+      background: var(--bp-muted);
+    }
+
+    &.is-weak > span {
+      background: var(--bp-accent);
+      min-width: 3px;
+    }
+  }
+
+  /* Compact rows: one line per release, facts line and AI reason hidden. */
+  .ws-result-table.is-compact {
+    .ws-result {
+      padding-top: 5px;
+      padding-bottom: 5px;
+    }
+
+    .ws-result-sub,
+    .ws-result-why {
+      display: none;
+    }
+
+    .ws-result-title {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      overflow-wrap: normal;
+    }
+
+    .ws-seeds {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ws-health {
+      width: 28px;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .ws-seeds {
+      align-items: flex-start;
+    }
+
+    .ws-result > .ws-seeds[data-label]::after {
+      content: none;
+    }
+
+    .ws-result-table.is-compact .ws-result {
+      row-gap: 4px;
+    }
+  }
+}

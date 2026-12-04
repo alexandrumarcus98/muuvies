@@ -1,12 +1,12 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import type { ThemeMode } from '../types/api';
-import { ScrollTrigger, useGSAP, prefersReducedMotion } from '../motion/gsap';
+import type { ThemeMode } from '@/types/api';
+import { ScrollTrigger, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 import {
   scrollToProgress,
   startSmoothScroll,
   stopSmoothScroll,
   useSmoothScroll,
-} from '../motion/useSmoothScroll';
+} from '@/motion/useSmoothScroll';
 import { CorridorScene } from './corridor/CorridorScene';
 import {
   fetchCorridorCatalog,

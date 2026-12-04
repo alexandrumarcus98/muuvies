@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { gsap, useGSAP, prefersReducedMotion } from '../../motion/gsap';
+import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 import type { CorridorCategory, CorridorMediaItem } from './mediaCatalog';
 
 interface CorridorHUDProps {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, apiFetch } from '../lib/api';
-import type { AdminUserItem, AdminUsersResponse, AdminUserUpdateRequest } from '../types/api';
+import { ApiError, apiFetch } from '@/lib/api';
+import type { AdminUserItem, AdminUsersResponse, AdminUserUpdateRequest } from '@/types/api';
 
 interface AdminViewProps {
   currentUsername?: string;

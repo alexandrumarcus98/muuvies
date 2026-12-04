@@ -1,14 +1,14 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { ApiError, apiFetch } from '../lib/api';
+import { ApiError, apiFetch } from '@/lib/api';
 import {
   isPasskeySupported,
   normalizeWebAuthnError,
   prepareRequestOptions,
   serializeAuthenticationCredential,
-} from '../lib/passkeys';
-import type { AuthActionResponse, ThemeMode } from '../types/api';
+} from '@/lib/passkeys';
+import type { AuthActionResponse, ThemeMode } from '@/types/api';
 import { MoonIcon, SunIcon } from './Icons';
-import '../styles/auth.css';
+import '@/styles/auth.scss';
 
 const POSTER_WALL_STILLS: readonly string[] = [
   '/static/media/ribbon/red-metropolis.jpg',

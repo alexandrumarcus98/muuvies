@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { gsap, useGSAP, prefersReducedMotion } from '../motion/gsap';
+import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 
 /**
  * 2px accent bar pinned to the top of the viewport while something the user

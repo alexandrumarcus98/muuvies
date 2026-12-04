@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import Lenis from 'lenis';
 import { gsap, ScrollTrigger, prefersReducedMotion } from './gsap';
-import './lenis.css';
+import '@/styles/vendors/lenis.scss';
 
 let current: Lenis | null = null;
 

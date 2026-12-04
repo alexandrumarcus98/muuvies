@@ -1,0 +1,26 @@
+@layer tokens {
+  :root {
+    /* Radii scale */
+    --bp-radius-sm: 6px;
+    --bp-radius: 8px;
+    --bp-radius-lg: 12px;
+    --bp-radius-pill: 9999px;
+
+    /* Shell layout geometry */
+    --bp-sidebar-w: 256px;
+    --bp-sidebar-collapsed-w: 68px;
+    --bp-mobile-nav-h: 60px;
+
+    /* Z-index layers */
+    --bp-z-header: 45;
+    --bp-z-menu: 50;
+    --bp-z-popover: 55;
+    --bp-z-modal: 60;
+
+    /* Typography stacks */
+    --f-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;
+    --f-ui: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --f-mono: 'Geist Mono', ui-monospace, monospace;
+    --f-serif: 'Newsreader', Georgia, serif;
+  }
+}

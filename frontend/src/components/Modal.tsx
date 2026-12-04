@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { gsap, useGSAP, prefersReducedMotion } from '../motion/gsap';
+import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 
 /**
  * Backdrop dismissal that only fires when the press both started and ended on
