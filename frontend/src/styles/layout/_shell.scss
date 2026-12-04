@@ -483,13 +483,6 @@
     max-width: 1200px;
     margin: 0 auto;
     padding: 28px 32px 32px;
-
-    .bp-container {
-      padding: 0;
-      max-width: none;
-      margin: 0;
-      width: 100%;
-    }
   }
 
   .ws-footer {
@@ -537,7 +530,12 @@
     white-space: nowrap;
   }
 
-  @media (max-width: 959px) {
+  @media (width < 960px) {
+    html:has(.ws-mobile-nav) {
+      scroll-padding-bottom: calc(var(--bp-mobile-nav-h) + env(safe-area-inset-bottom) + 12px);
+      scroll-padding-top: 64px;
+    }
+
     .ws-layout {
       flex-direction: column;
     }
@@ -648,5 +646,16 @@
       transition: none;
       transform: none;
     }
+  }
+}
+
+@layer components {
+  /* Beat .bp-container's default padding in the components layer so views
+     mounted inside .ws-main don't get double horizontal gutters. */
+  .ws-main .bp-container {
+    padding: 0;
+    max-width: none;
+    margin: 0;
+    width: 100%;
   }
 }

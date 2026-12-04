@@ -134,6 +134,8 @@ export default function WorkspaceShell({
 
   const manifestCacheRef = useRef<Map<string, ManifestCacheEntry>>(new Map());
   const manifestInFlightRef = useRef<Map<string, Promise<StreamManifestResponse | null>>>(new Map());
+  const vaultGenRef = useRef(0);
+  const playbackAbortRef = useRef<AbortController | null>(null);
 
   const fetchTelemetryAndQueue = useCallback(async (signal?: AbortSignal) => {
     const [telRes, queueRes] = await Promise.allSettled([
@@ -154,16 +156,33 @@ export default function WorkspaceShell({
   }, []);
 
   const fetchPlaybackProgress = useCallback(async (signal?: AbortSignal) => {
+    const reqGen = vaultGenRef.current;
+    playbackAbortRef.current?.abort();
+    const localController = new AbortController();
+    playbackAbortRef.current = localController;
+    const onParentAbort = () => localController.abort();
+    if (signal) {
+      if (signal.aborted) {
+        localController.abort();
+        return;
+      }
+      signal.addEventListener('abort', onParentAbort, { once: true });
+    }
     try {
       const res = await apiFetch<PlaybackProgressItem[] | { items?: PlaybackProgressItem[] }>(
         '/api/playback/progress',
-        { signal },
+        { signal: localController.signal },
       );
-      if (signal?.aborted) return;
+      if (localController.signal.aborted || reqGen !== vaultGenRef.current) return;
       const list = Array.isArray(res) ? res : res.items || [];
       setPlaybackItems(list);
     } catch {
       // ignore playback fetch errors
+    } finally {
+      if (signal) signal.removeEventListener('abort', onParentAbort);
+      if (playbackAbortRef.current === localController) {
+        playbackAbortRef.current = null;
+      }
     }
   }, []);
 
@@ -305,6 +324,8 @@ export default function WorkspaceShell({
     const was = prevVaultRef.current;
     prevVaultRef.current = vaultUnlocked;
     if (was === vaultUnlocked) return;
+    vaultGenRef.current += 1;
+    playbackAbortRef.current?.abort();
     if (!vaultUnlocked) {
       setTheaterTarget((target) => {
         if (!target) return target;
@@ -340,6 +361,8 @@ export default function WorkspaceShell({
     } catch {
       // Clear local state regardless of network outcome
     } finally {
+      vaultGenRef.current += 1;
+      playbackAbortRef.current?.abort();
       manifestCacheRef.current.clear();
       manifestInFlightRef.current.clear();
       setTelemetry(null);
@@ -367,7 +390,6 @@ export default function WorkspaceShell({
   const activeDownloadsCount = telemetry?.active_torrents_count ?? queue.length;
   const offlineServices = (telemetry?.services || []).filter((svc) => !svc.connected);
   const continueWatching = playbackItems.filter((p) => !p.completed).slice(0, 4);
-  const activityCount = activeDownloadsCount + offlineServices.length;
   const hostLabel = telemetry?.seedbox_host || (typeof window !== 'undefined' ? window.location.hostname : 'Seedbox');
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readSidebarCollapsed);
@@ -498,13 +520,12 @@ export default function WorkspaceShell({
               type="button"
               className="ws-sb-item ws-sb-item--activity"
               onClick={() => setHistoryModalOpen(true)}
-              title={sidebarCollapsed ? 'Activity' : undefined}
+              title={sidebarCollapsed ? 'Grab history' : undefined}
             >
               <span className="ws-sb-item-main">
                 <BellIcon />
-                <span className="ws-sb-item-text">Activity</span>
+                <span className="ws-sb-item-text">Grab history</span>
               </span>
-              {activityCount > 0 && <span className="ws-sb-badge">{activityCount}</span>}
             </button>
 
             {vaultUnlocked && (
@@ -545,7 +566,8 @@ export default function WorkspaceShell({
                 <button
                   type="button"
                   className="ws-sb-item"
-                  aria-expanded={cwExpanded}
+                  aria-expanded={sidebarCollapsed ? undefined : cwExpanded}
+                  aria-label={sidebarCollapsed ? 'Continue Watching (open Search & Home)' : undefined}
                   onClick={() => {
                     if (sidebarCollapsed) {
                       setActiveTab('search');
@@ -553,7 +575,7 @@ export default function WorkspaceShell({
                       setCwExpanded((v) => !v);
                     }
                   }}
-                  title={sidebarCollapsed ? 'Continue Watching' : undefined}
+                  title={sidebarCollapsed ? 'Continue Watching (Search & Home)' : undefined}
                 >
                   <span className="ws-sb-item-main">
                     <PlayCircleIcon />
