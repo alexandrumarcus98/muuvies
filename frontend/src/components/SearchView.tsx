@@ -2055,9 +2055,15 @@ export default function SearchView({
                 <p className="ws-detail-note">{aiRanking.recommendation_reason}</p>
               )}
 
-              {(copyError || grabNotice) && (
+              {copyError && (
+                <div className="bp-alert" role="alert">
+                  {copyError}
+                </div>
+              )}
+
+              {grabNotice && (
                 <div className="bp-alert" role="status">
-                  {copyError || grabNotice}
+                  {grabNotice}
                 </div>
               )}
 
