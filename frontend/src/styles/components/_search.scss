@@ -412,6 +412,10 @@
       flex: 1;
       padding-top: 3px;
     }
+
+    @media (max-width: 959px) {
+      bottom: calc(var(--bp-mobile-nav-h) + env(safe-area-inset-bottom) + 12px);
+    }
   }
 
   @media (max-width: 720px) {
