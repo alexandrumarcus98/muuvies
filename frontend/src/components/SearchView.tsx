@@ -290,6 +290,7 @@ export default function SearchView({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -315,6 +316,7 @@ export default function SearchView({
 
   useEffect(() => {
     setCopiedLink(false);
+    setCopyError(null);
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
@@ -984,13 +986,15 @@ export default function SearchView({
   const handleCopyReleaseLink = useCallback(async (item: SearchResultItem) => {
     const link = item.magnet_url || item.download_url;
     if (!link) return;
+    setCopyError(null);
     try {
       await navigator.clipboard.writeText(link);
       setCopiedLink(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = window.setTimeout(() => setCopiedLink(false), 1800);
     } catch {
-      // ignore clipboard errors
+      setCopiedLink(false);
+      setCopyError('Could not copy link to clipboard.');
     }
   }, []);
 
@@ -2049,6 +2053,12 @@ export default function SearchView({
 
               {detailRecommended && aiRanking?.recommendation_reason && (
                 <p className="ws-detail-note">{aiRanking.recommendation_reason}</p>
+              )}
+
+              {(copyError || grabNotice) && (
+                <div className="bp-alert" role="status">
+                  {copyError || grabNotice}
+                </div>
               )}
 
               <div className="ws-detail-footer">
