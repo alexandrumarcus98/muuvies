@@ -201,7 +201,7 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
           <div className="bp-card">
             <div className="ws-admin-toolbar">
               <div className="ws-admin-filters">
-                <div className="ws-search-field" style={{ maxWidth: 300 }}>
+                <div className="ws-search-field ws-admin-search">
                   <label htmlFor="admin-user-filter" className="sr-only">
                     Filter users by handle or email
                   </label>
