@@ -1,0 +1,239 @@
+@use 'tokens/mixins' as m;
+
+@layer components {
+  /* Admin & Access Control (Figma 1:913 / 1:2677 & Edit User Modal 1:1631). */
+  .ws-admin-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--bp-line);
+  }
+
+  .ws-admin-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 300px;
+    min-width: 0;
+  }
+
+  .ws-admin-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .ws-admin-table {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) auto auto auto auto auto;
+    column-gap: 14px;
+    align-items: center;
+  }
+
+  .ws-admin-headrow,
+  .ws-admin-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+
+  .ws-admin-headrow {
+    padding: 10px 6px;
+    border-bottom: 1px solid var(--bp-line);
+    color: var(--bp-muted);
+    font: 500 11px/16px var(--f-mono);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .ws-admin-row {
+    padding: 12px 6px;
+    border-bottom: 1px solid var(--bp-line);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+
+    &:hover {
+      background: var(--bp-row-hover);
+    }
+  }
+
+  .ws-admin-user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .ws-admin-avatar {
+    width: 34px;
+    height: 34px;
+    flex: none;
+    border-radius: var(--bp-radius-pill);
+    background: var(--bp-raised);
+    border: 1px solid var(--bp-line);
+    display: grid;
+    place-items: center;
+    font: 600 12px/1 var(--f-mono);
+    color: var(--bp-ink);
+  }
+
+  .ws-admin-user-meta {
+    min-width: 0;
+  }
+
+  .ws-admin-user-name {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--bp-ink);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .ws-admin-user-email {
+    margin: 1px 0 0;
+    font: 400 12px/16px var(--f-mono);
+    color: var(--bp-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .ws-admin-mono {
+    font: 400 12.5px/18px var(--f-mono);
+    color: var(--bp-muted);
+    white-space: nowrap;
+  }
+
+  .ws-admin-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  @container ws-main (width < 760px) {
+    .ws-admin-headrow {
+      display: none;
+    }
+
+    .ws-admin-table {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .ws-admin-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      padding: 12px 4px;
+    }
+
+    .ws-admin-user {
+      flex: 1 1 220px;
+    }
+  }
+
+  .ws-role-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  @container ws-main (width < 640px) {
+    .ws-role-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .ws-role-card {
+    background: var(--bp-surface);
+    border: 1px solid var(--bp-line);
+    border-radius: var(--bp-radius);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    h3 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--bp-ink);
+    }
+
+    p {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--bp-muted);
+    }
+  }
+
+  /* Edit User Modal role picker cards. */
+  .ws-role-choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  @media (width < 480px) {
+    .ws-role-choices {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .ws-role-choice {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px;
+    border-radius: var(--bp-radius);
+    border: 1px solid var(--bp-line);
+    background: var(--bp-canvas);
+    cursor: pointer;
+
+    input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    &.is-selected {
+      border-color: var(--bp-accent);
+      background: var(--bp-accent-tint);
+    }
+
+    &.is-disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    &:has(input:focus-visible) {
+      @include m.focus-ring(2px);
+    }
+  }
+
+  .ws-role-choice-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--bp-ink);
+  }
+
+  .ws-role-choice-desc {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--bp-muted);
+  }
+}
