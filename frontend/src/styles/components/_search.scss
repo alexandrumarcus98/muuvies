@@ -296,6 +296,27 @@
     align-self: flex-start;
   }
 
+  @media (width < 640px) {
+    .ws-search-cats {
+      align-self: stretch;
+      flex-wrap: nowrap;
+      width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+
+      > .bp-seg-btn {
+        flex: 1 0 auto;
+        padding: 8px 10px;
+        font-size: 12.5px;
+        text-align: center;
+      }
+    }
+  }
+
   .ws-search-alert {
     margin: 0;
   }
@@ -336,12 +357,17 @@
       flex-wrap: wrap;
     }
 
+    .ws-searchbox {
+      flex: 1 1 100%;
+    }
+
     .ws-rank-wrap {
       flex: 1 1 auto;
     }
 
     .ws-rank-btn {
       width: 100%;
+      justify-content: center;
     }
 
     .ws-rank-popover {
@@ -542,11 +568,14 @@
     }
 
     .ws-result {
-      grid-template-columns: auto auto minmax(0, 1fr);
-      grid-template-areas: 'main main main' 'size seeds actions';
-      row-gap: 8px;
-      column-gap: 14px;
-      padding: 12px 4px;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:
+        'main main'
+        'size seeds'
+        'actions actions';
+      row-gap: 10px;
+      column-gap: 16px;
+      padding: 14px 4px;
 
       > .ws-num {
         text-align: left;
@@ -562,6 +591,7 @@
 
         &[data-label='Seeds'] {
           grid-area: seeds;
+          justify-self: start;
         }
 
         &[data-label]::after {
@@ -576,6 +606,14 @@
 
     .ws-result-actions {
       grid-area: actions;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+
+    .ws-pager {
+      justify-content: space-between;
+      flex-wrap: wrap;
     }
 
     .ws-hide-sm {
@@ -789,5 +827,13 @@
     align-items: center;
     gap: 8px;
     margin-left: auto;
+  }
+
+  @media (width < 520px) {
+    .ws-detail-footer-actions {
+      width: 100%;
+      margin-left: 0;
+      justify-content: flex-end;
+    }
   }
 }
