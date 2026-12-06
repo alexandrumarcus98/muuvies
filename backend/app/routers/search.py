@@ -243,11 +243,15 @@ async def _fetch_deep_search_lists(
 ) -> List[Tuple[str, List[Dict[str, Any]]]]:
     """Execute uncached expanded queries with Semaphore(2) and 200ms stagger to avoid 429."""
     sem = asyncio.Semaphore(2)
-    uncached_order = [
-        q
-        for q in queries
-        if _PROWLARR_CACHE.get(_prowlarr_cache_key(q, category, vault_unlocked, format_filter=format_filter)) is None
-    ]
+    uncached_order = (
+        list(queries)
+        if _search_deep_var.get()
+        else [
+            q
+            for q in queries
+            if _PROWLARR_CACHE.get(_prowlarr_cache_key(q, category, vault_unlocked, format_filter=format_filter)) is None
+        ]
+    )
     stagger_index = {q: idx for idx, q in enumerate(uncached_order)}
 
     async def _run_one(q: str) -> List[Dict[str, Any]]:

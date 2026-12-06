@@ -594,8 +594,8 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
 
     _PROWLARR_CACHE.clear()
     search_cache.clear()
-    prowlarr_client._indexer_cache = None
-    prowlarr_client._disabled_cache = None
+    monkeypatch.setattr(prowlarr_client, "_indexer_cache", None)
+    monkeypatch.setattr(prowlarr_client, "_disabled_cache", None)
 
     future_till = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
     queried_indexers = []
@@ -671,12 +671,16 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
         assert _PROWLARR_CACHE.get(("dune deadline test", "movies", False, "all")) is None
 
         # Locked vault session must never expose adult slow-indexer names in skipped_indexers
-        prowlarr_client._indexer_cache = (
-            1e12,
-            [
-                (1, "FastIndexer", {2000}),
-                (5, "XXXClub", set()),
-            ],
+        monkeypatch.setattr(
+            prowlarr_client,
+            "_indexer_cache",
+            (
+                1e12,
+                [
+                    (1, "FastIndexer", {2000}),
+                    (5, "XXXClub", set()),
+                ],
+            ),
         )
         res_locked = await client.post(
             "/api/search",
