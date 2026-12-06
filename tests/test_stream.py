@@ -379,3 +379,66 @@ async def test_playback_progress_sync_vault_stealth_handoffs_and_hero_reel(tmp_p
         finally:
             override_file.unlink(missing_ok=True)
 
+
+@pytest.mark.asyncio
+async def test_sftp_pool_single_session_default_and_idle_reap(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    from backend.app.services import streaming
+
+    assert settings.SEEDBOX_SFTP_MAX_SESSIONS == 1
+
+    created = []
+
+    class _FakeSftp:
+        def __init__(self) -> None:
+            self.exited = False
+
+        def exit(self) -> None:
+            self.exited = True
+
+    class _FakeConn:
+        def __init__(self) -> None:
+            self.closed = False
+            self.sftp = _FakeSftp()
+
+        def is_closed(self) -> bool:
+            return self.closed
+
+        async def start_sftp_client(self):
+            return self.sftp
+
+        def close(self) -> None:
+            self.closed = True
+
+    async def _fake_connect(**kwargs):
+        conn = _FakeConn()
+        created.append(conn)
+        return conn
+
+    monkeypatch.setattr(streaming, "_get_ssh_credentials", lambda: ("/tmp/k", "/tmp/kh"))
+    monkeypatch.setattr(streaming, "asyncssh", SimpleNamespace(connect=_fake_connect))
+    monkeypatch.setattr(settings, "SEEDBOX_HOST", "seedbox.example.invalid")
+    monkeypatch.setattr(settings, "SEEDBOX_USER", "seedbox")
+
+    pool = streaming._SFTPPool(max_sessions=None, idle_seconds=0.05)
+    try:
+        pool.begin_stream()
+        s1 = await pool.acquire()
+        s2 = await pool.acquire()
+        assert s1 is s2
+        assert len(created) == 1
+
+        # Active (even paused) stream prevents idle reaping
+        await asyncio.sleep(0.10)
+        assert created[0].closed is False
+
+        # Ending the stream allows the idle reaper to close the connection
+        pool.end_stream()
+        await asyncio.sleep(0.12)
+        assert created[0].closed is True
+        assert created[0].sftp.exited is True
+    finally:
+        await pool.invalidate()
+
+

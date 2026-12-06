@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     SEEDBOX_HOST: str = ""
     SEEDBOX_USER: str = ""
     SEEDBOX_SSH_PORT: int = 22
+    SEEDBOX_SFTP_MAX_SESSIONS: int = 1
+    SEEDBOX_SFTP_IDLE_SECONDS: int = 300
 
     # Service Endpoints
     QBITTORRENT_URL: str = "http://127.0.0.1:8080"
