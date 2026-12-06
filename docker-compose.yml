@@ -27,9 +27,9 @@ services:
       - PORT=8888
       - DATABASE_URL=sqlite+aiosqlite:///data/media_search.db
       - QBITTORRENT_URL=http://seedbox-tunnel:${QB_PORT:-8080}
-      - PROWLARR_URL=http://seedbox-tunnel:${PROWLARR_PORT:-9696}
-      - RADARR_URL=http://seedbox-tunnel:${RADARR_PORT:-7878}
-      - SONARR_URL=http://seedbox-tunnel:${SONARR_PORT:-8989}
+      - PROWLARR_URL=http://seedbox-tunnel:${PROWLARR_PORT:-9696}${PROWLARR_URL_BASE:-}
+      - RADARR_URL=http://seedbox-tunnel:${RADARR_PORT:-7878}${RADARR_URL_BASE:-}
+      - SONARR_URL=http://seedbox-tunnel:${SONARR_PORT:-8989}${SONARR_URL_BASE:-}
       - WHISPARR_URL=http://seedbox-tunnel:${WHISPARR_PORT:-6969}
       - CROSS_SEED_URL=http://seedbox-tunnel:${CROSS_SEED_PORT:-2468}
     depends_on:
