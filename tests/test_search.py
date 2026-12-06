@@ -670,6 +670,21 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
         # Partial results from a timed-out search must not pollute _PROWLARR_CACHE
         assert _PROWLARR_CACHE.get(("dune deadline test", "movies", False, "all")) is None
 
+        # Locked vault session must never expose adult slow-indexer names in skipped_indexers
+        prowlarr_client._indexer_cache = (
+            1e12,
+            [
+                (1, "FastIndexer", {2000}),
+                (5, "XXXClub", set()),
+            ],
+        )
+        res_locked = await client.post(
+            "/api/search",
+            json={"query": "Dune Vault Meta Test", "category": "All", "ai_smart_search": False},
+        )
+        assert res_locked.status_code == 200
+        assert "XXXClub" not in res_locked.json()["skipped_indexers"]
+
     async with AsyncSessionLocal() as session:
         row = (
             await session.execute(

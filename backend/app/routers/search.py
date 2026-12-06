@@ -205,9 +205,11 @@ async def _fetch_prowlarr_with_cache(
     format_filter: str = "all",
 ) -> List[Dict[str, Any]]:
     key = _prowlarr_cache_key(query, category, vault_unlocked, format_filter=format_filter)
-    cached = _PROWLARR_CACHE.get(key)
-    if cached is not None:
-        return [dict(item) for item in cached]
+    deep_mode = _search_deep_var.get()
+    if not deep_mode:
+        cached = _PROWLARR_CACHE.get(key)
+        if cached is not None:
+            return [dict(item) for item in cached]
 
     search_kwargs: Dict[str, Any] = {
         "query": query,
@@ -227,7 +229,7 @@ async def _fetch_prowlarr_with_cache(
             _search_meta_var.reset(tok)
     else:
         results = await prowlarr_client.search(**search_kwargs)
-    if results and not meta_sink.get("timed_out_indexers"):
+    if not deep_mode and results and not meta_sink.get("timed_out_indexers"):
         _PROWLARR_CACHE.set(key, [dict(item) for item in results])
     return list(results or [])
 
@@ -497,6 +499,7 @@ async def perform_search(
     )
 
     async def _bg_refresh_factory():
+        bg_meta: Dict[str, Any] = {}
         refreshed = await _execute_live_search(
             query=payload.query,
             category=payload.category,
@@ -505,9 +508,10 @@ async def perform_search(
             db=None,
             deep=payload.deep,
             format_filter=normalized_fmt,
+            meta_sink=bg_meta,
         )
-        # Never overwrite cached hits with a transient empty result set.
-        return refreshed if refreshed[0] else None
+        # Never overwrite cached hits with a transient empty or timed-out partial result set.
+        return refreshed if (refreshed[0] and not bg_meta.get("timed_out_indexers")) else None
 
     started_mono = time.monotonic()
     search_meta: Dict[str, Any] = {}
