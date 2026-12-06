@@ -455,13 +455,77 @@ async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> 
 
 
 class _SFTPPool:
-    """Bounded multi-session async SSH/SFTP pool for concurrent byte-range scrubbing."""
+    """Bounded async SSH/SFTP pool with idle reaping to respect seedbox SSH limits."""
 
-    def __init__(self, max_sessions: int = 3) -> None:
+    def __init__(self, max_sessions: Optional[int] = None, idle_seconds: Optional[int] = None) -> None:
         self._lock = asyncio.Lock()
-        self._max_sessions = max(1, int(max_sessions))
+        self._max_sessions_override = max_sessions
+        self._idle_seconds_override = idle_seconds
         self._slots: list[tuple[Any, Any]] = []
         self._next_idx = 0
+        self._active_streams = 0
+        self._last_used = 0.0
+        self._reaper_task: Optional[asyncio.Task[None]] = None
+
+    def _max_sessions(self) -> int:
+        raw = self._max_sessions_override if self._max_sessions_override is not None else settings.SEEDBOX_SFTP_MAX_SESSIONS
+        return max(1, int(raw))
+
+    def _idle_seconds(self) -> float:
+        raw = self._idle_seconds_override if self._idle_seconds_override is not None else settings.SEEDBOX_SFTP_IDLE_SECONDS
+        return max(0.0, float(raw))
+
+    def touch(self) -> None:
+        """Record active streaming activity so the idle reaper keeps the session open."""
+        self._last_used = time.monotonic()
+
+    def begin_stream(self) -> None:
+        """Mark an active byte-range stream so a paused player isn't reaped."""
+        self._active_streams += 1
+        self.touch()
+
+    def end_stream(self) -> None:
+        """Release an active stream reference and refresh the idle timer."""
+        self._active_streams = max(0, self._active_streams - 1)
+        self.touch()
+        self._ensure_reaper()
+
+    def _ensure_reaper(self) -> None:
+        idle = self._idle_seconds()
+        if idle <= 0:
+            return
+        if self._reaper_task is not None and not self._reaper_task.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+            self._reaper_task = loop.create_task(self._reap_loop())
+        except RuntimeError:
+            pass
+
+    async def _reap_loop(self) -> None:
+        try:
+            while True:
+                idle = self._idle_seconds()
+                if idle <= 0:
+                    return
+                remaining = (self._last_used + idle) - time.monotonic()
+                if remaining > 0:
+                    await asyncio.sleep(remaining)
+                    continue
+                async with self._lock:
+                    if not self._slots:
+                        return
+                    if self._active_streams > 0:
+                        self.touch()
+                        continue
+                    if (time.monotonic() - self._last_used) < idle:
+                        continue
+                    for conn, sftp in self._slots:
+                        self._close_pair(conn, sftp)
+                    self._slots.clear()
+                    return
+        except asyncio.CancelledError:
+            return
 
     async def acquire(self) -> Any:
         key_path, known_hosts = _get_ssh_credentials()
@@ -479,7 +543,8 @@ class _SFTPPool:
                 for conn, sftp in self._slots
                 if conn is not None and not conn.is_closed() and sftp is not None
             ]
-            if len(self._slots) < self._max_sessions:
+            self.touch()
+            if len(self._slots) < self._max_sessions():
                 conn = await asyncssh.connect(
                     host=settings.SEEDBOX_HOST,
                     port=settings.SEEDBOX_SSH_PORT,
@@ -491,15 +556,20 @@ class _SFTPPool:
                 )
                 sftp = await conn.start_sftp_client()
                 self._slots.append((conn, sftp))
+                self._ensure_reaper()
                 return sftp
 
             idx = self._next_idx % len(self._slots)
             self._next_idx += 1
+            self._ensure_reaper()
             return self._slots[idx][1]
 
     async def invalidate(self, bad_sftp: Any = None) -> None:
         async with self._lock:
             if bad_sftp is None:
+                if self._reaper_task is not None and not self._reaper_task.done():
+                    self._reaper_task.cancel()
+                self._reaper_task = None
                 for conn, sftp in self._slots:
                     self._close_pair(conn, sftp)
                 self._slots.clear()
@@ -512,6 +582,9 @@ class _SFTPPool:
                 else:
                     kept.append((conn, sftp))
             self._slots = kept
+            if not self._slots and self._reaper_task is not None and not self._reaper_task.done():
+                self._reaper_task.cancel()
+                self._reaper_task = None
 
     @staticmethod
     def _close_pair(conn: Any, sftp: Any) -> None:
@@ -527,7 +600,7 @@ class _SFTPPool:
                 pass
 
 
-_sftp_pool = _SFTPPool(max_sessions=3)
+_sftp_pool = _SFTPPool()
 
 
 async def close_sftp_pool() -> None:
@@ -547,29 +620,35 @@ async def open_sftp_range_stream(
     sftp = None
     file_path = ""
     total_size = 0
-    for attempt in range(2):
-        sftp = await _sftp_pool.acquire()
-        if sftp is None:
-            return None
-        try:
-            file_path, total_size = await _pick_sftp_video_file(sftp, remote_path)
-            break
-        except FileNotFoundError:
-            raise
-        except Exception:
-            await _sftp_pool.invalidate(sftp)
-            if attempt == 1:
+    _sftp_pool.begin_stream()
+    try:
+        for attempt in range(2):
+            sftp = await _sftp_pool.acquire()
+            if sftp is None:
+                _sftp_pool.end_stream()
+                return None
+            try:
+                file_path, total_size = await _pick_sftp_video_file(sftp, remote_path)
+                break
+            except FileNotFoundError:
                 raise
+            except Exception:
+                await _sftp_pool.invalidate(sftp)
+                if attempt == 1:
+                    raise
 
-    if not has_media_extension(file_path):
-        raise FileNotFoundError(f"Unsupported non-video file: {file_path}")
+        if not has_media_extension(file_path):
+            raise FileNotFoundError(f"Unsupported non-video file: {file_path}")
 
-    start, end = parse_range_header(range_header, total_size)
-    length = (end - start) + 1
-    headers = {"Accept-Ranges": "bytes", "Content-Length": str(length)}
-    if range_header:
-        headers["Content-Range"] = f"bytes {start}-{end}/{total_size}"
-    mime = guess_video_mime_type(file_path)
+        start, end = parse_range_header(range_header, total_size)
+        length = (end - start) + 1
+        headers = {"Accept-Ranges": "bytes", "Content-Length": str(length)}
+        if range_header:
+            headers["Content-Range"] = f"bytes {start}-{end}/{total_size}"
+        mime = guess_video_mime_type(file_path)
+    except BaseException:
+        _sftp_pool.end_stream()
+        raise
 
     async def _iter_sftp() -> AsyncIterator[bytes]:
         remote_fh = None
@@ -582,6 +661,7 @@ async def open_sftp_range_stream(
                 chunk = await remote_fh.read(min(CHUNK_SIZE, remaining))
                 if not chunk:
                     break
+                _sftp_pool.touch()
                 remaining -= len(chunk)
                 yield chunk
         except asyncio.CancelledError:
@@ -595,5 +675,6 @@ async def open_sftp_range_stream(
                     await remote_fh.close()
                 except Exception:
                     pass
+            _sftp_pool.end_stream()
 
     return (206 if range_header else 200), headers, mime, _iter_sftp()
