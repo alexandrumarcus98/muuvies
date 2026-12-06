@@ -81,11 +81,7 @@ async def run_sqlite_migrations(conn) -> None:
                 line for line in stmt.splitlines() if not line.strip().startswith("--")
             ).strip()
             if cleaned:
-                try:
-                    await conn.execute(text(cleaned))
-                except Exception as exc:
-                    if "duplicate column name" not in str(exc).lower():
-                        raise
+                await conn.execute(text(cleaned))
         await conn.execute(text(f"PRAGMA user_version = {version}"))
         current_version = version
 

@@ -406,13 +406,19 @@ class ProwlarrClient:
         slow_timeout = max(0.05, float(settings.SEARCH_SLOW_INDEXER_TIMEOUT_SECONDS))
 
         wanted = set(categories)
-        sem = asyncio.Semaphore(8)
+        sem = asyncio.Semaphore(24)
+        indexer_timings: Dict[str, int] = {}
 
-        async def _bounded_fetch(**kwargs: Any) -> List[Dict[str, Any]]:
+        async def _bounded_fetch(idx_label: str, **kwargs: Any) -> List[Dict[str, Any]]:
             async with sem:
-                return await self._fetch_search_items(**kwargs)
+                started = time.monotonic()
+                try:
+                    return await self._fetch_search_items(**kwargs)
+                finally:
+                    elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+                    indexer_timings[idx_label] = max(indexer_timings.get(idx_label, 0), elapsed_ms)
 
-        task_info: Dict[asyncio.Task[List[Dict[str, Any]]], Tuple[str, float]] = {}
+        task_info: Dict[asyncio.Task[List[Dict[str, Any]]], str] = {}
         skipped_slow: List[str] = []
 
         if indexer_ids:
@@ -443,6 +449,7 @@ class ProwlarrClient:
                 for q in query_variants:
                     t = asyncio.create_task(
                         _bounded_fetch(
+                            idx_label=idx_name,
                             query=q,
                             categories=per_idx_categories,
                             limit=limit,
@@ -450,11 +457,12 @@ class ProwlarrClient:
                             timeout_seconds=req_timeout,
                         )
                     )
-                    task_info[t] = (idx_name, time.monotonic())
+                    task_info[t] = idx_name
         else:
             for q in query_variants:
                 t = asyncio.create_task(
                     _bounded_fetch(
+                        idx_label="aggregate",
                         query=q,
                         categories=categories,
                         limit=limit,
@@ -462,19 +470,15 @@ class ProwlarrClient:
                         timeout_seconds=slow_timeout if deep_mode else fast_timeout,
                     )
                 )
-                task_info[t] = ("aggregate", time.monotonic())
+                task_info[t] = "aggregate"
 
         merged: List[Dict[str, Any]] = []
-        indexer_timings: Dict[str, int] = {}
         timed_out_indexers: List[str] = []
 
         if task_info:
             done, pending = await asyncio.wait(task_info.keys(), timeout=deadline)
-            now_mono = time.monotonic()
             for task in done:
-                idx_name, started = task_info[task]
-                elapsed_ms = max(0, int((now_mono - started) * 1000))
-                indexer_timings[idx_name] = max(indexer_timings.get(idx_name, 0), elapsed_ms)
+                idx_name = task_info[task]
                 try:
                     batch = task.result()
                     if isinstance(batch, list):
@@ -485,25 +489,27 @@ class ProwlarrClient:
 
             if pending:
                 for task in pending:
-                    idx_name, started = task_info[task]
-                    elapsed_ms = max(0, int((now_mono - started) * 1000))
-                    indexer_timings[idx_name] = max(indexer_timings.get(idx_name, 0), elapsed_ms)
+                    idx_name = task_info[task]
                     if idx_name not in timed_out_indexers:
                         timed_out_indexers.append(idx_name)
                     task.cancel()
                 await asyncio.gather(*pending, return_exceptions=True)
 
-        slow_indexers: List[str] = []
-        for name in [*timed_out_indexers, *skipped_slow]:
-            if name not in slow_indexers:
-                slow_indexers.append(name)
-
         meta_sink = _search_meta_var.get()
         if meta_sink is not None:
-            meta_sink["partial"] = bool(slow_indexers)
-            meta_sink["slow_indexers"] = slow_indexers
-            meta_sink["timed_out_indexers"] = timed_out_indexers
-            meta_sink["indexer_timings"] = indexer_timings
+            meta_sink["partial"] = bool(meta_sink.get("partial") or timed_out_indexers)
+            for field, values in (
+                ("slow_indexers", timed_out_indexers),
+                ("skipped_indexers", skipped_slow),
+                ("timed_out_indexers", timed_out_indexers),
+            ):
+                existing_list = meta_sink.setdefault(field, [])
+                for name in values:
+                    if name not in existing_list:
+                        existing_list.append(name)
+            existing_timings = meta_sink.setdefault("indexer_timings", {})
+            for name, ms in indexer_timings.items():
+                existing_timings[name] = max(existing_timings.get(name, 0), ms)
 
         return self._sanitize_items(merged, vault_unlocked=vault_unlocked)
 

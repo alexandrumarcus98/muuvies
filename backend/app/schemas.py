@@ -211,6 +211,7 @@ class SearchResponse(BaseModel):
     deep_active: bool = False
     partial: bool = False
     slow_indexers: List[str] = Field(default_factory=list)
+    skipped_indexers: List[str] = Field(default_factory=list)
     duration_ms: Optional[int] = None
 
 

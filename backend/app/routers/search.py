@@ -217,8 +217,17 @@ async def _fetch_prowlarr_with_cache(
     }
     if (format_filter or "all").strip().lower() != "all":
         search_kwargs["format_filter"] = format_filter
-    results = await prowlarr_client.search(**search_kwargs)
-    if results:
+    meta_sink = _search_meta_var.get()
+    if meta_sink is None:
+        meta_sink = {}
+        tok = _search_meta_var.set(meta_sink)
+        try:
+            results = await prowlarr_client.search(**search_kwargs)
+        finally:
+            _search_meta_var.reset(tok)
+    else:
+        results = await prowlarr_client.search(**search_kwargs)
+    if results and not meta_sink.get("timed_out_indexers"):
         _PROWLARR_CACHE.set(key, [dict(item) for item in results])
     return list(results or [])
 
@@ -610,6 +619,7 @@ async def perform_search(
         deep_active=payload.deep,
         partial=bool(search_meta.get("partial", False)),
         slow_indexers=list(search_meta.get("slow_indexers") or []),
+        skipped_indexers=list(search_meta.get("skipped_indexers") or []),
         duration_ms=duration_ms,
     )
 

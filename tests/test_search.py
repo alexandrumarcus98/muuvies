@@ -660,13 +660,15 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
         body = res.json()
         assert body["total_results"] == 1
         assert body["partial"] is True
-        assert "SlowIndexer" in body["slow_indexers"]
-        assert "RuTracker.org" in body["slow_indexers"]
+        assert body["slow_indexers"] == ["SlowIndexer"]
+        assert body["skipped_indexers"] == ["RuTracker.org"]
         assert body["duration_ms"] is not None
         assert body["duration_ms"] < 1000
         # Disabled indexer (4) and known-slow indexer in non-deep mode (3) were not queried
         assert 4 not in queried_indexers
         assert 3 not in queried_indexers
+        # Partial results from a timed-out search must not pollute _PROWLARR_CACHE
+        assert _PROWLARR_CACHE.get(("dune deadline test", "movies", False, "all")) is None
 
     async with AsyncSessionLocal() as session:
         row = (

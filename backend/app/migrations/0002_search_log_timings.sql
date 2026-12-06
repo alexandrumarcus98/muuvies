@@ -1,4 +1,2 @@
--- Store overall search latency and per-indexer timings/timeouts on search_logs.
-ALTER TABLE search_logs ADD COLUMN duration_ms INTEGER;
-ALTER TABLE search_logs ADD COLUMN indexer_timings TEXT NOT NULL DEFAULT '{}';
-ALTER TABLE search_logs ADD COLUMN timed_out_indexers TEXT NOT NULL DEFAULT '[]';
+-- Index search_logs.duration_ms after init_db ensures the timing columns exist.
+CREATE INDEX IF NOT EXISTS ix_search_logs_duration_ms ON search_logs (duration_ms);
