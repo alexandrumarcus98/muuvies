@@ -3,6 +3,7 @@ import json
 import logging
 import math
 import re
+import time
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -41,7 +42,11 @@ from backend.app.services.cache import (
     search_cache,
 )
 from backend.app.services.library_mirror import query_library_fts, suggest_local_prefix
-from backend.app.services.prowlarr import prowlarr_client
+from backend.app.services.prowlarr import (
+    _search_deep_var,
+    _search_meta_var,
+    prowlarr_client,
+)
 from backend.app.services.streaming import PREVIEW_TOKEN_TTL_SECONDS, create_preview_token
 from backend.app.services.search_scoring import (
     _build_dedup_key,
@@ -79,6 +84,9 @@ async def _record_search_log(
     ai_used: bool,
     result_count: int,
     vault_scoped: bool = False,
+    duration_ms: Optional[int] = None,
+    indexer_timings: Optional[Dict[str, int]] = None,
+    timed_out_indexers: Optional[List[str]] = None,
 ) -> None:
     """Persist search log asynchronously in a detached DB session.
 
@@ -93,6 +101,9 @@ async def _record_search_log(
                 parsed_filters=json.dumps({"ai_smart_search": ai_smart_search, "vault": bool(vault_scoped)}),
                 ai_used=ai_used,
                 result_count=result_count,
+                duration_ms=duration_ms,
+                indexer_timings=json.dumps(indexer_timings or {}),
+                timed_out_indexers=json.dumps(timed_out_indexers or []),
             )
             session.add(log_entry)
             await session.commit()
@@ -194,9 +205,11 @@ async def _fetch_prowlarr_with_cache(
     format_filter: str = "all",
 ) -> List[Dict[str, Any]]:
     key = _prowlarr_cache_key(query, category, vault_unlocked, format_filter=format_filter)
-    cached = _PROWLARR_CACHE.get(key)
-    if cached is not None:
-        return [dict(item) for item in cached]
+    deep_mode = _search_deep_var.get()
+    if not deep_mode:
+        cached = _PROWLARR_CACHE.get(key)
+        if cached is not None:
+            return [dict(item) for item in cached]
 
     search_kwargs: Dict[str, Any] = {
         "query": query,
@@ -206,8 +219,17 @@ async def _fetch_prowlarr_with_cache(
     }
     if (format_filter or "all").strip().lower() != "all":
         search_kwargs["format_filter"] = format_filter
-    results = await prowlarr_client.search(**search_kwargs)
-    if results:
+    meta_sink = _search_meta_var.get()
+    if meta_sink is None:
+        meta_sink = {}
+        tok = _search_meta_var.set(meta_sink)
+        try:
+            results = await prowlarr_client.search(**search_kwargs)
+        finally:
+            _search_meta_var.reset(tok)
+    else:
+        results = await prowlarr_client.search(**search_kwargs)
+    if not deep_mode and results and not meta_sink.get("timed_out_indexers"):
         _PROWLARR_CACHE.set(key, [dict(item) for item in results])
     return list(results or [])
 
@@ -221,11 +243,15 @@ async def _fetch_deep_search_lists(
 ) -> List[Tuple[str, List[Dict[str, Any]]]]:
     """Execute uncached expanded queries with Semaphore(2) and 200ms stagger to avoid 429."""
     sem = asyncio.Semaphore(2)
-    uncached_order = [
-        q
-        for q in queries
-        if _PROWLARR_CACHE.get(_prowlarr_cache_key(q, category, vault_unlocked, format_filter=format_filter)) is None
-    ]
+    uncached_order = (
+        list(queries)
+        if _search_deep_var.get()
+        else [
+            q
+            for q in queries
+            if _PROWLARR_CACHE.get(_prowlarr_cache_key(q, category, vault_unlocked, format_filter=format_filter)) is None
+        ]
+    )
     stagger_index = {q: idx for idx, q in enumerate(uncached_order)}
 
     async def _run_one(q: str) -> List[Dict[str, Any]]:
@@ -263,73 +289,80 @@ async def _execute_live_search(
     db: Optional[AsyncSession] = None,
     deep: bool = False,
     format_filter: str = "all",
+    meta_sink: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, Any]], Optional[SmartRankingSummary]]:
     """Run Prowlarr lookup (cached) + FTS5 mirror + WSM/RRF deduplication + heuristic scoring."""
     history_coro = _load_grab_history(vault_unlocked=vault_unlocked, db=db)
     mirror_coro = query_library_fts(query_terms=query, vault_unlocked=vault_unlocked)
 
-    if deep:
-        history_res, library_matches = await asyncio.gather(history_coro, mirror_coro)
-    else:
-        prowlarr_coro = _fetch_prowlarr_with_cache(
-            query=query,
-            category=category,
-            vault_unlocked=vault_unlocked,
-            limit=limit,
-            format_filter=format_filter,
-        )
-        raw_results, history_res, library_matches = await asyncio.gather(
-            prowlarr_coro,
-            history_coro,
-            mirror_coro,
-        )
+    deep_tok = _search_deep_var.set(deep)
+    meta_tok = _search_meta_var.set(meta_sink)
+    try:
+        if deep:
+            history_res, library_matches = await asyncio.gather(history_coro, mirror_coro)
+        else:
+            prowlarr_coro = _fetch_prowlarr_with_cache(
+                query=query,
+                category=category,
+                vault_unlocked=vault_unlocked,
+                limit=limit,
+                format_filter=format_filter,
+            )
+            raw_results, history_res, library_matches = await asyncio.gather(
+                prowlarr_coro,
+                history_coro,
+                mirror_coro,
+            )
 
-    history_rows = history_res.all() if history_res else []
-    grabbed_hashes = {h[0].lower() for h in history_rows if h[0]}
-    grabbed_titles = {h[1].lower() for h in history_rows if h[1]}
+        history_rows = history_res.all() if history_res else []
+        grabbed_hashes = {h[0].lower() for h in history_rows if h[0]}
+        grabbed_titles = {h[1].lower() for h in history_rows if h[1]}
 
-    if deep:
-        norm_q = _normalize_title(query)
-        history_aliases = [
-            row[1]
-            for row in history_rows
-            if row[1] and (norm_q in _normalize_title(row[1]) or _normalize_title(row[1]) in norm_q)
-        ]
-        local_aliases = [
-            *[str(m.get("clean_title") or m.get("title") or "") for m in library_matches],
-            *history_aliases,
-        ]
-        queries = expand_deep_queries(
-            query=query,
-            category=category,
-            library_items=library_matches,
-            local_aliases=[a for a in local_aliases if a],
-        )
-        sub_lists = await _fetch_deep_search_lists(
-            queries=queries,
-            category=category,
-            vault_unlocked=vault_unlocked,
-            limit=limit,
-            format_filter=format_filter,
-        )
-        ranked_lists: List[List[Dict[str, Any]]] = []
-        for sub_q, raw_sub in sub_lists:
-            actionable_sub = _annotate_actionable_releases(raw_sub, grabbed_hashes, grabbed_titles)
-            scored_sub = deduplicate_and_score_results(
-                query=sub_q,
-                raw_results=actionable_sub,
+        if deep:
+            norm_q = _normalize_title(query)
+            history_aliases = [
+                row[1]
+                for row in history_rows
+                if row[1] and (norm_q in _normalize_title(row[1]) or _normalize_title(row[1]) in norm_q)
+            ]
+            local_aliases = [
+                *[str(m.get("clean_title") or m.get("title") or "") for m in library_matches],
+                *history_aliases,
+            ]
+            queries = expand_deep_queries(
+                query=query,
+                category=category,
+                library_items=library_matches,
+                local_aliases=[a for a in local_aliases if a],
+            )
+            sub_lists = await _fetch_deep_search_lists(
+                queries=queries,
+                category=category,
+                vault_unlocked=vault_unlocked,
+                limit=limit,
+                format_filter=format_filter,
+            )
+            ranked_lists: List[List[Dict[str, Any]]] = []
+            for sub_q, raw_sub in sub_lists:
+                actionable_sub = _annotate_actionable_releases(raw_sub, grabbed_hashes, grabbed_titles)
+                scored_sub = deduplicate_and_score_results(
+                    query=sub_q,
+                    raw_results=actionable_sub,
+                    category=category,
+                )
+                if scored_sub:
+                    ranked_lists.append(scored_sub)
+            merged_results = fuse_deep_search_lists(ranked_lists, k=60, wsm_weight=0.35)
+        else:
+            actionable_results = _annotate_actionable_releases(raw_results, grabbed_hashes, grabbed_titles)
+            merged_results = deduplicate_and_score_results(
+                query=query,
+                raw_results=actionable_results,
                 category=category,
             )
-            if scored_sub:
-                ranked_lists.append(scored_sub)
-        merged_results = fuse_deep_search_lists(ranked_lists, k=60, wsm_weight=0.35)
-    else:
-        actionable_results = _annotate_actionable_releases(raw_results, grabbed_hashes, grabbed_titles)
-        merged_results = deduplicate_and_score_results(
-            query=query,
-            raw_results=actionable_results,
-            category=category,
-        )
+    finally:
+        _search_deep_var.reset(deep_tok)
+        _search_meta_var.reset(meta_tok)
 
     score_query = f"{query} {format_filter}" if (format_filter or "all").strip().lower() == "2160p" else query
     return ai_assistant.enrich_and_score_heuristically(
@@ -470,6 +503,7 @@ async def perform_search(
     )
 
     async def _bg_refresh_factory():
+        bg_meta: Dict[str, Any] = {}
         refreshed = await _execute_live_search(
             query=payload.query,
             category=payload.category,
@@ -478,10 +512,13 @@ async def perform_search(
             db=None,
             deep=payload.deep,
             format_filter=normalized_fmt,
+            meta_sink=bg_meta,
         )
-        # Never overwrite cached hits with a transient empty result set.
-        return refreshed if refreshed[0] else None
+        # Never overwrite cached hits with a transient empty or timed-out partial result set.
+        return refreshed if (refreshed[0] and not bg_meta.get("timed_out_indexers")) else None
 
+    started_mono = time.monotonic()
+    search_meta: Dict[str, Any] = {}
     cached_entry, cache_status = search_cache.get_swr(cache_key, refresh_factory=_bg_refresh_factory)
 
     if cached_entry is not None:
@@ -495,12 +532,14 @@ async def perform_search(
             db=db,
             deep=payload.deep,
             format_filter=normalized_fmt,
+            meta_sink=search_meta,
         )
-        if all_enriched:
+        if all_enriched and not search_meta.get("timed_out_indexers"):
             search_cache.set(cache_key, (all_enriched, ai_summary))
 
         # Decouple SearchLog DB commit from request latency via BackgroundTasks
         if not is_prefetch:
+            duration_ms_log = max(0, int((time.monotonic() - started_mono) * 1000))
             background_tasks.add_task(
                 _record_search_log,
                 payload.query,
@@ -509,6 +548,9 @@ async def perform_search(
                 payload.ai_smart_search or (ai_summary is not None and ai_summary.ai_active),
                 len(all_enriched),
                 check_vault_unlocked(session),
+                duration_ms_log,
+                search_meta.get("indexer_timings"),
+                search_meta.get("timed_out_indexers"),
             )
 
     # Server-Side Format Filter & Sorting
@@ -569,6 +611,7 @@ async def perform_search(
         for r in paged_slice
     ]
 
+    duration_ms = max(0, int((time.monotonic() - started_mono) * 1000))
     return SearchResponse(
         query=payload.query,
         category=payload.category,
@@ -582,6 +625,10 @@ async def perform_search(
         ai_ranking=visible_ai_summary,
         vault_active=not vault_unlocked,
         deep_active=payload.deep,
+        partial=bool(search_meta.get("partial", False)),
+        slow_indexers=list(search_meta.get("slow_indexers") or []),
+        skipped_indexers=list(search_meta.get("skipped_indexers") or []),
+        duration_ms=duration_ms,
     )
 
 

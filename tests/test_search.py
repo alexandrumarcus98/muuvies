@@ -173,6 +173,9 @@ async def test_prowlarr_custom_category_adult_indexer_omits_category_filter(monk
         if url.endswith("/api/v1/indexer"):
             resp.json.return_value = indexers_payload
             return resp
+        if url.endswith("/api/v1/indexerstatus"):
+            resp.json.return_value = []
+            return resp
         seen_params.append(dict(params or {}))
         resp.json.return_value = []
         return resp
@@ -572,3 +575,129 @@ async def test_curator_uses_format_filter_cache_key():
         updated = search_cache.get(fmt_key)
         assert updated is not None
         assert updated[1].recommended_guid == "m-1080"
+
+
+@pytest.mark.asyncio
+async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monkeypatch):
+    import asyncio
+    import json
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+    from httpx import AsyncClient, ASGITransport
+    from sqlalchemy import select
+    from backend.app.config import settings
+    from backend.app.database import AsyncSessionLocal
+    from backend.app.main import app
+    from backend.app.models import SearchLog
+    from backend.app.services.cache import _PROWLARR_CACHE, search_cache
+    from backend.app.services.prowlarr import prowlarr_client
+
+    _PROWLARR_CACHE.clear()
+    search_cache.clear()
+    monkeypatch.setattr(prowlarr_client, "_indexer_cache", None)
+    monkeypatch.setattr(prowlarr_client, "_disabled_cache", None)
+
+    future_till = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    queried_indexers = []
+
+    async def _fake_get(url: str, **kwargs):
+        if url.endswith("/api/v1/indexer"):
+            return MagicMock(
+                status_code=200,
+                json=lambda: [
+                    {"id": 1, "name": "FastIndexer", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
+                    {"id": 2, "name": "SlowIndexer", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
+                    {"id": 3, "name": "1337x", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
+                    {"id": 4, "name": "Disabled1337x", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
+                ],
+            )
+        if url.endswith("/api/v1/indexerstatus"):
+            return MagicMock(
+                status_code=200,
+                json=lambda: [{"indexerId": 4, "disabledTill": future_till}],
+            )
+        params = kwargs.get("params") or {}
+        idx_id = params.get("indexerIds")
+        queried_indexers.append(idx_id)
+        if idx_id == 2:
+            await asyncio.sleep(1.5)
+            return MagicMock(status_code=200, json=lambda: [])
+        return MagicMock(
+            status_code=200,
+            json=lambda: [
+                {
+                    "guid": f"fast-{idx_id}",
+                    "title": "Dune.Part.Two.2024.1080p.WEB-DL.x264",
+                    "size": 5_000_000_000,
+                    "seeders": 120,
+                    "leechers": 5,
+                    "indexer": "FastIndexer",
+                    "categories": [{"id": 2000, "name": "Movies"}],
+                    "downloadUrl": "https://example.invalid/fast.torrent",
+                }
+            ],
+        )
+
+    fake_client = MagicMock()
+    fake_client.get = _fake_get
+    monkeypatch.setattr("backend.app.services.prowlarr.get_search_client", lambda: fake_client)
+    monkeypatch.setattr(settings, "SEARCH_DEADLINE_SECONDS", 0.15)
+    monkeypatch.setattr(settings, "SEARCH_INDEXER_TIMEOUT_SECONDS", 2.0)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        login = await client.post(
+            "/api/auth/login",
+            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        )
+        assert login.status_code == 200
+
+        res = await client.post(
+            "/api/search",
+            json={"query": "Dune Deadline Test", "category": "Movies", "ai_smart_search": False},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["total_results"] == 1
+        assert body["partial"] is True
+        assert body["slow_indexers"] == ["SlowIndexer"]
+        assert body["skipped_indexers"] == ["1337x"]
+        assert body["duration_ms"] is not None
+        assert body["duration_ms"] < 1000
+        # Disabled indexer (4) and known-slow indexer in non-deep mode (3) were not queried
+        assert 4 not in queried_indexers
+        assert 3 not in queried_indexers
+        # Partial results from a timed-out search must not pollute _PROWLARR_CACHE
+        assert _PROWLARR_CACHE.get(("dune deadline test", "movies", False, "all")) is None
+
+        # Locked vault session must never expose adult slow-indexer names in skipped_indexers
+        monkeypatch.setattr(
+            prowlarr_client,
+            "_indexer_cache",
+            (
+                1e12,
+                [
+                    (1, "FastIndexer", {2000}),
+                    (5, "XXXClub", set()),
+                ],
+            ),
+        )
+        res_locked = await client.post(
+            "/api/search",
+            json={"query": "Dune Vault Meta Test", "category": "All", "ai_smart_search": False},
+        )
+        assert res_locked.status_code == 200
+        assert "XXXClub" not in res_locked.json()["skipped_indexers"]
+
+    async with AsyncSessionLocal() as session:
+        row = (
+            await session.execute(
+                select(SearchLog).where(SearchLog.query == "Dune Deadline Test").order_by(SearchLog.id.desc())
+            )
+        ).scalars().first()
+        assert row is not None
+        assert row.duration_ms is not None
+        assert "SlowIndexer" in json.loads(row.timed_out_indexers)
+        timings = json.loads(row.indexer_timings)
+        assert "FastIndexer" in timings
+

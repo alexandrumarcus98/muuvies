@@ -119,6 +119,18 @@ async def init_db() -> None:
                     await conn.execute(text("ALTER TABLE users ADD COLUMN reset_expires_at DATETIME"))
         except Exception:
             pass
+        try:
+            res = await conn.execute(text("PRAGMA table_info(search_logs)"))
+            log_cols = {row[1] for row in res.fetchall()}
+            if log_cols:
+                if "duration_ms" not in log_cols:
+                    await conn.execute(text("ALTER TABLE search_logs ADD COLUMN duration_ms INTEGER"))
+                if "indexer_timings" not in log_cols:
+                    await conn.execute(text("ALTER TABLE search_logs ADD COLUMN indexer_timings TEXT NOT NULL DEFAULT '{}'"))
+                if "timed_out_indexers" not in log_cols:
+                    await conn.execute(text("ALTER TABLE search_logs ADD COLUMN timed_out_indexers TEXT NOT NULL DEFAULT '[]'"))
+        except Exception:
+            pass
         await run_sqlite_migrations(conn)
 
     # Ensure admin user has role and email

@@ -1,4 +1,6 @@
 import asyncio
+from contextvars import ContextVar
+from datetime import datetime, timezone
 import logging
 import re
 import time
@@ -11,6 +13,36 @@ from backend.app.services.qbittorrent import format_bytes
 from backend.app.services.search_scoring import matches_adult_marker
 
 logger = logging.getLogger("muuvies.prowlarr")
+
+_search_meta_var: ContextVar[Optional[Dict[str, Any]]] = ContextVar("prowlarr_search_meta", default=None)
+_search_deep_var: ContextVar[bool] = ContextVar("prowlarr_search_deep", default=False)
+_request_failed_var: ContextVar[Optional[List[bool]]] = ContextVar("prowlarr_request_failed", default=None)
+
+
+def _parse_iso_utc(raw: Any) -> Optional[datetime]:
+    """Parse an ISO-8601 timestamp from Prowlarr into a UTC-aware datetime."""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        dt = datetime.fromisoformat(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def _is_slow_indexer(name: str) -> bool:
+    """Return True when an indexer name matches a configured slow/proxy-tagged pattern."""
+    raw = (settings.SEARCH_SLOW_INDEXER_TAGS or "").strip()
+    if not raw or not name:
+        return False
+    low = name.lower()
+    tokens = [tok.strip().lower() for tok in raw.split(",") if tok.strip()]
+    return any(tok in low for tok in tokens)
 
 CATEGORY_MAP = {
     "Movies": [2000],
@@ -88,6 +120,7 @@ def _extract_standard_top_categories(indexer_obj: Dict[str, Any]) -> Set[int]:
 class ProwlarrClient:
     def __init__(self):
         self._indexer_cache: Optional[Tuple[float, List[Tuple[int, str, Set[int]]]]] = None
+        self._disabled_cache: Optional[Tuple[float, Set[int]]] = None
         self._indexer_cache_ttl = 120.0
 
     @property
@@ -133,21 +166,32 @@ class ProwlarrClient:
             return False, None, None
 
     async def _get_enabled_indexers(self, categories: List[int]) -> List[Tuple[int, Set[int]]]:
-        """Return enabled Prowlarr (indexer_id, supported_top_buckets) matching any requested category."""
+        """Return enabled, non-backoff Prowlarr (indexer_id, supported_top_buckets)."""
         now = time.monotonic()
+        disabled_ids: Set[int] = set()
         if self._indexer_cache and (now - self._indexer_cache[0]) < self._indexer_cache_ttl:
             entries = self._indexer_cache[1]
+            if self._disabled_cache and (now - self._disabled_cache[0]) < self._indexer_cache_ttl:
+                disabled_ids = self._disabled_cache[1]
         else:
             entries = []
             try:
                 client = get_search_client()
-                res = await client.get(
-                    self._url("/api/v1/indexer"),
-                    headers=self._get_headers(),
-                    timeout=3.0,
+                idx_res, status_res = await asyncio.gather(
+                    client.get(
+                        self._url("/api/v1/indexer"),
+                        headers=self._get_headers(),
+                        timeout=3.0,
+                    ),
+                    client.get(
+                        self._url("/api/v1/indexerstatus"),
+                        headers=self._get_headers(),
+                        timeout=2.0,
+                    ),
+                    return_exceptions=True,
                 )
-                if res.status_code == 200:
-                    raw = res.json()
+                if not isinstance(idx_res, Exception) and idx_res.status_code == 200:
+                    raw = idx_res.json()
                     if isinstance(raw, list):
                         for item in raw:
                             if not isinstance(item, dict) or not item.get("enable"):
@@ -158,15 +202,33 @@ class ProwlarrClient:
                                 entries.append((idx_id, str(item.get("name") or idx_id), buckets))
                         if entries:
                             self._indexer_cache = (now, entries)
+                if not isinstance(status_res, Exception) and status_res.status_code == 200:
+                    raw_status = status_res.json()
+                    if isinstance(raw_status, list):
+                        now_utc = datetime.now(timezone.utc)
+                        for st in raw_status:
+                            if not isinstance(st, dict):
+                                continue
+                            idx_id = st.get("indexerId")
+                            disabled_till = _parse_iso_utc(st.get("disabledTill"))
+                            if isinstance(idx_id, int) and disabled_till is not None and disabled_till > now_utc:
+                                disabled_ids.add(idx_id)
+                    self._disabled_cache = (now, disabled_ids)
+                elif self._disabled_cache:
+                    disabled_ids = self._disabled_cache[1]
             except Exception as exc:
                 logger.debug("Prowlarr indexer list unavailable, falling back to aggregate search: %r", exc)
                 if self._indexer_cache:
                     entries = self._indexer_cache[1]
+                if self._disabled_cache:
+                    disabled_ids = self._disabled_cache[1]
 
         wanted = set(categories)
         include_adult_markers = 6000 in wanted
         matched: List[Tuple[int, Set[int]]] = []
         for idx_id, name, buckets in entries:
+            if idx_id in disabled_ids:
+                continue
             if (
                 not buckets
                 or (buckets & wanted)
@@ -207,6 +269,10 @@ class ProwlarrClient:
                 timeout=timeout_seconds,
             )
             if res.status_code != 200:
+                if res.status_code >= 500:
+                    flag = _request_failed_var.get()
+                    if flag is not None:
+                        flag.append(True)
                 logger.debug(
                     "Prowlarr search HTTP %s for query=%r indexer=%s",
                     res.status_code,
@@ -217,6 +283,9 @@ class ProwlarrClient:
             items = res.json()
             return items if isinstance(items, list) else []
         except Exception as exc:
+            flag = _request_failed_var.get()
+            if flag is not None:
+                flag.append(True)
             logger.debug(
                 "Prowlarr partial search failed for query=%r indexer=%s: %s",
                 query,
@@ -328,27 +397,70 @@ class ProwlarrClient:
         if not query_variants:
             return []
 
+        search_started = time.monotonic()
         indexer_ids = await self._get_enabled_indexer_ids(categories)
         indexer_meta: Dict[int, Tuple[str, Set[int]]] = {}
         if self._indexer_cache:
             for idx_id, name, buckets in self._indexer_cache[1]:
                 indexer_meta[idx_id] = (name, set(buckets))
 
+        deep_mode = _search_deep_var.get()
+        deadline = max(
+            0.05,
+            float(
+                settings.SEARCH_SLOW_INDEXER_TIMEOUT_SECONDS
+                if deep_mode
+                else settings.SEARCH_DEADLINE_SECONDS
+            ),
+        )
+        fast_timeout = max(0.05, float(settings.SEARCH_INDEXER_TIMEOUT_SECONDS))
+        slow_timeout = max(0.05, float(settings.SEARCH_SLOW_INDEXER_TIMEOUT_SECONDS))
+
         wanted = set(categories)
-        sem = asyncio.Semaphore(8)
+        sem = asyncio.Semaphore(24)
+        indexer_timings: Dict[str, int] = {}
+        failed_indexers: List[str] = []
 
-        async def _bounded_fetch(**kwargs: Any) -> List[Dict[str, Any]]:
+        async def _bounded_fetch(idx_label: str, is_adult_idx: bool, **kwargs: Any) -> List[Dict[str, Any]]:
             async with sem:
-                return await self._fetch_search_items(**kwargs)
+                started = time.monotonic()
+                flag: List[bool] = []
+                tok = _request_failed_var.set(flag)
+                try:
+                    return await self._fetch_search_items(**kwargs)
+                finally:
+                    _request_failed_var.reset(tok)
+                    elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
+                    if vault_unlocked or not is_adult_idx:
+                        indexer_timings[idx_label] = max(indexer_timings.get(idx_label, 0), elapsed_ms)
+                        if flag and idx_label not in failed_indexers:
+                            failed_indexers.append(idx_label)
 
-        tasks = []
+        task_info: Dict[asyncio.Task[List[Dict[str, Any]]], Tuple[str, bool]] = {}
+        skipped_slow: List[str] = []
+
         if indexer_ids:
             for idx_id in indexer_ids:
                 meta = indexer_meta.get(idx_id)
+                idx_name = meta[0] if meta is not None else str(idx_id)
+                idx_buckets = meta[1] if meta is not None else set()
+                is_adult_idx = (
+                    matches_adult_marker(idx_name)
+                    or canonical_preview_indexer(idx_name) is not None
+                    or "xxx" in idx_name.lower()
+                    or (6000 in idx_buckets and not (idx_buckets - {6000}))
+                )
+                if is_adult_idx and not vault_unlocked:
+                    continue
+
+                is_slow = _is_slow_indexer(idx_name)
+                if is_slow and not deep_mode:
+                    if idx_name not in skipped_slow:
+                        skipped_slow.append(idx_name)
+                    continue
+
                 if meta is not None:
-                    idx_name, idx_buckets = meta
                     idx_cats = sorted(wanted & idx_buckets) if idx_buckets else []
-                    is_adult_idx = matches_adult_marker(idx_name) or canonical_preview_indexer(idx_name) is not None
                     if idx_cats:
                         per_idx_categories = idx_cats
                     elif is_adult_idx:
@@ -358,33 +470,79 @@ class ProwlarrClient:
                         per_idx_categories = categories
                 else:
                     per_idx_categories = categories
+
+                req_timeout = slow_timeout if (deep_mode and is_slow) else fast_timeout
                 for q in query_variants:
-                    tasks.append(
+                    t = asyncio.create_task(
                         _bounded_fetch(
+                            idx_label=idx_name,
+                            is_adult_idx=is_adult_idx,
                             query=q,
                             categories=per_idx_categories,
                             limit=limit,
                             indexer_id=idx_id,
-                            timeout_seconds=12.0,
+                            timeout_seconds=req_timeout,
                         )
                     )
+                    task_info[t] = (idx_name, is_adult_idx)
         else:
             for q in query_variants:
-                tasks.append(
+                t = asyncio.create_task(
                     _bounded_fetch(
+                        idx_label="aggregate",
+                        is_adult_idx=False,
                         query=q,
                         categories=categories,
                         limit=limit,
                         indexer_id=None,
-                        timeout_seconds=12.0,
+                        timeout_seconds=slow_timeout if deep_mode else fast_timeout,
                     )
                 )
+                task_info[t] = ("aggregate", False)
 
-        batches = await asyncio.gather(*tasks, return_exceptions=True)
         merged: List[Dict[str, Any]] = []
-        for batch in batches:
-            if isinstance(batch, list):
-                merged.extend(batch)
+        timed_out_indexers: List[str] = []
+
+        if task_info:
+            remaining_deadline = max(0.05, deadline - (time.monotonic() - search_started))
+            done, pending = await asyncio.wait(task_info.keys(), timeout=remaining_deadline)
+            for task in done:
+                idx_name, is_adult_idx = task_info[task]
+                try:
+                    batch = task.result()
+                    if isinstance(batch, list):
+                        merged.extend(batch)
+                except Exception:
+                    if (vault_unlocked or not is_adult_idx) and idx_name not in timed_out_indexers:
+                        timed_out_indexers.append(idx_name)
+
+            if pending:
+                for task in pending:
+                    idx_name, is_adult_idx = task_info[task]
+                    if (vault_unlocked or not is_adult_idx) and idx_name not in timed_out_indexers:
+                        timed_out_indexers.append(idx_name)
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+
+        for name in failed_indexers:
+            if name not in timed_out_indexers:
+                timed_out_indexers.append(name)
+
+        meta_sink = _search_meta_var.get()
+        if meta_sink is not None:
+            meta_sink["partial"] = bool(meta_sink.get("partial") or timed_out_indexers)
+            for field, values in (
+                ("slow_indexers", timed_out_indexers),
+                ("skipped_indexers", skipped_slow),
+                ("timed_out_indexers", timed_out_indexers),
+            ):
+                existing_list = meta_sink.setdefault(field, [])
+                for name in values:
+                    if name not in existing_list:
+                        existing_list.append(name)
+            existing_timings = meta_sink.setdefault("indexer_timings", {})
+            for name, ms in indexer_timings.items():
+                existing_timings[name] = max(existing_timings.get(name, 0), ms)
 
         return self._sanitize_items(merged, vault_unlocked=vault_unlocked)
 
