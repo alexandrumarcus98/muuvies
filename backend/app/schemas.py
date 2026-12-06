@@ -209,6 +209,9 @@ class SearchResponse(BaseModel):
     ai_ranking: Optional[SmartRankingSummary] = None
     vault_active: bool = False  # True if stealth mode active
     deep_active: bool = False
+    partial: bool = False
+    slow_indexers: List[str] = Field(default_factory=list)
+    duration_ms: Optional[int] = None
 
 
 class SearchSuggestionItem(BaseModel):
