@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     SEARCH_DEADLINE_SECONDS: float = 4.0
     SEARCH_INDEXER_TIMEOUT_SECONDS: float = 3.8
     SEARCH_SLOW_INDEXER_TIMEOUT_SECONDS: float = 25.0
-    SEARCH_SLOW_INDEXER_TAGS: str = "rutracker,xxxclub"
+    SEARCH_SLOW_INDEXER_TAGS: str = "1337x,xxxclub"
 
     RADARR_URL: str = "http://127.0.0.1:7878"
     RADARR_API_KEY: str = ""

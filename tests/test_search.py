@@ -607,7 +607,7 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
                 json=lambda: [
                     {"id": 1, "name": "FastIndexer", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
                     {"id": 2, "name": "SlowIndexer", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
-                    {"id": 3, "name": "RuTracker.org", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
+                    {"id": 3, "name": "1337x", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
                     {"id": 4, "name": "Disabled1337x", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
                 ],
             )
@@ -661,7 +661,7 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
         assert body["total_results"] == 1
         assert body["partial"] is True
         assert body["slow_indexers"] == ["SlowIndexer"]
-        assert body["skipped_indexers"] == ["RuTracker.org"]
+        assert body["skipped_indexers"] == ["1337x"]
         assert body["duration_ms"] is not None
         assert body["duration_ms"] < 1000
         # Disabled indexer (4) and known-slow indexer in non-deep mode (3) were not queried
