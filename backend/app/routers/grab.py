@@ -86,10 +86,10 @@ async def quick_grab(
 
     await _validate_grab_urls(payload.download_url, payload.magnet_url, payload.info_hash)
 
-    # Normalize qBittorrent category (adult always stays isolated in 'adult')
+    # Normalize qBittorrent category (manual adult grabs go to 'adult-manual' so Whisparr doesn't watch them)
     qb_category = "Movies"
     if is_adult:
-        qb_category = "adult"
+        qb_category = "adult-manual"
     elif "tv" in cat_lower or "series" in cat_lower:
         qb_category = "TV Shows"
 

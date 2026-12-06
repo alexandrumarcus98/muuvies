@@ -1352,6 +1352,7 @@ export default function SearchView({
                 const canPlay = Boolean(item.in_library && item.library_item_id !== null && item.library_item_id !== undefined);
                 const canPreview = Boolean(vaultUnlocked && item.preview_token);
                 const canMediaFrames = !canPreview && isNonAdultRow(item, category);
+                const isAdultRow = arrTarget === 'whisparr' || !isNonAdultRow(item, category);
                 const canHover = canPreview || canMediaFrames;
                 const rowMediaKey = canMediaFrames ? normalizeMediaLookupKey(item.title, item.category || category) : '';
                 const rowMedia = rowMediaKey ? mediaPreviewsByKey[rowMediaKey] : undefined;
@@ -1381,7 +1382,7 @@ export default function SearchView({
                         void handleToggleMediaFrames(item);
                       } else if ((e.key === 'g' || e.key === 'G') && !isGrabbing && !isGrabbed && item.can_grab !== false) {
                         e.preventDefault();
-                        void handleQuickGrab(item);
+                        void (isAdultRow ? handleQuickGrab(item) : handleArrGrab(item));
                       }
                     }}
                     className={`ws-result${isRecommended ? ' is-pick' : ''}`}
@@ -1458,8 +1459,8 @@ export default function SearchView({
                         type="button"
                         className={`bp-pill ${isRecommended ? 'bp-pill-solid' : 'bp-pill-ghost'}`}
                         disabled={isGrabbing || isGrabbed || item.can_grab === false}
-                        onClick={() => void handleQuickGrab(item)}
-                        title="Quick grab (G)"
+                        onClick={() => void (isAdultRow ? handleQuickGrab(item) : handleArrGrab(item))}
+                        title={isAdultRow ? 'Quick grab (G)' : `Send to ${arrLabel} (G)`}
                       >
                         {isGrabbed ? 'Grabbed' : isGrabbing ? 'Grabbing…' : 'Grab'}
                       </button>
@@ -1494,9 +1495,9 @@ export default function SearchView({
                             type="button"
                             className="ws-menu-item"
                             disabled={isGrabbing || isGrabbed || item.can_grab === false}
-                            onClick={() => void handleArrGrab(item)}
+                            onClick={() => void handleQuickGrab(item)}
                           >
-                            Send to {arrLabel}
+                            Direct to qBittorrent
                           </button>
                         </div>
                       </details>

@@ -489,3 +489,44 @@ async def test_watchdog_proactive_alert_emails_deduplicated_by_cooldown(monkeypa
     assert sent_3 == 1
     assert len(sent_emails) == 2
     clear_watchdog_alert_state()
+
+
+def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecting_vault():
+    torrents = [
+        {
+            "name": "Public.Paused.Movie.2025.1080p",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 10 * 1024**3,
+            "category": "Movies",
+            "tracker": "https://public-tracker.example/announce",
+            "content_path": "/downloads/Public.Paused.Movie.2025.1080p",
+        },
+        {
+            "name": "Private.Seeding.Movie.2025.2160p",
+            "state": "uploading",
+            "progress": 1.0,
+            "size": 20 * 1024**3,
+            "category": "Movies",
+            "tracker": "https://private-tracker.example/announce",
+            "content_path": "/downloads/Private.Seeding.Movie.2025.2160p",
+        },
+        {
+            "name": "Secret.Adult.Manual.Grab.2025",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 5 * 1024**3,
+            "category": "adult-manual",
+            "tracker": "",
+            "content_path": "/downloads/Secret.Adult.Manual.Grab.2025",
+        },
+    ]
+
+    _, _, rec_locked, seed_locked = _audit_library_duplicates_and_heavy_files([], torrents, vault_unlocked=False)
+    assert rec_locked == 10.0
+    assert seed_locked == 20.0
+
+    _, _, rec_unlocked, seed_unlocked = _audit_library_duplicates_and_heavy_files([], torrents, vault_unlocked=True)
+    assert rec_unlocked == 15.0
+    assert seed_unlocked == 20.0
+
