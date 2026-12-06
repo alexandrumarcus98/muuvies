@@ -94,6 +94,14 @@
     }
   }
 
+  @container ws-main (width < 560px) {
+    .ws-maint-item {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+    }
+  }
+
   .ws-maint-item-main {
     flex: 1 1 auto;
     min-width: 0;

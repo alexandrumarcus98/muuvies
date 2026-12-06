@@ -36,6 +36,7 @@ import {
 import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
 import '@/styles/motion.scss';
 import '@/styles/workspace.scss';
+import ActivityDrawer from './ActivityDrawer';
 import {
   HistoryModal,
   PasskeysModal,
@@ -129,8 +130,31 @@ export default function WorkspaceShell({
   const [vaultModalOpen, setVaultModalOpen] = useState(false);
   const [passkeysModalOpen, setPasskeysModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
+  const [activitySeenMs, setActivitySeenMs] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem('muuvies_activity_seen_ms');
+      const parsed = raw ? Number(raw) : 0;
+      return Number.isFinite(parsed) ? parsed : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const handleCloseActivityDrawer = useCallback(() => {
+    setActivityDrawerOpen(false);
+  }, []);
+
+  const handleMarkActivityRead = useCallback((seenAtMs: number) => {
+    setActivitySeenMs(seenAtMs);
+    try {
+      localStorage.setItem('muuvies_activity_seen_ms', String(seenAtMs));
+    } catch {
+      // Ignore storage failures in restricted browsing contexts.
+    }
+  }, []);
 
   const manifestCacheRef = useRef<Map<string, ManifestCacheEntry>>(new Map());
   const manifestInFlightRef = useRef<Map<string, Promise<StreamManifestResponse | null>>>(new Map());
@@ -338,6 +362,7 @@ export default function WorkspaceShell({
         items.filter((p) => !p.item_id.startsWith('whisparr:') && !p.item_id.startsWith('qb:')),
       );
       setHistoryModalOpen(false);
+      setActivityDrawerOpen(false);
     }
     manifestCacheRef.current.clear();
     setMaintenanceReport(null);
@@ -519,13 +544,17 @@ export default function WorkspaceShell({
             <button
               type="button"
               className="ws-sb-item ws-sb-item--activity"
-              onClick={() => setHistoryModalOpen(true)}
-              title={sidebarCollapsed ? 'Grab history' : undefined}
+              aria-expanded={activityDrawerOpen}
+              onClick={() => setActivityDrawerOpen(true)}
+              title={sidebarCollapsed ? 'Activity & audit log' : undefined}
             >
               <span className="ws-sb-item-main">
                 <BellIcon />
-                <span className="ws-sb-item-text">Grab history</span>
+                <span className="ws-sb-item-text">Activity</span>
               </span>
+              {!sidebarCollapsed && queue.length + offlineServices.length > 0 && (
+                <span className="ws-sb-badge">{queue.length + offlineServices.length}</span>
+              )}
             </button>
 
             {vaultUnlocked && (
@@ -720,6 +749,16 @@ export default function WorkspaceShell({
           <button
             type="button"
             className="bp-icon-btn"
+            onClick={() => setActivityDrawerOpen(true)}
+            aria-label="Open activity and audit log"
+            aria-expanded={activityDrawerOpen}
+            title="Activity & audit log"
+          >
+            <BellIcon />
+          </button>
+          <button
+            type="button"
+            className="bp-icon-btn"
             onClick={onToggleTheme}
             aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
             title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
@@ -884,6 +923,19 @@ export default function WorkspaceShell({
       <PasskeysModal open={passkeysModalOpen} onClose={() => setPasskeysModalOpen(false)} />
 
       <HistoryModal open={historyModalOpen} onClose={() => setHistoryModalOpen(false)} />
+
+      <ActivityDrawer
+        open={activityDrawerOpen}
+        onClose={handleCloseActivityDrawer}
+        username={auth.username}
+        queue={queue}
+        telemetry={telemetry}
+        vaultUnlocked={vaultUnlocked}
+        theme={theme}
+        onToggleTheme={onToggleTheme}
+        lastSeenMs={activitySeenMs}
+        onMarkAllRead={handleMarkActivityRead}
+      />
 
       {isAdmin && (
         <SettingsModal

@@ -21,6 +21,17 @@
     min-width: 0;
   }
 
+  .ws-admin-search {
+    width: 100%;
+    max-width: 300px;
+  }
+
+  @container ws-main (width < 640px) {
+    .ws-admin-search {
+      max-width: none;
+    }
+  }
+
   .ws-admin-chips {
     display: inline-flex;
     flex-wrap: wrap;

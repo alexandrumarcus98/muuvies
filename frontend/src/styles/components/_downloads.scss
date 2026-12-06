@@ -12,12 +12,7 @@
   @container ws-main (width < 820px) {
     .ws-kpi-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @container ws-main (width < 480px) {
-    .ws-kpi-grid {
-      grid-template-columns: 1fr;
+      gap: 8px;
     }
   }
 
@@ -53,6 +48,17 @@
     font: 400 12px/16px var(--f-mono);
     color: var(--bp-muted);
     overflow-wrap: anywhere;
+  }
+
+  @container ws-main (width < 560px) {
+    .ws-kpi-card {
+      padding: 10px 12px;
+    }
+
+    .ws-kpi-val {
+      font-size: 17px;
+      line-height: 22px;
+    }
   }
 
   .ws-live-pill {
@@ -193,6 +199,17 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+  }
+
+  @container ws-main (width < 560px) {
+    .ws-dl-row-main {
+      flex: 1 1 100%;
+    }
+
+    .ws-dl-row-right {
+      width: 100%;
+      justify-content: flex-start;
+    }
   }
 
   .ws-dl-progress {
