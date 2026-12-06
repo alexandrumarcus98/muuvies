@@ -639,16 +639,16 @@ async def open_sftp_range_stream(
 
         if not has_media_extension(file_path):
             raise FileNotFoundError(f"Unsupported non-video file: {file_path}")
+
+        start, end = parse_range_header(range_header, total_size)
+        length = (end - start) + 1
+        headers = {"Accept-Ranges": "bytes", "Content-Length": str(length)}
+        if range_header:
+            headers["Content-Range"] = f"bytes {start}-{end}/{total_size}"
+        mime = guess_video_mime_type(file_path)
     except BaseException:
         _sftp_pool.end_stream()
         raise
-
-    start, end = parse_range_header(range_header, total_size)
-    length = (end - start) + 1
-    headers = {"Accept-Ranges": "bytes", "Content-Length": str(length)}
-    if range_header:
-        headers["Content-Range"] = f"bytes {start}-{end}/{total_size}"
-    mime = guess_video_mime_type(file_path)
 
     async def _iter_sftp() -> AsyncIterator[bytes]:
         remote_fh = None
