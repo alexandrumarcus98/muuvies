@@ -609,6 +609,12 @@
       justify-content: flex-start;
       flex-wrap: wrap;
       padding-top: 2px;
+
+      .ws-more-menu {
+        left: 0;
+        right: auto;
+        max-width: calc(100vw - 32px);
+      }
     }
 
     .ws-pager {

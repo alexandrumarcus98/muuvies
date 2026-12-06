@@ -76,31 +76,40 @@ export default function ActivityDrawer({
   const panelRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const eventTsRef = useRef<Map<string, { sig: string; ts: number }>>(new Map());
 
   const [filter, setFilter] = useState<ActivityFilter>('all');
   const [history, setHistory] = useState<GrabHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch grab history when drawer opens.
+  // Fetch grab history when drawer opens or vault lock state changes.
+  // Clear cached history immediately when the vault locks so private items cannot linger.
   useEffect(() => {
+    if (!vaultUnlocked) {
+      setHistory([]);
+    }
     if (!open) return;
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
     apiFetch<GrabHistoryItem[]>('/api/grab/history?limit=25', { signal: ctrl.signal })
       .then((rows) => {
-        setHistory(Array.isArray(rows) ? rows : []);
+        if (!ctrl.signal.aborted) {
+          setHistory(Array.isArray(rows) ? rows : []);
+        }
       })
       .catch((err) => {
-        if ((err as Error)?.name === 'AbortError') return;
+        if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Unable to load activity log');
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [open]);
+  }, [open, vaultUnlocked]);
 
   // Body scroll lock, focus save/restore, Escape & Tab focus trap.
   useEffect(() => {
@@ -116,7 +125,7 @@ export default function ActivityDrawer({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== 'Tab' || !panelRef.current) return;
@@ -147,7 +156,7 @@ export default function ActivityDrawer({
       document.body.style.overflow = prevOverflow;
       previousFocusRef.current?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const userInitials = getInitials(username, 'MV');
   const actorLabel = (username || 'member').trim() || 'member';
@@ -155,13 +164,24 @@ export default function ActivityDrawer({
   const events = useMemo<ActivityEvent[]>(() => {
     const out: ActivityEvent[] = [];
     const now = Date.now();
+    const seenIds = new Set<string>();
+
+    const stableTs = (id: string, sig: string, fallbackTs = now): number => {
+      seenIds.add(id);
+      const prev = eventTsRef.current.get(id);
+      if (prev && prev.sig === sig) return prev.ts;
+      eventTsRef.current.set(id, { sig, ts: fallbackTs });
+      return fallbackTs;
+    };
 
     // Active qBittorrent transfers
     queue.forEach((item, idx) => {
       const pct = Math.round((item.progress ?? 0) * 100);
       const stateLabel = item.state || 'active';
+      const id = `tx-${item.hash}`;
+      const ts = stableTs(id, `${stateLabel}:${pct}`, now - idx);
       out.push({
-        id: `tx-${item.hash}`,
+        id,
         kind: 'transfers',
         initials: 'DL',
         accent: item.state?.toLowerCase().includes('error') || item.state?.toLowerCase().includes('stalled'),
@@ -169,19 +189,23 @@ export default function ActivityDrawer({
         action: `${pct}% · ${stateLabel}`,
         detail: item.name,
         meta: `${item.category || 'transfer'}${item.size_formatted ? ` · ${item.size_formatted}` : ''}`,
-        timestampMs: now - idx * 1000,
+        timestampMs: ts,
       });
     });
 
-    // Grab history entries
+    // Grab history entries (shared records without an actor field use a neutral label)
     history.forEach((entry, idx) => {
+      const isPrivate =
+        entry.category?.toLowerCase().includes('adult') ||
+        entry.target?.toLowerCase() === 'whisparr';
+      if (!vaultUnlocked && isPrivate) return;
       const ts = parseIsoMs(entry.created_at);
       out.push({
         id: `snatch-${entry.id ?? idx}-${entry.title}`,
         kind: 'snatches',
-        initials: userInitials,
-        actor: actorLabel,
-        action: `snatched via ${entry.indexer || 'indexer'}`,
+        initials: 'SN',
+        actor: 'Snatch',
+        action: `via ${entry.indexer || 'indexer'}`,
         detail: entry.title,
         meta: `${formatRelativeTime(ts)} · ${entry.target || entry.category || 'Queue'}`,
         timestampMs: ts,
@@ -192,8 +216,14 @@ export default function ActivityDrawer({
     const services = telemetry?.services ?? [];
     services.forEach((svc) => {
       const offline = !svc.connected;
+      const id = `svc-${svc.name}`;
+      const ts = stableTs(
+        id,
+        `${svc.connected ? '1' : '0'}:${svc.detail ?? ''}`,
+        offline ? now : now - 60_000,
+      );
       out.push({
-        id: `svc-${svc.name}`,
+        id,
         kind: 'system',
         initials: offline ? '!' : 'OK',
         accent: offline,
@@ -201,13 +231,15 @@ export default function ActivityDrawer({
         action: offline ? 'service unreachable' : 'service healthy',
         detail: svc.detail || (offline ? 'Check service configuration' : 'Responding normally'),
         meta: `${offline ? 'offline' : 'online'} · Service probe`,
-        timestampMs: offline ? now : now - 60_000,
+        timestampMs: ts,
       });
     });
 
     if (vaultUnlocked) {
+      const id = 'sys-vault-open';
+      const ts = stableTs(id, 'open', now);
       out.push({
-        id: 'sys-vault-open',
+        id,
         kind: 'system',
         initials: userInitials,
         accent: true,
@@ -215,8 +247,12 @@ export default function ActivityDrawer({
         action: 'vault session unlocked',
         detail: 'Private catalog access active for this session',
         meta: 'live · Vault',
-        timestampMs: now,
+        timestampMs: ts,
       });
+    }
+
+    for (const key of Array.from(eventTsRef.current.keys())) {
+      if (!seenIds.has(key)) eventTsRef.current.delete(key);
     }
 
     return out.sort((a, b) => b.timestampMs - a.timestampMs);
@@ -319,13 +355,14 @@ export default function ActivityDrawer({
         </div>
 
         <div className="ws-drawer-feed">
-          {loading && filteredEvents.length === 0 ? (
-            <p className="ws-drawer-empty">Loading activity…</p>
-          ) : error && filteredEvents.length === 0 ? (
+          {error && (
             <p className="bp-alert ws-drawer-error" role="alert">
               {error}
             </p>
-          ) : filteredEvents.length === 0 ? (
+          )}
+          {loading && filteredEvents.length === 0 ? (
+            <p className="ws-drawer-empty">Loading activity…</p>
+          ) : filteredEvents.length === 0 && !error ? (
             <p className="ws-drawer-empty">No recent events in this view.</p>
           ) : (
             filteredEvents.map((ev) => {

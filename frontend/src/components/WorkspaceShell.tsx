@@ -143,6 +143,10 @@ export default function WorkspaceShell({
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
+  const handleCloseActivityDrawer = useCallback(() => {
+    setActivityDrawerOpen(false);
+  }, []);
+
   const handleMarkActivityRead = useCallback((seenAtMs: number) => {
     setActivitySeenMs(seenAtMs);
     try {
@@ -358,6 +362,7 @@ export default function WorkspaceShell({
         items.filter((p) => !p.item_id.startsWith('whisparr:') && !p.item_id.startsWith('qb:')),
       );
       setHistoryModalOpen(false);
+      setActivityDrawerOpen(false);
     }
     manifestCacheRef.current.clear();
     setMaintenanceReport(null);
@@ -921,7 +926,7 @@ export default function WorkspaceShell({
 
       <ActivityDrawer
         open={activityDrawerOpen}
-        onClose={() => setActivityDrawerOpen(false)}
+        onClose={handleCloseActivityDrawer}
         username={auth.username}
         queue={queue}
         telemetry={telemetry}

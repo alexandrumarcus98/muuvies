@@ -16,17 +16,6 @@
     }
   }
 
-  @container ws-main (width < 560px) {
-    .ws-kpi-card {
-      padding: 10px 12px;
-    }
-
-    .ws-kpi-val {
-      font-size: 17px;
-      line-height: 22px;
-    }
-  }
-
   .ws-kpi-card {
     background: var(--bp-surface);
     border: 1px solid var(--bp-line);
@@ -59,6 +48,17 @@
     font: 400 12px/16px var(--f-mono);
     color: var(--bp-muted);
     overflow-wrap: anywhere;
+  }
+
+  @container ws-main (width < 560px) {
+    .ws-kpi-card {
+      padding: 10px 12px;
+    }
+
+    .ws-kpi-val {
+      font-size: 17px;
+      line-height: 22px;
+    }
   }
 
   .ws-live-pill {
