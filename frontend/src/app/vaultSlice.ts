@@ -14,6 +14,9 @@ interface VaultState {
   unlocked: boolean;
   expiresIn: number;
   sessionEpoch: number;
+  generation: number;
+  playbackSafe: boolean;
+  maintenanceSafe: boolean;
 }
 
 interface EpochVaultResult {
@@ -25,7 +28,24 @@ const initialState: VaultState = {
   unlocked: false,
   expiresIn: 0,
   sessionEpoch: 0,
+  generation: 0,
+  playbackSafe: true,
+  maintenanceSafe: true,
 };
+
+function applyUnlockedState(state: VaultState, nextUnlocked: boolean, expiresIn?: number) {
+  if (state.unlocked !== nextUnlocked) {
+    state.generation += 1;
+    state.playbackSafe = false;
+    state.maintenanceSafe = false;
+  }
+  state.unlocked = nextUnlocked;
+  if (expiresIn !== undefined) {
+    state.expiresIn = nextUnlocked ? Math.max(0, expiresIn) : 0;
+  } else if (!nextUnlocked) {
+    state.expiresIn = 0;
+  }
+}
 
 function readSessionEpoch(getState: () => unknown): number {
   return (getState() as { vault?: VaultState }).vault?.sessionEpoch ?? 0;
@@ -146,18 +166,12 @@ const vaultSlice = createSlice({
   initialState,
   reducers: {
     setVaultState(state, action: PayloadAction<{ unlocked: boolean; expiresIn?: number }>) {
-      state.unlocked = action.payload.unlocked;
-      if (action.payload.expiresIn !== undefined) {
-        state.expiresIn = action.payload.expiresIn;
-      } else if (!action.payload.unlocked) {
-        state.expiresIn = 0;
-      }
+      applyUnlockedState(state, action.payload.unlocked, action.payload.expiresIn);
     },
     tickVaultCountdown(state) {
       if (!state.unlocked || state.expiresIn <= 0) return;
       if (state.expiresIn <= 1) {
-        state.unlocked = false;
-        state.expiresIn = 0;
+        applyUnlockedState(state, false, 0);
       } else {
         state.expiresIn -= 1;
       }
@@ -167,10 +181,23 @@ const vaultSlice = createSlice({
         state.expiresIn = action.payload;
       }
     },
+    markPlaybackSafe(state, action: PayloadAction<number>) {
+      if (!state.unlocked && state.generation === action.payload) {
+        state.playbackSafe = true;
+      }
+    },
+    markMaintenanceSafe(state, action: PayloadAction<number>) {
+      if (!state.unlocked && state.generation === action.payload) {
+        state.maintenanceSafe = true;
+      }
+    },
     resetVaultState(state) {
       state.unlocked = false;
       state.expiresIn = 0;
       state.sessionEpoch += 1;
+      state.generation += 1;
+      state.playbackSafe = true;
+      state.maintenanceSafe = true;
     },
   },
   extraReducers: (builder) => {
@@ -179,34 +206,49 @@ const vaultSlice = createSlice({
         state.unlocked = false;
         state.expiresIn = 0;
         state.sessionEpoch += 1;
+        state.generation += 1;
+        state.playbackSafe = true;
+        state.maintenanceSafe = true;
       })
       .addCase(syncVaultStatusThunk.fulfilled, (state, action) => {
         if (action.payload.epoch !== state.sessionEpoch || !action.payload.status) return;
-        state.unlocked = Boolean(action.payload.status.unlocked);
-        state.expiresIn = action.payload.status.unlocked
-          ? Math.max(0, action.payload.status.expires_in_seconds || 0)
-          : 0;
+        const nextUnlocked = Boolean(action.payload.status.unlocked);
+        applyUnlockedState(
+          state,
+          nextUnlocked,
+          nextUnlocked ? action.payload.status.expires_in_seconds || 0 : 0,
+        );
       })
       .addCase(unlockVaultPinThunk.fulfilled, (state, action) => {
-        if (action.payload.epoch !== state.sessionEpoch) return;
-        state.unlocked = true;
-        if (action.payload.status) {
-          state.expiresIn = Math.max(0, action.payload.status.expires_in_seconds || 0);
-        }
+        if (action.payload.epoch !== state.sessionEpoch || !action.payload.status) return;
+        const nextUnlocked = Boolean(action.payload.status.unlocked);
+        applyUnlockedState(
+          state,
+          nextUnlocked,
+          nextUnlocked ? action.payload.status.expires_in_seconds || 0 : 0,
+        );
       })
       .addCase(unlockVaultPasskeyThunk.fulfilled, (state, action) => {
-        if (action.payload.epoch !== state.sessionEpoch) return;
-        state.unlocked = true;
-        if (action.payload.status) {
-          state.expiresIn = Math.max(0, action.payload.status.expires_in_seconds || 0);
-        }
+        if (action.payload.epoch !== state.sessionEpoch || !action.payload.status) return;
+        const nextUnlocked = Boolean(action.payload.status.unlocked);
+        applyUnlockedState(
+          state,
+          nextUnlocked,
+          nextUnlocked ? action.payload.status.expires_in_seconds || 0 : 0,
+        );
       })
       .addCase(lockVaultThunk.fulfilled, (state) => {
-        state.unlocked = false;
-        state.expiresIn = 0;
+        applyUnlockedState(state, false, 0);
       });
   },
 });
 
-export const { setVaultState, tickVaultCountdown, ensureVaultExpiry, resetVaultState } = vaultSlice.actions;
+export const {
+  setVaultState,
+  tickVaultCountdown,
+  ensureVaultExpiry,
+  markPlaybackSafe,
+  markMaintenanceSafe,
+  resetVaultState,
+} = vaultSlice.actions;
 export default vaultSlice.reducer;

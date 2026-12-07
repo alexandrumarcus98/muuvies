@@ -1,5 +1,17 @@
 import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
+import { markMaintenanceSafe, markPlaybackSafe } from '@/app/vaultSlice';
 import { ApiError, apiFetch } from '@/lib/api';
+
+export function clearMaintenanceDraft(draft: MaintenanceReport) {
+  draft.stalled_torrents = [];
+  draft.arr_warnings = [];
+  draft.indexer_issues = [];
+  draft.duplicates = [];
+  draft.heavy_files = [];
+  draft.reclaimable_gb = 0;
+  draft.seeding_locked_gb = 0;
+  draft.issue_count = 0;
+}
 import type {
   AdminUserItem,
   AdminUsersResponse,
@@ -112,6 +124,37 @@ export const muuviesApi = createApi({
       transformResponse: (res: PlaybackProgressItem[] | { items?: PlaybackProgressItem[] }) =>
         Array.isArray(res) ? res : res.items || [],
       providesTags: ['Playback'],
+      async onQueryStarted(_arg, { getState, queryFulfilled, dispatch }) {
+        const stateAtStart = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        const unlockedAtStart = stateAtStart?.unlocked ?? false;
+        const genAtStart = stateAtStart?.generation ?? 0;
+        try {
+          await queryFulfilled;
+        } catch {
+          return;
+        }
+        const stateNow = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        if (!stateNow?.unlocked) {
+          if (!unlockedAtStart && stateNow?.generation === genAtStart) {
+            dispatch(markPlaybackSafe(genAtStart));
+          } else {
+            dispatch(
+              muuviesApi.util.updateQueryData('getPlaybackProgress', undefined, (draft) =>
+                draft.filter(
+                  (p) =>
+                    !p.item_id.startsWith('whisparr:') &&
+                    (!p.item_id.startsWith('qb:') ||
+                      muuviesApi.endpoints.getStreamManifest.select({ itemId: p.item_id })(
+                        getState() as never,
+                      )?.data?.is_adult === false),
+                ),
+              ),
+            );
+          }
+        }
+      },
     }),
     savePlaybackProgress: builder.mutation<
       unknown,
@@ -128,6 +171,26 @@ export const muuviesApi = createApi({
         url: refresh ? '/api/maintenance/status?refresh=true' : '/api/maintenance/status',
       }),
       providesTags: ['Maintenance'],
+      async onQueryStarted(arg, { getState, queryFulfilled, dispatch }) {
+        const stateAtStart = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        const unlockedAtStart = stateAtStart?.unlocked ?? false;
+        const genAtStart = stateAtStart?.generation ?? 0;
+        try {
+          await queryFulfilled;
+        } catch {
+          return;
+        }
+        const stateNow = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        if (!stateNow?.unlocked) {
+          if (!unlockedAtStart && stateNow?.generation === genAtStart) {
+            dispatch(markMaintenanceSafe(genAtStart));
+          } else {
+            dispatch(muuviesApi.util.updateQueryData('getMaintenanceStatus', arg, clearMaintenanceDraft));
+          }
+        }
+      },
     }),
     maintenanceRunCleanup: builder.mutation<unknown, { path: string; body?: unknown }>({
       query: ({ path, body }) => ({ url: path, method: 'POST', body }),

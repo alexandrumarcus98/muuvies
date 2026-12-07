@@ -364,6 +364,7 @@ export function useSearch({
 
   useEffect(() => {
     return () => {
+      searchSeqRef.current += 1;
       searchAbortRef.current?.abort();
       suggestAbortRef.current?.abort();
       prefetchAbortRef.current?.abort();
@@ -371,6 +372,7 @@ export function useSearch({
   }, []);
 
   const clearSearch = useCallback(() => {
+    searchSeqRef.current += 1;
     searchAbortRef.current?.abort();
     onClearSearch?.();
     setSearching(false);

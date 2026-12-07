@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import {
+  clearMaintenanceDraft,
   muuviesApi,
   useGetPlaybackProgressQuery,
   useGetQueueQuery,
@@ -40,6 +41,8 @@ export function useTelemetryQueue({
   const dispatch = useAppDispatch();
   const vaultUnlocked = useAppSelector((state) => state.vault.unlocked);
   const vaultExpiresIn = useAppSelector((state) => state.vault.expiresIn);
+  const playbackSafe = useAppSelector((state) => state.vault.playbackSafe);
+  const maintenanceSafe = useAppSelector((state) => state.vault.maintenanceSafe);
 
   const {
     data: telemetry = null,
@@ -58,16 +61,11 @@ export function useTelemetryQueue({
     skipPollingIfUnfocused: true,
   });
 
-  const { data: playbackItems = [], fulfilledTimeStamp: playbackFulfilledAt } =
-    useGetPlaybackProgressQuery();
+  const { data: playbackItems = [] } = useGetPlaybackProgressQuery();
 
   const [
     triggerMaintenance,
-    {
-      data: maintenanceReport = null,
-      isFetching: maintenanceLoading,
-      fulfilledTimeStamp: maintenanceFulfilledAt,
-    },
+    { data: maintenanceReport = null, isFetching: maintenanceLoading },
   ] = useLazyGetMaintenanceStatusQuery();
 
   // Initialize vault state from initial auth payload and sync status once on mount
@@ -127,7 +125,6 @@ export function useTelemetryQueue({
   // Whenever the vault opens or closes, invalidate everything that depends on it.
   // On lock, adult rows/caches are scrubbed synchronously before refetching.
   const prevVaultRef = useRef(vaultUnlocked);
-  const vaultLockedAtRef = useRef(0);
   const wasVaultUnlocked = prevVaultRef.current;
 
   useEffect(() => {
@@ -136,7 +133,6 @@ export function useTelemetryQueue({
     if (was === vaultUnlocked) return;
 
     if (!vaultUnlocked) {
-      vaultLockedAtRef.current = Date.now();
       onVaultLocked();
       dispatch(
         muuviesApi.util.updateQueryData('getPlaybackProgress', undefined, (draft) =>
@@ -149,16 +145,7 @@ export function useTelemetryQueue({
       );
       for (const arg of [false, true, undefined] as const) {
         dispatch(
-          muuviesApi.util.updateQueryData('getMaintenanceStatus', arg, (draft) => {
-            draft.stalled_torrents = [];
-            draft.arr_warnings = [];
-            draft.indexer_issues = [];
-            draft.duplicates = [];
-            draft.heavy_files = [];
-            draft.reclaimable_gb = 0;
-            draft.seeding_locked_gb = 0;
-            draft.issue_count = 0;
-          }),
+          muuviesApi.util.updateQueryData('getMaintenanceStatus', arg, clearMaintenanceDraft),
         );
       }
     }
@@ -175,11 +162,11 @@ export function useTelemetryQueue({
   }, [dispatch, vaultUnlocked, onVaultLocked]);
 
   const handleVaultChanged = useCallback(async () => {
-    await dispatch(syncVaultStatusThunk(undefined));
-    fetchTelemetryAndQueue();
     if (vaultTimeoutMinutes > 0) {
       dispatch(ensureVaultExpiry(vaultTimeoutMinutes * 60));
     }
+    await dispatch(syncVaultStatusThunk(undefined));
+    fetchTelemetryAndQueue();
   }, [dispatch, fetchTelemetryAndQueue, vaultTimeoutMinutes]);
 
   const resetSessionState = useCallback(() => {
@@ -187,11 +174,7 @@ export function useTelemetryQueue({
     dispatch(muuviesApi.util.resetApiState());
   }, [dispatch]);
 
-  const playbackIsFromUnlockedSession =
-    !vaultUnlocked &&
-    (wasVaultUnlocked ||
-      (vaultLockedAtRef.current > 0 &&
-        (!playbackFulfilledAt || playbackFulfilledAt < vaultLockedAtRef.current)));
+  const playbackIsFromUnlockedSession = !vaultUnlocked && (wasVaultUnlocked || !playbackSafe);
 
   const safePlaybackItems = vaultUnlocked
     ? playbackItems
@@ -203,11 +186,7 @@ export function useTelemetryQueue({
         )
       : playbackItems.filter((p) => !p.item_id.startsWith('whisparr:'));
 
-  const maintenanceIsFromUnlockedSession =
-    !vaultUnlocked &&
-    (wasVaultUnlocked ||
-      (vaultLockedAtRef.current > 0 &&
-        (!maintenanceFulfilledAt || maintenanceFulfilledAt < vaultLockedAtRef.current)));
+  const maintenanceIsFromUnlockedSession = !vaultUnlocked && (wasVaultUnlocked || !maintenanceSafe);
 
   const safeMaintenanceReport = maintenanceIsFromUnlockedSession ? null : maintenanceReport;
 
