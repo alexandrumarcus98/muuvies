@@ -367,12 +367,16 @@ def _audit_library_duplicates_and_heavy_files(
             if progress < 1.0:
                 continue
 
-            content_path = str(t.get("content_path") or "").strip().rstrip("/").lower()
-            base_path = os.path.basename(content_path) if content_path else ""
+            raw_content_path = str(t.get("content_path") or "").strip().rstrip("/")
+            raw_save_path = str(t.get("save_path") or "").strip().rstrip("/")
+            content_path = raw_content_path.lower()
+            save_path = raw_save_path.lower()
+            has_dedicated_content_path = bool(content_path and content_path != save_path)
+            base_path = os.path.basename(content_path) if has_dedicated_content_path else ""
             norm_name = _normalize_title(str(t.get("name") or ""))
-            dir_prefix = f"{content_path}/" if content_path else ""
+            dir_prefix = f"{content_path}/" if has_dedicated_content_path else ""
             is_tracked = (
-                (content_path and (content_path in matched_library_paths or any(lp.startswith(dir_prefix) for lp in matched_library_paths)))
+                (has_dedicated_content_path and (content_path in matched_library_paths or any(lp.startswith(dir_prefix) for lp in matched_library_paths)))
                 or (base_path and base_path in matched_library_paths)
                 or (norm_name and norm_name in matched_library_titles)
             )
@@ -384,7 +388,7 @@ def _audit_library_duplicates_and_heavy_files(
             is_private = any(priv in tracker for priv in private_trackers)
             is_locked = state in _SEEDING_STATES or is_private
 
-            payload_key = content_path or norm_name or str(t.get("hash") or idx)
+            payload_key = raw_content_path or norm_name or str(t.get("hash") or idx)
             prev_size, prev_locked = untracked_payloads.get(payload_key, (0, False))
             untracked_payloads[payload_key] = (max(prev_size, size_bytes), prev_locked or is_locked)
 

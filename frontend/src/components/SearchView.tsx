@@ -919,7 +919,10 @@ export default function SearchView({
   };
 
   const handleArrGrab = async (item: SearchResultItem) => {
-    const target = resolveArrTarget(item.category || category);
+    const rawCat = (item.category || '').trim();
+    const effectiveCat = rawCat && rawCat.toLowerCase() !== 'other' ? rawCat : category;
+    const target = resolveArrTarget(effectiveCat);
+    const arrCategory = target === 'sonarr' ? 'TV Shows' : effectiveCat;
     setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
     setGrabNotice(null);
     try {
@@ -931,7 +934,7 @@ export default function SearchView({
           download_url: item.download_url,
           magnet_url: item.magnet_url,
           info_hash: item.info_hash,
-          category: item.category || category,
+          category: arrCategory,
           indexer: item.indexer,
           target,
         }),
@@ -1342,7 +1345,9 @@ export default function SearchView({
                 const isRecommended = aiRanking?.recommended_guid === item.guid;
                 const isGrabbing = Boolean(grabbingMap[item.guid]);
                 const isGrabbed = Boolean(grabbedMap[item.guid] || item.already_grabbed);
-                const arrTarget = resolveArrTarget(item.category || category);
+                const rawRowCat = (item.category || '').trim();
+                const effectiveRowCat = rawRowCat && rawRowCat.toLowerCase() !== 'other' ? rawRowCat : category;
+                const arrTarget = resolveArrTarget(effectiveRowCat);
                 const arrLabel =
                   arrTarget === 'sonarr'
                     ? 'Sonarr'

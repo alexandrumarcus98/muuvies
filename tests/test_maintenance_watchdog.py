@@ -569,4 +569,21 @@ def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecti
     assert rec_fail == 0.0
     assert seed_fail == 0.0
 
+    # Shared save_path root (content_path == save_path) does not falsely match unrelated library files
+    root_torrent = [
+        {
+            "name": "Untracked.Multi.File.2025",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 8 * 1024**3,
+            "category": "Movies",
+            "tracker": "",
+            "save_path": "/downloads",
+            "content_path": "/downloads",
+        }
+    ]
+    _, _, rec_root, _ = _audit_library_duplicates_and_heavy_files(lib_rows, root_torrent, vault_unlocked=False)
+    assert rec_root == 8.0
+
+
 
