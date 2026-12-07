@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { apiFetch } from '@/lib/api';
-import { PlayIcon } from './Icons';
+import { PlayIcon } from '@/components/ui';
 import type {
   GrabHistoryItem,
   LibraryItem,

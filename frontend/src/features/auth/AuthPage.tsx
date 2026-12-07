@@ -7,10 +7,10 @@ import {
   serializeAuthenticationCredential,
 } from '@/lib/passkeys';
 import type { AuthActionResponse, ThemeMode } from '@/types/api';
-import { MoonIcon, SunIcon } from './Icons';
+import { MoonIcon, SunIcon } from '@/components/ui';
 import '@/styles/auth.scss';
 
-type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
+export type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 interface AuthPageProps {
   allowRegistration: boolean;

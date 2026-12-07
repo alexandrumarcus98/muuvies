@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, apiFetch } from '@/lib/api';
-import { Modal } from './Modal';
-import { CloseIcon, RefreshIcon, ShieldIcon } from './Icons';
+import { CloseIcon, RefreshIcon, ShieldIcon } from '@/components/ui';
 import type { AdminUserItem, AdminUsersResponse, AdminUserUpdateRequest } from '@/types/api';
+import { EditUserModal } from './EditUserModal';
 
 interface AdminViewProps {
   currentUsername?: string;
@@ -375,117 +375,21 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
         </div>
       )}
 
-      <Modal
-        open={Boolean(editingUser)}
+      <EditUserModal
+        user={editingUser}
+        isSelf={editingIsSelf}
+        busy={editingBusy}
+        draftRole={draftRole}
+        draftActive={draftActive}
+        error={modalError}
+        onChangeRole={setDraftRole}
+        onChangeActive={setDraftActive}
         onClose={() => setEditingUser(null)}
-        label={editingUser ? `Edit user ${editingUser.username}` : 'Edit user'}
-      >
-        {editingUser && (
-          <div className="ws-detail-modal">
-            <div className="ws-detail-head">
-              <div style={{ minWidth: 0 }}>
-                <h2 className="ws-detail-title">Edit User · {editingUser.username}</h2>
-                <p className="ws-detail-raw">
-                  {editingUser.email || 'No email'} · {editingUser.passkey_count}{' '}
-                  {editingUser.passkey_count === 1 ? 'passkey' : 'passkeys'}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="bp-icon-btn"
-                aria-label="Close user editor"
-                onClick={() => setEditingUser(null)}
-              >
-                <CloseIcon />
-              </button>
-            </div>
-
-            {modalError && (
-              <div className="bp-alert" role="alert">
-                {modalError}
-              </div>
-            )}
-
-            <div className="ws-rank-field">
-              <span className="ws-rank-label">Role assignment</span>
-              <div className="ws-role-choices" role="radiogroup" aria-label="User role">
-                <label
-                  className={`ws-role-choice${draftRole === 'admin' ? ' is-selected' : ''}${editingIsSelf ? ' is-disabled' : ''}`}
-                >
-                  <input
-                    type="radio"
-                    name="admin-user-role"
-                    value="admin"
-                    checked={draftRole === 'admin'}
-                    disabled={editingIsSelf || editingBusy}
-                    onChange={() => setDraftRole('admin')}
-                  />
-                  <span className="ws-role-choice-title">Admin</span>
-                  <span className="ws-role-choice-desc">Full config, users &amp; maintenance</span>
-                </label>
-
-                <label
-                  className={`ws-role-choice${draftRole === 'user' ? ' is-selected' : ''}${editingIsSelf ? ' is-disabled' : ''}`}
-                >
-                  <input
-                    type="radio"
-                    name="admin-user-role"
-                    value="user"
-                    checked={draftRole === 'user'}
-                    disabled={editingIsSelf || editingBusy}
-                    onChange={() => setDraftRole('user')}
-                  />
-                  <span className="ws-role-choice-title">User</span>
-                  <span className="ws-role-choice-desc">Search, queue &amp; stream</span>
-                </label>
-              </div>
-              {editingIsSelf && (
-                <span className="bp-kicker">You cannot change your own role or active status.</span>
-              )}
-            </div>
-
-            <label className="ws-confirm-check">
-              <input
-                type="checkbox"
-                checked={draftActive}
-                disabled={editingIsSelf || editingBusy}
-                onChange={(e) => setDraftActive(e.target.checked)}
-              />
-              <span>Account active (allow user to authenticate to Muuvies)</span>
-            </label>
-
-            <div className="ws-detail-footer">
-              <button
-                type="button"
-                className="bp-pill bp-pill-ghost"
-                disabled={editingBusy}
-                onClick={() => void updateUser(editingUser, { revoke_sessions: true }, 'sessions revoked', true)}
-              >
-                Revoke sessions
-              </button>
-
-              <div className="ws-detail-footer-actions">
-                <button
-                  type="button"
-                  className="bp-pill bp-pill-ghost"
-                  disabled={editingBusy}
-                  onClick={() => setEditingUser(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="bp-pill bp-pill-accent"
-                  disabled={editingBusy}
-                  onClick={() => void handleSaveModal()}
-                >
-                  {editingBusy ? 'Saving…' : 'Save user'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </Modal>
+        onRevokeSessions={async (...args) => {
+          await updateUser(...args);
+        }}
+        onSave={handleSaveModal}
+      />
     </section>
   );
 }

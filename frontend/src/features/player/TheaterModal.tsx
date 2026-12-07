@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type HlsType from 'hls.js';
 import { ApiError, apiFetch } from '@/lib/api';
 import type { StreamManifestResponse } from '@/types/api';
-import { useBackdropDismiss, useDialogEnter } from './Modal';
+import { useBackdropDismiss, useDialogEnter } from '@/components/ui';
 
 interface HlsTrack {
   id: number;

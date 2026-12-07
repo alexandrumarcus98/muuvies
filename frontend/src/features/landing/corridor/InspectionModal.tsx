@@ -1,4 +1,4 @@
-import { Modal } from '@/components/Modal';
+import { Modal } from '@/components/ui';
 import type { CorridorMediaItem } from './mediaCatalog';
 
 interface InspectionModalProps {
