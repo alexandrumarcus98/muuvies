@@ -3,9 +3,9 @@ import { ApiError, apiFetch } from './lib/api';
 import { applyTheme, readStoredTheme } from './lib/theme';
 import type { AuthConfigResponse, AuthMeResponse, ThemeMode } from './types/api';
 
-const AuthPage = lazy(() => import('./components/AuthPage'));
-const LandingPage = lazy(() => import('./components/LandingPage'));
-const WorkspaceShell = lazy(() => import('./components/WorkspaceShell'));
+const AuthPage = lazy(() => import('@/features/auth'));
+const LandingPage = lazy(() => import('@/features/landing'));
+const WorkspaceShell = lazy(() => import('@/features/shell'));
 
 const DEFAULT_AUTH_CONFIG: AuthConfigResponse = {
   allow_registration: false,

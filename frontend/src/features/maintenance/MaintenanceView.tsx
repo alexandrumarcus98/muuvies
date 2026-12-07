@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { ApiError, apiFetch } from '@/lib/api';
-import { AlertIcon, HardDriveIcon, RefreshIcon, SparklesIcon, TrashIcon } from './Icons';
+import { AlertIcon, HardDriveIcon, RefreshIcon, SparklesIcon, TrashIcon } from '@/components/ui';
 import type { MaintenanceReport, TelemetryResponse } from '@/types/api';
 
 interface MaintenanceViewProps {

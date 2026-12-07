@@ -1,0 +1,455 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { apiFetch } from '@/lib/api';
+import type {
+  AiRankingInfo,
+  SearchResponse,
+  SearchResultItem,
+  SuggestionItem,
+} from '@/types/api';
+import {
+  isAdultCategory,
+  PAGE_SIZE,
+  resolveArrTarget,
+} from './release';
+import type { CategoryKey, FormatKey, SortKey } from './types';
+
+interface SearchQueryState {
+  query: string;
+  category: CategoryKey;
+  formatFilter: FormatKey;
+  sortBy: SortKey;
+  deep: boolean;
+  page: number;
+}
+
+type SearchQueryAction =
+  | { type: 'SET_QUERY'; query: string }
+  | { type: 'SET_CATEGORY'; category: CategoryKey; formatFilter?: FormatKey }
+  | { type: 'SET_FORMAT'; formatFilter: FormatKey }
+  | { type: 'SET_SORT'; sortBy: SortKey }
+  | { type: 'SET_DEEP'; deep: boolean }
+  | { type: 'SET_PAGE'; page: number }
+  | { type: 'VAULT_LOCKED' };
+
+function searchQueryReducer(state: SearchQueryState, action: SearchQueryAction): SearchQueryState {
+  switch (action.type) {
+    case 'SET_QUERY':
+      return { ...state, query: action.query };
+    case 'SET_CATEGORY':
+      return {
+        ...state,
+        category: action.category,
+        formatFilter: action.formatFilter ?? state.formatFilter,
+      };
+    case 'SET_FORMAT':
+      return { ...state, formatFilter: action.formatFilter };
+    case 'SET_SORT':
+      return { ...state, sortBy: action.sortBy };
+    case 'SET_DEEP':
+      return { ...state, deep: action.deep };
+    case 'SET_PAGE':
+      return { ...state, page: action.page };
+    case 'VAULT_LOCKED':
+      return {
+        ...state,
+        formatFilter: state.formatFilter === 'vr' ? 'all' : state.formatFilter,
+        category: state.category === 'adult' ? 'all' : state.category,
+      };
+    default:
+      return state;
+  }
+}
+
+interface UseSearchOptions {
+  vaultUnlocked: boolean;
+  initialQuery: string;
+  onOpenPlayer: (itemId: string, title: string) => void;
+  onQueueChanged: () => void;
+  onBeforeSearch?: (query: string, category: CategoryKey) => void;
+  onClearSearch?: () => void;
+  onVaultLockedCleanup?: (isAdultTab: boolean) => void;
+}
+
+export function useSearch({
+  vaultUnlocked,
+  initialQuery,
+  onOpenPlayer,
+  onQueueChanged,
+  onBeforeSearch,
+  onClearSearch,
+  onVaultLockedCleanup,
+}: UseSearchOptions) {
+  const [filterState, dispatch] = useReducer(searchQueryReducer, {
+    query: initialQuery,
+    category: 'all',
+    formatFilter: 'all',
+    sortBy: 'smart',
+    deep: false,
+    page: 1,
+  });
+
+  const { query, category, formatFilter, sortBy, deep, page } = filterState;
+
+  const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [activeSuggestIdx, setActiveSuggestIdx] = useState(-1);
+
+  const [results, setResults] = useState<SearchResultItem[]>([]);
+  const [resultsCategory, setResultsCategory] = useState<string>('all');
+  const [totalPages, setTotalPages] = useState(0);
+  const [totalFound, setTotalFound] = useState(0);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  const [aiRanking, setAiRanking] = useState<AiRankingInfo | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const [grabbingMap, setGrabbingMap] = useState<Record<string, boolean>>({});
+  const [grabbedMap, setGrabbedMap] = useState<Record<string, boolean>>({});
+  const [grabNotice, setGrabNotice] = useState<string | null>(null);
+
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const prefetchAbortRef = useRef<AbortController | null>(null);
+  const latestResultsRef = useRef<SearchResultItem[]>([]);
+  latestResultsRef.current = results;
+  const vaultUnlockedRef = useRef(vaultUnlocked);
+  vaultUnlockedRef.current = vaultUnlocked;
+  const lastInitialQueryRef = useRef<string>('');
+
+  // The grab toast clears itself; errors stay until dismissed.
+  useEffect(() => {
+    if (!grabNotice || /fail|error/i.test(grabNotice)) return;
+    const t = window.setTimeout(() => setGrabNotice(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [grabNotice]);
+
+  const runSearch = useCallback(
+    async (
+      qText: string,
+      cat: CategoryKey,
+      deepFlag: boolean,
+      targetPage = 1,
+      fmt: FormatKey = formatFilter,
+      sort: SortKey = sortBy,
+    ) => {
+      const trimmed = qText.trim();
+      if (!trimmed) return;
+
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+
+      onBeforeSearch?.(trimmed, cat);
+      setSuggestOpen(false);
+      setActiveSuggestIdx(-1);
+      setSearching(true);
+      setSearchError(null);
+      setAiRanking(null);
+      setAiError(null);
+      setGrabNotice(null);
+
+      try {
+        const res = await apiFetch<SearchResponse>('/api/search', {
+          method: 'POST',
+          signal: controller.signal,
+          body: JSON.stringify({
+            query: trimmed,
+            category: cat,
+            format_filter: fmt,
+            sort_by: sort,
+            deep: deepFlag,
+            page: targetPage,
+            page_size: PAGE_SIZE,
+          }),
+        });
+        if (controller.signal.aborted) return;
+
+        const isVaultOpen = vaultUnlockedRef.current;
+        if (!isVaultOpen && cat === 'adult') return;
+
+        const filtered = isVaultOpen
+          ? res.results || []
+          : (res.results || []).filter((r) => !isAdultCategory(r.category) && !r.preview_token);
+
+        setResults(filtered);
+        setResultsCategory((res.category || cat).toLowerCase());
+        dispatch({ type: 'SET_PAGE', page: res.page || targetPage });
+        setTotalPages(res.total_pages || 1);
+        setTotalFound(isVaultOpen ? res.total_found ?? filtered.length : filtered.length);
+        setAiRanking(res.ai_ranking ?? null);
+        setHasSearched(true);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setSearchError(err instanceof Error ? err.message : 'Search failed.');
+      } finally {
+        if (!controller.signal.aborted) {
+          setSearching(false);
+        }
+      }
+    },
+    [vaultUnlocked, formatFilter, sortBy, onBeforeSearch],
+  );
+
+  // Run search automatically when initialQuery prop updates to a new non-empty value
+  useEffect(() => {
+    const trimmed = initialQuery.trim();
+    if (trimmed && trimmed !== lastInitialQueryRef.current) {
+      lastInitialQueryRef.current = trimmed;
+      dispatch({ type: 'SET_QUERY', query: trimmed });
+      void runSearch(trimmed, category, deep, 1);
+    }
+  }, [initialQuery, category, deep, runSearch]);
+
+  // Security: when vaultUnlocked transitions to false, drop adult suggestions/results immediately.
+  const prevVaultUnlockedRef = useRef(vaultUnlocked);
+  useEffect(() => {
+    const wasUnlocked = prevVaultUnlockedRef.current;
+    prevVaultUnlockedRef.current = vaultUnlocked;
+    if (vaultUnlocked) return;
+
+    if (wasUnlocked && category === 'adult') {
+      searchAbortRef.current?.abort();
+      setSearching(false);
+    }
+    onVaultLockedCleanup?.(category === 'adult');
+    setSuggestions((prev) => (prev.length === 0 ? prev : []));
+    if (formatFilter === 'vr' || category === 'adult') {
+      dispatch({ type: 'VAULT_LOCKED' });
+    }
+    if (category === 'adult') {
+      setResults([]);
+      setTotalFound(0);
+      setTotalPages(0);
+      setAiRanking(null);
+    } else {
+      const current = latestResultsRef.current;
+      const kept = current.filter((r) => !r.is_adult && !isAdultCategory(r.category) && !r.preview_token);
+      if (kept.length !== current.length) {
+        setResults(kept);
+        setTotalFound((t) => Math.max(0, t - (current.length - kept.length)));
+      }
+    }
+  }, [vaultUnlocked, category, formatFilter, onVaultLockedCleanup]);
+
+  // Suggestions fetch with AbortController for q.length >= 2
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      suggestAbortRef.current?.abort();
+      setSuggestions([]);
+      setActiveSuggestIdx(-1);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      suggestAbortRef.current?.abort();
+      const controller = new AbortController();
+      suggestAbortRef.current = controller;
+
+      apiFetch<SuggestionItem[] | { suggestions?: SuggestionItem[] }>(
+        `/api/suggest?q=${encodeURIComponent(trimmed)}`,
+        { signal: controller.signal },
+      )
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          const items = Array.isArray(data) ? data : data.suggestions || [];
+          const safeItems = vaultUnlocked
+            ? items
+            : items.filter((s) => !isAdultCategory(s.category));
+          setSuggestions(safeItems);
+          setActiveSuggestIdx(-1);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setSuggestions([]);
+          }
+        });
+    }, 150);
+
+    return () => {
+      window.clearTimeout(timer);
+      suggestAbortRef.current?.abort();
+    };
+  }, [query, vaultUnlocked]);
+
+  // 180ms prefetch when navigating suggestions via arrow keys
+  useEffect(() => {
+    if (!suggestOpen || activeSuggestIdx < 0 || activeSuggestIdx >= suggestions.length) {
+      return;
+    }
+    const target = suggestions[activeSuggestIdx];
+    if (!target?.title) return;
+
+    const timer = window.setTimeout(() => {
+      prefetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      prefetchAbortRef.current = controller;
+
+      apiFetch<SearchResponse>('/api/search', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'X-Prefetch': '1' },
+        body: JSON.stringify({
+          query: target.title,
+          category,
+          format_filter: formatFilter,
+          sort_by: sortBy,
+          deep,
+          limit: 60,
+        }),
+      }).catch(() => {});
+    }, 180);
+
+    return () => {
+      window.clearTimeout(timer);
+      prefetchAbortRef.current?.abort();
+    };
+  }, [activeSuggestIdx, suggestOpen, suggestions, category, formatFilter, sortBy, deep]);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+      suggestAbortRef.current?.abort();
+      prefetchAbortRef.current?.abort();
+    };
+  }, []);
+
+  const clearSearch = useCallback(() => {
+    searchAbortRef.current?.abort();
+    onClearSearch?.();
+    setSearching(false);
+    dispatch({ type: 'SET_QUERY', query: '' });
+    setSuggestions([]);
+    setSuggestOpen(false);
+  }, [onClearSearch]);
+
+  const handleRecommendOne = useCallback(async () => {
+    if (category.toLowerCase() === 'adult' || results.length === 0 || aiLoading) return;
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await apiFetch<AiRankingInfo>('/api/search/ai-pick', {
+        method: 'POST',
+        body: JSON.stringify({
+          query: query.trim(),
+          category,
+          format_filter: formatFilter,
+          candidates: results.slice(0, 15),
+        }),
+      });
+      setAiRanking(res);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI recommendation failed.');
+    } finally {
+      setAiLoading(false);
+    }
+  }, [category, results, aiLoading, query, formatFilter]);
+
+  const handleQuickGrab = useCallback(
+    async (item: SearchResultItem, stream = false) => {
+      setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
+      setGrabNotice(null);
+      try {
+        const res = await apiFetch<{ info_hash?: string | null }>('/api/grab/quick', {
+          method: 'POST',
+          body: JSON.stringify({
+            guid: item.guid,
+            title: item.title,
+            download_url: item.download_url,
+            magnet_url: item.magnet_url,
+            info_hash: item.info_hash,
+            category: item.category || category,
+            indexer: item.indexer,
+            stream,
+          }),
+        });
+        setGrabbedMap((prev) => ({ ...prev, [item.guid]: true }));
+        onQueueChanged();
+        if (stream && res.info_hash) {
+          setGrabNotice(`Streaming "${item.title}". It downloads in order, so playback can start in a moment.`);
+          onOpenPlayer(`qb:${res.info_hash.toLowerCase()}`, item.title);
+        } else if (stream) {
+          setGrabNotice(`Queued "${item.title}" in streaming mode. Open it from Downloads once it starts.`);
+        } else {
+          setGrabNotice(`Queued "${item.title}" via Quick Grab.`);
+        }
+      } catch (err) {
+        setGrabNotice(err instanceof Error ? err.message : 'Quick Grab failed.');
+      } finally {
+        setGrabbingMap((prev) => ({ ...prev, [item.guid]: false }));
+      }
+    },
+    [category, onOpenPlayer, onQueueChanged],
+  );
+
+  const handleArrGrab = useCallback(
+    async (item: SearchResultItem, fallbackCategory: string = resultsCategory) => {
+      const rawCat = (item.category || '').trim();
+      const effectiveCat = rawCat && rawCat.toLowerCase() !== 'other' ? rawCat : fallbackCategory;
+      const target = resolveArrTarget(effectiveCat);
+      const arrCategory = target === 'sonarr' ? 'TV Shows' : effectiveCat;
+      setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
+      setGrabNotice(null);
+      try {
+        await apiFetch('/api/grab/arr', {
+          method: 'POST',
+          body: JSON.stringify({
+            guid: item.guid,
+            title: item.title,
+            download_url: item.download_url,
+            magnet_url: item.magnet_url,
+            info_hash: item.info_hash,
+            category: arrCategory,
+            indexer: item.indexer,
+            target,
+          }),
+        });
+        setGrabbedMap((prev) => ({ ...prev, [item.guid]: true }));
+        setGrabNotice(`Sent "${item.title}" to ${target}.`);
+        onQueueChanged();
+      } catch (err) {
+        setGrabNotice(err instanceof Error ? err.message : 'Arr Grab failed.');
+      } finally {
+        setGrabbingMap((prev) => ({ ...prev, [item.guid]: false }));
+      }
+    },
+    [onQueueChanged, resultsCategory],
+  );
+
+  return {
+    query,
+    category,
+    formatFilter,
+    sortBy,
+    deep,
+    page,
+    dispatch,
+    suggestions,
+    suggestOpen,
+    setSuggestOpen,
+    activeSuggestIdx,
+    setActiveSuggestIdx,
+    results,
+    resultsCategory,
+    totalPages,
+    totalFound,
+    hasSearched,
+    searching,
+    searchError,
+    aiRanking,
+    aiLoading,
+    aiError,
+    grabbingMap,
+    grabbedMap,
+    grabNotice,
+    setGrabNotice,
+    runSearch,
+    clearSearch,
+    handleRecommendOne,
+    handleQuickGrab,
+    handleArrGrab,
+  };
+}

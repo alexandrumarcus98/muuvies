@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BellIcon, CloseIcon, MoonIcon, SunIcon } from '@/components/Icons';
+import { BellIcon, CloseIcon, MoonIcon, SunIcon } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import type { GrabHistoryItem, QueueTorrentItem, TelemetryResponse } from '@/types/api';
 
