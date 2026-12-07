@@ -1,0 +1,251 @@
+import { createApi, type BaseQueryFn } from '@reduxjs/toolkit/query/react';
+import { markMaintenanceSafe, markPlaybackSafe } from '@/app/vaultSlice';
+import { ApiError, apiFetch } from '@/lib/api';
+
+export function clearMaintenanceDraft(draft: MaintenanceReport) {
+  draft.stalled_torrents = [];
+  draft.arr_warnings = [];
+  draft.indexer_issues = [];
+  draft.duplicates = [];
+  draft.heavy_files = [];
+  draft.reclaimable_gb = 0;
+  draft.seeding_locked_gb = 0;
+  draft.issue_count = 0;
+}
+import type {
+  AdminUserItem,
+  AdminUsersResponse,
+  AdminUserUpdateRequest,
+  AiRankingInfo,
+  MaintenanceReport,
+  PlaybackProgressItem,
+  QueueTorrentItem,
+  SearchResponse,
+  SearchResultItem,
+  StreamManifestResponse,
+  SuggestionItem,
+  TelemetryResponse,
+} from '@/types/api';
+
+export interface ApiFetchArgs {
+  url: string;
+  method?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+}
+
+export interface ApiBaseError {
+  status: number;
+  message: string;
+}
+
+const apiFetchBaseQuery: BaseQueryFn<ApiFetchArgs, unknown, ApiBaseError> = async (
+  { url, method, body, headers },
+  api,
+) => {
+  try {
+    const data = await apiFetch<unknown>(url, {
+      method,
+      signal: api.signal,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { data };
+  } catch (err) {
+    if (err instanceof ApiError) {
+      return { error: { status: err.status, message: err.message } };
+    }
+    return {
+      error: {
+        status: 0,
+        message: err instanceof Error ? err.message : 'Request failed.',
+      },
+    };
+  }
+};
+
+export interface SearchMediaArgs {
+  query: string;
+  category: string;
+  format_filter: string;
+  sort_by: string;
+  deep: boolean;
+  page?: number;
+  page_size?: number;
+  limit?: number;
+  prefetch?: boolean;
+}
+
+export const muuviesApi = createApi({
+  reducerPath: 'muuviesApi',
+  baseQuery: apiFetchBaseQuery,
+  tagTypes: ['Telemetry', 'Queue', 'Maintenance', 'Users', 'Playback', 'Manifest', 'Search'],
+  endpoints: (builder) => ({
+    getTelemetry: builder.query<TelemetryResponse, void>({
+      query: () => ({ url: '/api/telemetry' }),
+      providesTags: ['Telemetry'],
+    }),
+    getQueue: builder.query<QueueTorrentItem[], void>({
+      query: () => ({ url: '/api/queue' }),
+      transformResponse: (res: QueueTorrentItem[]) => (Array.isArray(res) ? res : []),
+      providesTags: ['Queue'],
+    }),
+    queueAction: builder.mutation<unknown, { hashes: string[]; action: 'pause' | 'resume' | 'delete'; delete_files?: boolean }>({
+      query: (body) => ({ url: '/api/queue/action', method: 'POST', body }),
+      invalidatesTags: ['Queue', 'Telemetry'],
+    }),
+    startStreamMode: builder.mutation<unknown, string>({
+      query: (hash) => ({
+        url: `/api/stream/qb/${encodeURIComponent(hash)}/stream-mode`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['Queue'],
+    }),
+    quickGrab: builder.mutation<{ info_hash?: string | null }, Record<string, unknown>>({
+      query: (body) => ({ url: '/api/grab/quick', method: 'POST', body }),
+      invalidatesTags: ['Queue', 'Telemetry'],
+    }),
+    arrGrab: builder.mutation<unknown, Record<string, unknown>>({
+      query: (body) => ({ url: '/api/grab/arr', method: 'POST', body }),
+      invalidatesTags: ['Queue', 'Telemetry'],
+    }),
+    getStreamManifest: builder.query<StreamManifestResponse, { itemId: string; title?: string }>({
+      query: ({ itemId, title }) => ({
+        url: title
+          ? `/api/stream/${encodeURIComponent(itemId)}/manifest?title=${encodeURIComponent(title)}`
+          : `/api/stream/${encodeURIComponent(itemId)}/manifest`,
+      }),
+      serializeQueryArgs: ({ queryArgs }) => queryArgs.itemId,
+      keepUnusedDataFor: 60,
+      providesTags: (_res, _err, { itemId }) => [{ type: 'Manifest', id: itemId }],
+    }),
+    getPlaybackProgress: builder.query<PlaybackProgressItem[], void>({
+      query: () => ({ url: '/api/playback/progress' }),
+      transformResponse: (res: PlaybackProgressItem[] | { items?: PlaybackProgressItem[] }) =>
+        Array.isArray(res) ? res : res.items || [],
+      providesTags: ['Playback'],
+      async onQueryStarted(_arg, { getState, queryFulfilled, dispatch }) {
+        const stateAtStart = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        const unlockedAtStart = stateAtStart?.unlocked ?? false;
+        const genAtStart = stateAtStart?.generation ?? 0;
+        try {
+          await queryFulfilled;
+        } catch {
+          return;
+        }
+        const stateNow = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        if (!stateNow?.unlocked) {
+          if (!unlockedAtStart && stateNow?.generation === genAtStart) {
+            dispatch(markPlaybackSafe(genAtStart));
+          } else {
+            dispatch(
+              muuviesApi.util.updateQueryData('getPlaybackProgress', undefined, (draft) =>
+                draft.filter(
+                  (p) =>
+                    !p.item_id.startsWith('whisparr:') &&
+                    (!p.item_id.startsWith('qb:') ||
+                      muuviesApi.endpoints.getStreamManifest.select({ itemId: p.item_id })(
+                        getState() as never,
+                      )?.data?.is_adult === false),
+                ),
+              ),
+            );
+          }
+        }
+      },
+    }),
+    savePlaybackProgress: builder.mutation<
+      unknown,
+      { item_id: string; title: string; position_seconds: number; duration_seconds: number; completed?: boolean }
+    >({
+      query: (body) => ({ url: '/api/playback/progress', method: 'POST', body }),
+      invalidatesTags: (_res, _err, { item_id }) => [
+        'Playback',
+        { type: 'Manifest', id: item_id },
+      ],
+    }),
+    getMaintenanceStatus: builder.query<MaintenanceReport, boolean | void>({
+      query: (refresh) => ({
+        url: refresh ? '/api/maintenance/status?refresh=true' : '/api/maintenance/status',
+      }),
+      providesTags: ['Maintenance'],
+      async onQueryStarted(arg, { getState, queryFulfilled, dispatch }) {
+        const stateAtStart = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        const unlockedAtStart = stateAtStart?.unlocked ?? false;
+        const genAtStart = stateAtStart?.generation ?? 0;
+        try {
+          await queryFulfilled;
+        } catch {
+          return;
+        }
+        const stateNow = (getState() as { vault?: { unlocked?: boolean; generation?: number } })
+          .vault;
+        if (!stateNow?.unlocked) {
+          if (!unlockedAtStart && stateNow?.generation === genAtStart) {
+            dispatch(markMaintenanceSafe(genAtStart));
+          } else {
+            dispatch(muuviesApi.util.updateQueryData('getMaintenanceStatus', arg, clearMaintenanceDraft));
+          }
+        }
+      },
+    }),
+    maintenanceRunCleanup: builder.mutation<unknown, { path: string; body?: unknown }>({
+      query: ({ path, body }) => ({ url: path, method: 'POST', body }),
+      invalidatesTags: ['Maintenance', 'Queue'],
+    }),
+    getAdminUsers: builder.query<AdminUsersResponse, void>({
+      query: () => ({ url: '/api/admin/users' }),
+      providesTags: ['Users'],
+    }),
+    updateAdminUser: builder.mutation<AdminUserItem, { userId: number; patch: AdminUserUpdateRequest }>({
+      query: ({ userId, patch }) => ({
+        url: `/api/admin/users/${userId}`,
+        method: 'PATCH',
+        body: patch,
+      }),
+      invalidatesTags: ['Users'],
+    }),
+    searchMedia: builder.query<SearchResponse, SearchMediaArgs>({
+      query: ({ prefetch, ...body }) => ({
+        url: '/api/search',
+        method: 'POST',
+        body,
+        headers: prefetch ? { 'X-Prefetch': '1' } : undefined,
+      }),
+      providesTags: ['Search'],
+    }),
+    suggestMedia: builder.query<SuggestionItem[], string>({
+      query: (q) => ({ url: `/api/suggest?q=${encodeURIComponent(q)}` }),
+      transformResponse: (data: SuggestionItem[] | { suggestions?: SuggestionItem[] }) =>
+        Array.isArray(data) ? data : data.suggestions || [],
+      providesTags: ['Search'],
+    }),
+    aiPick: builder.mutation<
+      AiRankingInfo,
+      { query: string; category: string; format_filter: string; candidates: SearchResultItem[] }
+    >({
+      query: (body) => ({ url: '/api/search/ai-pick', method: 'POST', body }),
+    }),
+  }),
+});
+
+export const {
+  useGetTelemetryQuery,
+  useGetQueueQuery,
+  useQueueActionMutation,
+  useStartStreamModeMutation,
+  useQuickGrabMutation,
+  useArrGrabMutation,
+  useGetStreamManifestQuery,
+  useGetPlaybackProgressQuery,
+  useSavePlaybackProgressMutation,
+  useGetMaintenanceStatusQuery,
+  useLazyGetMaintenanceStatusQuery,
+  useMaintenanceRunCleanupMutation,
+  useGetAdminUsersQuery,
+  useUpdateAdminUserMutation,
+  useAiPickMutation,
+} = muuviesApi;

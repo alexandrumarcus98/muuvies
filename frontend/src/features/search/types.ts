@@ -5,7 +5,6 @@ export interface SearchViewProps {
   initialQuery?: string;
   onOpenPlayer: (itemId: string, title: string) => void;
   onPrefetchManifest: (itemId: string) => void;
-  onQueueChanged: () => void;
 }
 
 export type CategoryKey = 'all' | 'movies' | 'tv' | 'adult';

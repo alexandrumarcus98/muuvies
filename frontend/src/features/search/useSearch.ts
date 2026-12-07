@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { apiFetch } from '@/lib/api';
+import {
+  muuviesApi,
+  useAiPickMutation,
+  useArrGrabMutation,
+  useQuickGrabMutation,
+} from '@/app/api';
+import { useAppDispatch } from '@/app/hooks';
 import type {
   AiRankingInfo,
-  SearchResponse,
   SearchResultItem,
   SuggestionItem,
 } from '@/types/api';
@@ -60,11 +65,16 @@ function searchQueryReducer(state: SearchQueryState, action: SearchQueryAction):
   }
 }
 
+interface AbortHandle {
+  abort: () => void;
+  isAborted: () => boolean;
+  settled?: Promise<void>;
+}
+
 interface UseSearchOptions {
   vaultUnlocked: boolean;
   initialQuery: string;
   onOpenPlayer: (itemId: string, title: string) => void;
-  onQueueChanged: () => void;
   onBeforeSearch?: (query: string, category: CategoryKey) => void;
   onClearSearch?: () => void;
   onVaultLockedCleanup?: (isAdultTab: boolean) => void;
@@ -74,11 +84,15 @@ export function useSearch({
   vaultUnlocked,
   initialQuery,
   onOpenPlayer,
-  onQueueChanged,
   onBeforeSearch,
   onClearSearch,
   onVaultLockedCleanup,
 }: UseSearchOptions) {
+  const dispatchReq = useAppDispatch();
+  const [aiPickMutation] = useAiPickMutation();
+  const [quickGrabMutation] = useQuickGrabMutation();
+  const [arrGrabMutation] = useArrGrabMutation();
+
   const [filterState, dispatch] = useReducer(searchQueryReducer, {
     query: initialQuery,
     category: 'all',
@@ -110,9 +124,10 @@ export function useSearch({
   const [grabbedMap, setGrabbedMap] = useState<Record<string, boolean>>({});
   const [grabNotice, setGrabNotice] = useState<string | null>(null);
 
-  const searchAbortRef = useRef<AbortController | null>(null);
-  const suggestAbortRef = useRef<AbortController | null>(null);
-  const prefetchAbortRef = useRef<AbortController | null>(null);
+  const searchAbortRef = useRef<AbortHandle | null>(null);
+  const searchSeqRef = useRef(0);
+  const suggestAbortRef = useRef<AbortHandle | null>(null);
+  const prefetchAbortRef = useRef<AbortHandle | null>(null);
   const latestResultsRef = useRef<SearchResultItem[]>([]);
   latestResultsRef.current = results;
   const vaultUnlockedRef = useRef(vaultUnlocked);
@@ -138,9 +153,9 @@ export function useSearch({
       const trimmed = qText.trim();
       if (!trimmed) return;
 
-      searchAbortRef.current?.abort();
-      const controller = new AbortController();
-      searchAbortRef.current = controller;
+      const prevSearch = searchAbortRef.current;
+      prevSearch?.abort();
+      const seq = ++searchSeqRef.current;
 
       onBeforeSearch?.(trimmed, cat);
       setSuggestOpen(false);
@@ -151,11 +166,15 @@ export function useSearch({
       setAiError(null);
       setGrabNotice(null);
 
-      try {
-        const res = await apiFetch<SearchResponse>('/api/search', {
-          method: 'POST',
-          signal: controller.signal,
-          body: JSON.stringify({
+      if (prevSearch?.settled) {
+        await prevSearch.settled;
+        if (seq !== searchSeqRef.current) return;
+      }
+
+      let aborted = false;
+      const req = dispatchReq(
+        muuviesApi.endpoints.searchMedia.initiate(
+          {
             query: trimmed,
             category: cat,
             format_filter: fmt,
@@ -163,9 +182,27 @@ export function useSearch({
             deep: deepFlag,
             page: targetPage,
             page_size: PAGE_SIZE,
-          }),
-        });
-        if (controller.signal.aborted) return;
+          },
+          { forceRefetch: true, subscribe: false },
+        ),
+      );
+      const settled = req.then(
+        () => {},
+        () => {},
+      );
+      const handle: AbortHandle = {
+        abort: () => {
+          aborted = true;
+          req.abort();
+        },
+        isAborted: () => aborted,
+        settled,
+      };
+      searchAbortRef.current = handle;
+
+      try {
+        const res = await req.unwrap();
+        if (handle.isAborted()) return;
 
         const isVaultOpen = vaultUnlockedRef.current;
         if (!isVaultOpen && cat === 'adult') return;
@@ -182,15 +219,19 @@ export function useSearch({
         setAiRanking(res.ai_ranking ?? null);
         setHasSearched(true);
       } catch (err) {
-        if (controller.signal.aborted) return;
-        setSearchError(err instanceof Error ? err.message : 'Search failed.');
+        if (handle.isAborted()) return;
+        const msg =
+          err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+            ? err.message
+            : 'Search failed.';
+        setSearchError(msg);
       } finally {
-        if (!controller.signal.aborted) {
+        if (!handle.isAborted()) {
           setSearching(false);
         }
       }
     },
-    [vaultUnlocked, formatFilter, sortBy, onBeforeSearch],
+    [dispatchReq, formatFilter, sortBy, onBeforeSearch],
   );
 
   // Run search automatically when initialQuery prop updates to a new non-empty value
@@ -246,24 +287,34 @@ export function useSearch({
 
     const timer = window.setTimeout(() => {
       suggestAbortRef.current?.abort();
-      const controller = new AbortController();
-      suggestAbortRef.current = controller;
+      let aborted = false;
+      const req = dispatchReq(
+        muuviesApi.endpoints.suggestMedia.initiate(trimmed, {
+          forceRefetch: true,
+          subscribe: false,
+        }),
+      );
+      const handle: AbortHandle = {
+        abort: () => {
+          aborted = true;
+          req.abort();
+        },
+        isAborted: () => aborted,
+      };
+      suggestAbortRef.current = handle;
 
-      apiFetch<SuggestionItem[] | { suggestions?: SuggestionItem[] }>(
-        `/api/suggest?q=${encodeURIComponent(trimmed)}`,
-        { signal: controller.signal },
-      )
-        .then((data) => {
-          if (controller.signal.aborted) return;
-          const items = Array.isArray(data) ? data : data.suggestions || [];
-          const safeItems = vaultUnlocked
+      req
+        .unwrap()
+        .then((items) => {
+          if (handle.isAborted()) return;
+          const safeItems = vaultUnlockedRef.current
             ? items
             : items.filter((s) => !isAdultCategory(s.category));
           setSuggestions(safeItems);
           setActiveSuggestIdx(-1);
         })
         .catch(() => {
-          if (!controller.signal.aborted) {
+          if (!handle.isAborted()) {
             setSuggestions([]);
           }
         });
@@ -273,7 +324,7 @@ export function useSearch({
       window.clearTimeout(timer);
       suggestAbortRef.current?.abort();
     };
-  }, [query, vaultUnlocked]);
+  }, [dispatchReq, query, vaultUnlocked]);
 
   // 180ms prefetch when navigating suggestions via arrow keys
   useEffect(() => {
@@ -285,32 +336,35 @@ export function useSearch({
 
     const timer = window.setTimeout(() => {
       prefetchAbortRef.current?.abort();
-      const controller = new AbortController();
-      prefetchAbortRef.current = controller;
-
-      apiFetch<SearchResponse>('/api/search', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'X-Prefetch': '1' },
-        body: JSON.stringify({
-          query: target.title,
-          category,
-          format_filter: formatFilter,
-          sort_by: sortBy,
-          deep,
-          limit: 60,
-        }),
-      }).catch(() => {});
+      const req = dispatchReq(
+        muuviesApi.endpoints.searchMedia.initiate(
+          {
+            query: target.title,
+            category,
+            format_filter: formatFilter,
+            sort_by: sortBy,
+            deep,
+            limit: 60,
+            prefetch: true,
+          },
+          { subscribe: false },
+        ),
+      );
+      prefetchAbortRef.current = {
+        abort: () => req.abort(),
+        isAborted: () => false,
+      };
     }, 180);
 
     return () => {
       window.clearTimeout(timer);
       prefetchAbortRef.current?.abort();
     };
-  }, [activeSuggestIdx, suggestOpen, suggestions, category, formatFilter, sortBy, deep]);
+  }, [dispatchReq, activeSuggestIdx, suggestOpen, suggestions, category, formatFilter, sortBy, deep]);
 
   useEffect(() => {
     return () => {
+      searchSeqRef.current += 1;
       searchAbortRef.current?.abort();
       suggestAbortRef.current?.abort();
       prefetchAbortRef.current?.abort();
@@ -318,6 +372,7 @@ export function useSearch({
   }, []);
 
   const clearSearch = useCallback(() => {
+    searchSeqRef.current += 1;
     searchAbortRef.current?.abort();
     onClearSearch?.();
     setSearching(false);
@@ -331,43 +386,40 @@ export function useSearch({
     setAiLoading(true);
     setAiError(null);
     try {
-      const res = await apiFetch<AiRankingInfo>('/api/search/ai-pick', {
-        method: 'POST',
-        body: JSON.stringify({
-          query: query.trim(),
-          category,
-          format_filter: formatFilter,
-          candidates: results.slice(0, 15),
-        }),
-      });
+      const res = await aiPickMutation({
+        query: query.trim(),
+        category,
+        format_filter: formatFilter,
+        candidates: results.slice(0, 15),
+      }).unwrap();
       setAiRanking(res);
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI recommendation failed.');
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'AI recommendation failed.';
+      setAiError(msg);
     } finally {
       setAiLoading(false);
     }
-  }, [category, results, aiLoading, query, formatFilter]);
+  }, [aiPickMutation, category, results, aiLoading, query, formatFilter]);
 
   const handleQuickGrab = useCallback(
     async (item: SearchResultItem, stream = false) => {
       setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
       setGrabNotice(null);
       try {
-        const res = await apiFetch<{ info_hash?: string | null }>('/api/grab/quick', {
-          method: 'POST',
-          body: JSON.stringify({
-            guid: item.guid,
-            title: item.title,
-            download_url: item.download_url,
-            magnet_url: item.magnet_url,
-            info_hash: item.info_hash,
-            category: item.category || category,
-            indexer: item.indexer,
-            stream,
-          }),
-        });
+        const res = await quickGrabMutation({
+          guid: item.guid,
+          title: item.title,
+          download_url: item.download_url,
+          magnet_url: item.magnet_url,
+          info_hash: item.info_hash,
+          category: item.category || category,
+          indexer: item.indexer,
+          stream,
+        }).unwrap();
         setGrabbedMap((prev) => ({ ...prev, [item.guid]: true }));
-        onQueueChanged();
         if (stream && res.info_hash) {
           setGrabNotice(`Streaming "${item.title}". It downloads in order, so playback can start in a moment.`);
           onOpenPlayer(`qb:${res.info_hash.toLowerCase()}`, item.title);
@@ -377,12 +429,16 @@ export function useSearch({
           setGrabNotice(`Queued "${item.title}" via Quick Grab.`);
         }
       } catch (err) {
-        setGrabNotice(err instanceof Error ? err.message : 'Quick Grab failed.');
+        const msg =
+          err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+            ? err.message
+            : 'Quick Grab failed.';
+        setGrabNotice(msg);
       } finally {
         setGrabbingMap((prev) => ({ ...prev, [item.guid]: false }));
       }
     },
-    [category, onOpenPlayer, onQueueChanged],
+    [category, onOpenPlayer, quickGrabMutation],
   );
 
   const handleArrGrab = useCallback(
@@ -394,29 +450,29 @@ export function useSearch({
       setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
       setGrabNotice(null);
       try {
-        await apiFetch('/api/grab/arr', {
-          method: 'POST',
-          body: JSON.stringify({
-            guid: item.guid,
-            title: item.title,
-            download_url: item.download_url,
-            magnet_url: item.magnet_url,
-            info_hash: item.info_hash,
-            category: arrCategory,
-            indexer: item.indexer,
-            target,
-          }),
-        });
+        await arrGrabMutation({
+          guid: item.guid,
+          title: item.title,
+          download_url: item.download_url,
+          magnet_url: item.magnet_url,
+          info_hash: item.info_hash,
+          category: arrCategory,
+          indexer: item.indexer,
+          target,
+        }).unwrap();
         setGrabbedMap((prev) => ({ ...prev, [item.guid]: true }));
         setGrabNotice(`Sent "${item.title}" to ${target}.`);
-        onQueueChanged();
       } catch (err) {
-        setGrabNotice(err instanceof Error ? err.message : 'Arr Grab failed.');
+        const msg =
+          err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+            ? err.message
+            : 'Arr Grab failed.';
+        setGrabNotice(msg);
       } finally {
         setGrabbingMap((prev) => ({ ...prev, [item.guid]: false }));
       }
     },
-    [onQueueChanged, resultsCategory],
+    [arrGrabMutation, resultsCategory],
   );
 
   return {

@@ -1,17 +1,16 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, apiFetch } from './lib/api';
-import { applyTheme, readStoredTheme } from './lib/theme';
-import type { AuthConfigResponse, AuthMeResponse, ThemeMode } from './types/api';
+import {
+  clearSession,
+  loadAuthConfigThunk,
+  loadSessionThunk,
+} from '@/app/authSlice';
+import { useAppDispatch, useAppSelector } from '@/app/hooks';
+import { toggleTheme } from '@/app/themeSlice';
+import { applyTheme } from '@/lib/theme';
 
 const AuthPage = lazy(() => import('@/features/auth'));
 const LandingPage = lazy(() => import('@/features/landing'));
 const WorkspaceShell = lazy(() => import('@/features/shell'));
-
-const DEFAULT_AUTH_CONFIG: AuthConfigResponse = {
-  allow_registration: false,
-  invite_required: false,
-  vault_timeout_minutes: 15,
-};
 
 function isAuthRoute(pathname: string): boolean {
   return (
@@ -22,9 +21,11 @@ function isAuthRoute(pathname: string): boolean {
 }
 
 export default function App() {
-  const [auth, setAuth] = useState<AuthMeResponse | null>(null);
-  const [authConfig, setAuthConfig] = useState<AuthConfigResponse>(DEFAULT_AUTH_CONFIG);
-  const [theme, setTheme] = useState<ThemeMode>(readStoredTheme);
+  const dispatch = useAppDispatch();
+  const auth = useAppSelector((state) => state.auth.session);
+  const authConfig = useAppSelector((state) => state.auth.config);
+  const theme = useAppSelector((state) => state.theme.mode);
+
   const [pathname, setPathname] = useState(() => window.location.pathname);
   const isInitialTheme = useRef(true);
 
@@ -40,51 +41,34 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const loadSession = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const res = await apiFetch<AuthMeResponse>('/api/auth/me', { signal });
-      setAuth(res);
-    } catch (err) {
-      if (signal?.aborted) return;
-      if (err instanceof ApiError && err.status === 401) {
-        setAuth({ authenticated: false });
-      } else {
-        setAuth({ authenticated: false });
-      }
-    }
-  }, []);
-
   useEffect(() => {
-    const controller = new AbortController();
-
-    void loadSession(controller.signal);
-
-    apiFetch<AuthConfigResponse>('/api/auth/config', { signal: controller.signal })
-      .then((cfg) => setAuthConfig(cfg))
-      .catch(() => {});
-
-    return () => controller.abort();
-  }, [loadSession]);
+    const sessionPromise = dispatch(loadSessionThunk());
+    const configPromise = dispatch(loadAuthConfigThunk());
+    return () => {
+      sessionPromise.abort();
+      configPromise.abort();
+    };
+  }, [dispatch]);
 
   const handleToggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  }, []);
+    dispatch(toggleTheme());
+  }, [dispatch]);
 
   const handleAuthenticated = useCallback(async () => {
-    await loadSession();
+    await dispatch(loadSessionThunk());
     if (isAuthRoute(window.location.pathname)) {
       window.history.replaceState({}, '', '/');
       setPathname('/');
     }
-  }, [loadSession]);
+  }, [dispatch]);
 
   const handleLoggedOut = useCallback(() => {
-    setAuth({ authenticated: false });
+    dispatch(clearSession());
     if (window.location.pathname !== '/') {
       window.history.replaceState({}, '', '/');
       setPathname('/');
     }
-  }, []);
+  }, [dispatch]);
 
   if (!auth) {
     return <div className="bp-shell" aria-busy="true" />;
