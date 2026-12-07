@@ -115,6 +115,8 @@ export function useSearch({
   const prefetchAbortRef = useRef<AbortController | null>(null);
   const latestResultsRef = useRef<SearchResultItem[]>([]);
   latestResultsRef.current = results;
+  const vaultUnlockedRef = useRef(vaultUnlocked);
+  vaultUnlockedRef.current = vaultUnlocked;
   const lastInitialQueryRef = useRef<string>('');
 
   // The grab toast clears itself; errors stay until dismissed.
@@ -165,7 +167,10 @@ export function useSearch({
         });
         if (controller.signal.aborted) return;
 
-        const filtered = vaultUnlocked
+        const isVaultOpen = vaultUnlockedRef.current;
+        if (!isVaultOpen && cat === 'adult') return;
+
+        const filtered = isVaultOpen
           ? res.results || []
           : (res.results || []).filter((r) => !isAdultCategory(r.category) && !r.preview_token);
 
@@ -173,7 +178,7 @@ export function useSearch({
         setResultsCategory((res.category || cat).toLowerCase());
         dispatch({ type: 'SET_PAGE', page: res.page || targetPage });
         setTotalPages(res.total_pages || 1);
-        setTotalFound(vaultUnlocked ? res.total_found ?? filtered.length : filtered.length);
+        setTotalFound(isVaultOpen ? res.total_found ?? filtered.length : filtered.length);
         setAiRanking(res.ai_ranking ?? null);
         setHasSearched(true);
       } catch (err) {
@@ -202,8 +207,10 @@ export function useSearch({
   useEffect(() => {
     if (vaultUnlocked) return;
 
+    searchAbortRef.current?.abort();
+    setSearching(false);
     onVaultLockedCleanup?.(category === 'adult');
-    setSuggestions([]);
+    setSuggestions((prev) => (prev.length === 0 ? prev : []));
     if (formatFilter === 'vr' || category === 'adult') {
       dispatch({ type: 'VAULT_LOCKED' });
     }

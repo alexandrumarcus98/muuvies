@@ -49,25 +49,26 @@ export default function SearchView({
 
   // Use a ref for category inside usePreviews to avoid circular hook initialization order.
   const categoryRef = useRef<'all' | 'movies' | 'tv' | 'adult'>('all');
-  const previews = usePreviews(vaultUnlocked, categoryRef.current);
+  const previews = usePreviews(vaultUnlocked, categoryRef);
+  const { clearVaultPreviews, resetOnBeforeSearch, resetOnClearSearch } = previews;
 
   const handleVaultLockedCleanup = useCallback(() => {
-    previews.clearVaultPreviews();
+    clearVaultPreviews();
     setLightbox((prev) => (prev?.kind === 'adult' ? null : prev));
     setDetailItem((prev) =>
       prev && (prev.is_adult || isAdultCategory(prev.category) || Boolean(prev.preview_token) || categoryRef.current === 'adult')
         ? null
         : prev,
     );
-  }, [previews]);
+  }, [clearVaultPreviews]);
 
   const search = useSearch({
     vaultUnlocked,
     initialQuery,
     onOpenPlayer,
     onQueueChanged,
-    onBeforeSearch: previews.resetOnBeforeSearch,
-    onClearSearch: previews.resetOnClearSearch,
+    onBeforeSearch: resetOnBeforeSearch,
+    onClearSearch: resetOnClearSearch,
     onVaultLockedCleanup: handleVaultLockedCleanup,
   });
 

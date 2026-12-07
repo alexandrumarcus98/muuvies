@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError, apiFetch } from '@/lib/api';
 import { prefersReducedMotion } from '@/motion/gsap';
 import type {
@@ -20,7 +20,7 @@ import type {
   MediaCacheMap,
 } from './types';
 
-export function usePreviews(vaultUnlocked: boolean, category: CategoryKey) {
+export function usePreviews(vaultUnlocked: boolean, categoryRef: RefObject<CategoryKey>) {
   // Inline Adult Preview state keyed by result guid
   const [previewsByGuid, setPreviewsByGuid] = useState<Record<string, PreviewImageItem[]>>({});
   const [previewLoading, setPreviewLoading] = useState<Record<string, boolean>>({});
@@ -186,8 +186,9 @@ export function usePreviews(vaultUnlocked: boolean, category: CategoryKey) {
 
   const scheduleHoverPreview = useCallback(
     (item: SearchResultItem, anchorEl: HTMLElement) => {
+      const activeCategory = categoryRef.current;
       const canAdult = Boolean(vaultUnlocked && item.preview_token);
-      const canMedia = !canAdult && isNonAdultRow(item, category);
+      const canMedia = !canAdult && isNonAdultRow(item, activeCategory);
       if (!canAdult && !canMedia) return;
 
       clearHoverTimers();
@@ -209,7 +210,7 @@ export function usePreviews(vaultUnlocked: boolean, category: CategoryKey) {
           void fetchPreviewForItem(item);
         }, delay);
       } else {
-        const rowCat = item.category || category;
+        const rowCat = item.category || activeCategory;
         const lookupKey = normalizeMediaLookupKey(item.title, rowCat);
         const alreadyCached = mediaCacheRef.current.has(lookupKey);
         const delay = alreadyCached ? 120 : 320;
@@ -221,7 +222,7 @@ export function usePreviews(vaultUnlocked: boolean, category: CategoryKey) {
         }, delay);
       }
     },
-    [vaultUnlocked, category, clearHoverTimers, previewsByGuid, fetchPreviewForItem, fetchMediaPreviewForKey],
+    [vaultUnlocked, categoryRef, clearHoverTimers, previewsByGuid, fetchPreviewForItem, fetchMediaPreviewForKey],
   );
 
   const scheduleHoverClose = useCallback(() => {
@@ -256,10 +257,11 @@ export function usePreviews(vaultUnlocked: boolean, category: CategoryKey) {
 
   const handleToggleMediaFrames = useCallback(
     async (item: SearchResultItem) => {
-      if (!isNonAdultRow(item, category)) return;
+      const activeCategory = categoryRef.current;
+      if (!isNonAdultRow(item, activeCategory)) return;
       clearHoverTimers();
       setHoverPreview(null);
-      const rowCat = item.category || category;
+      const rowCat = item.category || activeCategory;
       const lookupKey = normalizeMediaLookupKey(item.title, rowCat);
       if (expandedMediaRow?.guid === item.guid) {
         setExpandedMediaRow(null);
@@ -268,7 +270,7 @@ export function usePreviews(vaultUnlocked: boolean, category: CategoryKey) {
       setExpandedMediaRow({ guid: item.guid, key: lookupKey });
       await fetchMediaPreviewForKey(lookupKey, item.title, rowCat);
     },
-    [category, expandedMediaRow, clearHoverTimers, fetchMediaPreviewForKey],
+    [categoryRef, expandedMediaRow, clearHoverTimers, fetchMediaPreviewForKey],
   );
 
   // Cycle stills automatically every ~1.1s on TMDB hover cards unless paused or reduced-motion.
