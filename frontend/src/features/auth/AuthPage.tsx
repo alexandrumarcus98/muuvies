@@ -61,7 +61,7 @@ async function postJsonWithStatus(
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 
-  let data: AuthActionResponse | null = null;
+  let data: AuthActionResponse | null;
   try {
     data = (await resp.json()) as AuthActionResponse;
   } catch {

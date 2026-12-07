@@ -55,8 +55,10 @@ jobs:
         working-directory: frontend
         run: |
           pnpm install --frozen-lockfile
+          pnpm lint
           pnpm typecheck
           pnpm build
+          pnpm test
 
       - name: Run pytest suite
         env:

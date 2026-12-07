@@ -1,3 +1,4 @@
 export * from './Icons';
 export { LoadingBar } from './LoadingBar';
-export { Modal, useBackdropDismiss, useDialogEnter } from './Modal';
+export { Modal } from './Modal';
+export { useBackdropDismiss, useDialogEnter } from './modalHooks';

@@ -7,7 +7,7 @@ import {
   STORYBOARD_SLICE_MS,
   type StoryboardState,
 } from './queue';
-import { captureStoryboardFromVideoUrl } from './Storyboard';
+import { captureStoryboardFromVideoUrl } from './storyboardCapture';
 
 export function useStoryboardPreview(vaultUnlocked: boolean) {
   const [activePreviewHash, setActivePreviewHash] = useState<string | null>(null);
