@@ -1353,6 +1353,8 @@ export default function SearchView({
                 const canPreview = Boolean(vaultUnlocked && item.preview_token);
                 const canMediaFrames = !canPreview && isNonAdultRow(item, category);
                 const isAdultRow = arrTarget === 'whisparr' || !isNonAdultRow(item, category);
+                const isMagnetOnly = !item.download_url && Boolean(item.magnet_url || item.info_hash);
+                const useQuickGrabDefault = isAdultRow || isMagnetOnly;
                 const canHover = canPreview || canMediaFrames;
                 const rowMediaKey = canMediaFrames ? normalizeMediaLookupKey(item.title, item.category || category) : '';
                 const rowMedia = rowMediaKey ? mediaPreviewsByKey[rowMediaKey] : undefined;
@@ -1382,7 +1384,7 @@ export default function SearchView({
                         void handleToggleMediaFrames(item);
                       } else if ((e.key === 'g' || e.key === 'G') && !isGrabbing && !isGrabbed && item.can_grab !== false) {
                         e.preventDefault();
-                        void (isAdultRow ? handleQuickGrab(item) : handleArrGrab(item));
+                        void (useQuickGrabDefault ? handleQuickGrab(item) : handleArrGrab(item));
                       }
                     }}
                     className={`ws-result${isRecommended ? ' is-pick' : ''}`}
@@ -1459,8 +1461,8 @@ export default function SearchView({
                         type="button"
                         className={`bp-pill ${isRecommended ? 'bp-pill-solid' : 'bp-pill-ghost'}`}
                         disabled={isGrabbing || isGrabbed || item.can_grab === false}
-                        onClick={() => void (isAdultRow ? handleQuickGrab(item) : handleArrGrab(item))}
-                        title={isAdultRow ? 'Quick grab (G)' : `Send to ${arrLabel} (G)`}
+                        onClick={() => void (useQuickGrabDefault ? handleQuickGrab(item) : handleArrGrab(item))}
+                        title={useQuickGrabDefault ? 'Quick grab (G)' : `Send to ${arrLabel} (G)`}
                       >
                         {isGrabbed ? 'Grabbed' : isGrabbing ? 'Grabbing…' : 'Grab'}
                       </button>

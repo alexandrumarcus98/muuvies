@@ -20,8 +20,8 @@ _TORRENT_HASH_RE = re.compile(r"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 
 
 def _is_adult_torrent(raw_torrent: Dict[str, Any]) -> bool:
-    category = raw_torrent.get("category", "") or "default"
-    return category.lower() == "adult" or "xxx" in category.lower()
+    cat = (raw_torrent.get("category", "") or "default").lower()
+    return cat == "adult" or cat.startswith("adult-") or "xxx" in cat
 
 
 async def _get_visible_torrents(session: dict) -> List[Dict[str, Any]]:

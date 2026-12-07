@@ -227,5 +227,26 @@ async def test_quick_grab_adult_uses_adult_manual_category_and_vault_stealth(mon
         assert add_mock.await_args.kwargs["category"] == "adult-manual"
         assert "adult-manual" in unlocked_res.json()["message"]
 
+        # Verify /api/queue hides 'adult-manual' when Vault is locked and shows it when unlocked
+        monkeypatch.setattr(
+            qb_mod.qb_client,
+            "get_queue",
+            AsyncMock(
+                return_value=[
+                    {"hash": "0" * 40, "name": "Adult.Release.2026.2160p", "category": "adult-manual", "state": "downloading", "progress": 0.5, "size": 1000},
+                    {"hash": "1" * 40, "name": "Normal.Movie.2026.1080p", "category": "Movies", "state": "downloading", "progress": 0.5, "size": 1000},
+                ]
+            ),
+        )
+        q_unlocked = await client.get("/api/queue")
+        assert q_unlocked.status_code == 200
+        assert len(q_unlocked.json()) == 2
+
+        await client.post("/api/vault/lock")
+        q_locked = await client.get("/api/queue")
+        assert q_locked.status_code == 200
+        assert [item["category"] for item in q_locked.json()] == ["Movies"]
+
+
 
 

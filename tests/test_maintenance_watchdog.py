@@ -530,3 +530,43 @@ def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecti
     assert rec_unlocked == 15.0
     assert seed_unlocked == 20.0
 
+    # Cross-seeded duplicate payload sharing content_path counts once as seeding-locked
+    cross_seeded = torrents + [
+        {
+            "name": "Private.Seeding.Movie.2025.2160p",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 20 * 1024**3,
+            "category": "Movies",
+            "tracker": "https://public-tracker.example/announce",
+            "content_path": "/downloads/Private.Seeding.Movie.2025.2160p",
+        },
+    ]
+    _, _, rec_cross, seed_cross = _audit_library_duplicates_and_heavy_files([], cross_seeded, vault_unlocked=False)
+    assert rec_cross == 10.0
+    assert seed_cross == 20.0
+
+    # Library file inside a torrent directory is recognized as tracked (not double-counted)
+    lib_rows = [
+        {
+            "service": "radarr",
+            "external_id": 77,
+            "title": "Public Paused Movie",
+            "year": 2025,
+            "has_file": True,
+            "file_path": "/downloads/Public.Paused.Movie.2025.1080p/movie.mkv",
+            "size_bytes": 10 * 1024**3,
+        }
+    ]
+    _, _, rec_dir, seed_dir = _audit_library_duplicates_and_heavy_files(lib_rows, torrents[:1], vault_unlocked=False)
+    assert rec_dir == 0.0
+    assert seed_dir == 0.0
+
+    # Failed library lookup skips untracked accounting
+    _, _, rec_fail, seed_fail = _audit_library_duplicates_and_heavy_files(
+        [], torrents, vault_unlocked=False, include_untracked_torrents=False
+    )
+    assert rec_fail == 0.0
+    assert seed_fail == 0.0
+
+
