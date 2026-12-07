@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueueActionMutation, useStartStreamModeMutation } from '@/app/api';
 import { useStaggerIn } from '@/motion/useStaggerIn';
-import { ApiError, apiFetch } from '@/lib/api';
 import { CloseIcon, RefreshIcon } from '@/components/ui';
 import type { QueueTorrentItem, TelemetryResponse } from '@/types/api';
 import {
@@ -37,6 +37,9 @@ export function DownloadsView({
   const [error, setError] = useState<string | null>(null);
   const [confirmDeleteHash, setConfirmDeleteHash] = useState<string | null>(null);
   const [deleteFiles, setDeleteFiles] = useState(false);
+
+  const [queueActionMutation] = useQueueActionMutation();
+  const [startStreamMode] = useStartStreamModeMutation();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [resolutionFilter, setResolutionFilter] = useState<ResolutionKey>('all');
@@ -128,11 +131,14 @@ export function DownloadsView({
     setBusyHash(item.hash);
     setError(null);
     try {
-      await apiFetch(`/api/stream/qb/${encodeURIComponent(item.hash)}/stream-mode`, { method: 'POST' });
+      await startStreamMode(item.hash).unwrap();
       onOpenPlayer(itemId, item.name);
-      onRefresh();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not start streaming this torrent.');
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Could not start streaming this torrent.';
+      setError(msg);
     } finally {
       setBusyHash(null);
     }
@@ -142,21 +148,21 @@ export function DownloadsView({
     setBusyHash(hash);
     setError(null);
     try {
-      await apiFetch('/api/queue/action', {
-        method: 'POST',
-        body: JSON.stringify({
-          hashes: [hash],
-          action,
-          delete_files: action === 'delete' ? shouldDeleteFiles : false,
-        }),
-      });
+      await queueActionMutation({
+        hashes: [hash],
+        action,
+        delete_files: action === 'delete' ? shouldDeleteFiles : false,
+      }).unwrap();
       if (action === 'delete') {
         setConfirmDeleteHash(null);
         setDeleteFiles(false);
       }
-      onRefresh();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Queue action failed.');
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Queue action failed.';
+      setError(msg);
     } finally {
       setBusyHash(null);
     }

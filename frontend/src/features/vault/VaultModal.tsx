@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useAppDispatch } from '@/app/hooks';
+import { lockVaultThunk, unlockVaultPinThunk } from '@/app/vaultSlice';
 import { Modal } from '@/components/ui';
-import { ApiError, apiFetch } from '@/lib/api';
-import type { VaultStatusResponse } from '@/types/api';
 import { usePasskeyFlow } from './usePasskeyFlow';
 
 interface VaultModalProps {
@@ -12,6 +12,7 @@ interface VaultModalProps {
 }
 
 export function VaultModal({ open, unlocked = false, onClose, onChanged }: VaultModalProps) {
+  const dispatch = useAppDispatch();
   const [pin, setPin] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const {
@@ -38,15 +39,12 @@ export function VaultModal({ open, unlocked = false, onClose, onChanged }: Vault
     setPinBusy(true);
     clearError();
     try {
-      await apiFetch<VaultStatusResponse>('/api/vault/unlock', {
-        method: 'POST',
-        body: JSON.stringify({ pin: pin.trim() }),
-      });
+      await dispatch(unlockVaultPinThunk(pin.trim())).unwrap();
       setPin('');
       onChanged();
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to unlock Vault.');
+      setError(typeof err === 'string' ? err : 'Unable to unlock Vault.');
     } finally {
       setPinBusy(false);
     }
@@ -64,11 +62,11 @@ export function VaultModal({ open, unlocked = false, onClose, onChanged }: Vault
     setPinBusy(true);
     clearError();
     try {
-      await apiFetch<VaultStatusResponse>('/api/vault/lock', { method: 'POST' });
+      await dispatch(lockVaultThunk()).unwrap();
       onChanged();
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to lock Vault.');
+      setError(typeof err === 'string' ? err : 'Unable to lock Vault.');
     } finally {
       setPinBusy(false);
     }

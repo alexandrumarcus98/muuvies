@@ -31,11 +31,12 @@ Follow these rules when changing components, styles, motion or the frontend buil
 - `hls.js` stays a lazy `import('hls.js')` in `TheaterModal`, loaded only when an HLS stream opens.
 
 ## 3. Network and UI State Hygiene
-- **Cancellation:** abort in-flight searches, suggestions, prefetches and preview fetches with `AbortController` on new queries, keystrokes and unmount.
-- **Prefetch:** a highlighted suggestion warms the search cache after 180 ms with `X-Prefetch: 1`, so it doesn't pollute search logs. Player manifests are prefetched and cached for 60 s in `WorkspaceShell`.
-- **Polling:** telemetry and queue poll every 5 s in `WorkspaceShell` and pause while `document.hidden`.
+- **State & RTK Query:** Shared client state (`auth`, `vault`, `theme`) lives in `src/app/` slices (`store.ts`, `hooks.ts`); server data uses RTK Query (`src/app/api.ts`) with a `baseQuery` wrapping `apiFetch` (`credentials: 'same-origin'`). Use `createAsyncThunk` only for one-off multi-step flows (login, passkeys, vault unlock/lock).
+- **Cancellation:** Abort in-flight searches, suggestions, prefetches, and preview fetches via RTK Query `initiate(...).abort()` / `AbortController` on new queries, keystrokes, and unmount.
+- **Prefetch:** A highlighted suggestion warms the search cache after 180 ms with `X-Prefetch: 1`, so it doesn't pollute search logs. Player manifests prefetch via `muuviesApi.util.prefetch('getStreamManifest', ...)` and stay cached for 60 s (`keepUnusedDataFor: 60`).
+- **Polling & invalidation:** Telemetry and queue poll every 5 s in `useTelemetryQueue` using `pollingInterval: 5000` and `skipPollingIfUnfocused: true` (wired via `setupListeners(store.dispatch)` in `main.tsx`). Queue/grab/maintenance mutations invalidate `Queue` / `Telemetry` / `Maintenance` tags instead of manual `onQueueChanged` callbacks.
 - **Grab locks:** Quick Grab and "Send to *arr" are disabled while a grab for that row is in flight (`grabbingMap`) and when `can_grab` is false. A grabbed row (`already_grabbed` or grabbed this session) reads GRABBED but is not disabled yet.
-- **Vault lock:** when the vault locks, `SearchView` aborts preview fetches, clears preview images and the lightbox, and drops adult rows.
+- **Vault lock:** When the vault locks, `useTelemetryQueue` invalidates `Manifest`, `Playback`, `Maintenance`, `Telemetry`, `Queue`, and `Search` tags; `SearchView` aborts preview/adult-search fetches, clears preview images and the lightbox, and drops adult rows.
 
 ## Verification
 ```bash

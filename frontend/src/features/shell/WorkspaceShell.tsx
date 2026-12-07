@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiFetch } from '@/lib/api';
+import { logoutThunk } from '@/app/authSlice';
+import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import type {
   AuthConfigResponse,
   AuthMeResponse,
-  StreamManifestResponse,
   ThemeMode,
   WorkspaceTab,
 } from '@/types/api';
@@ -50,7 +50,9 @@ export default function WorkspaceShell({
   onToggleTheme,
   onLoggedOut,
 }: WorkspaceShellProps) {
+  const dispatch = useAppDispatch();
   const isAdmin = auth.role === 'admin';
+  const loggingOut = useAppSelector((state) => state.auth.loggingOut);
 
   const [activeTab, setActiveTab] = useState<Exclude<WorkspaceTab, 'settings'>>('search');
   const [searchQuery, setSearchQuery] = useState<string>(readInitialQuery);
@@ -63,7 +65,6 @@ export default function WorkspaceShell({
   const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
   const [activitySeenMs, setActivitySeenMs] = useState<number>(readActivitySeenMs);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
 
   const handleCloseActivityDrawer = useCallback(() => {
     setActivityDrawerOpen(false);
@@ -74,20 +75,16 @@ export default function WorkspaceShell({
     saveActivitySeenMs(seenAtMs);
   }, []);
 
-  const handleVaultLocked = useCallback(
-    (getCachedManifest: (itemId: string) => StreamManifestResponse | null) => {
-      setTheaterTarget((target) => {
-        if (!target) return target;
-        const cached = getCachedManifest(target.itemId);
-        const adultOrUnknown =
-          target.itemId.startsWith('whisparr:') || (target.itemId.startsWith('qb:') && cached?.is_adult !== false);
-        return adultOrUnknown ? null : target;
-      });
-      setHistoryModalOpen(false);
-      setActivityDrawerOpen(false);
-    },
-    [],
-  );
+  const handleVaultLocked = useCallback(() => {
+    setTheaterTarget((target) => {
+      if (!target) return target;
+      const adultOrUnknown =
+        target.itemId.startsWith('whisparr:') || target.itemId.startsWith('qb:');
+      return adultOrUnknown ? null : target;
+    });
+    setHistoryModalOpen(false);
+    setActivityDrawerOpen(false);
+  }, []);
 
   const {
     telemetry,
@@ -99,9 +96,7 @@ export default function WorkspaceShell({
     vaultUnlocked,
     vaultExpiresIn,
     fetchTelemetryAndQueue,
-    fetchPlaybackProgress,
     fetchMaintenanceReport,
-    getCachedManifest,
     handlePrefetchManifest,
     handleVaultChanged,
     resetSessionState,
@@ -128,28 +123,21 @@ export default function WorkspaceShell({
 
   const handleLogout = useCallback(async () => {
     if (loggingOut) return;
-    setLoggingOut(true);
+    await dispatch(logoutThunk());
+    resetSessionState();
+    setTheaterTarget(null);
+    setVaultModalOpen(false);
+    setPasskeysModalOpen(false);
+    setHistoryModalOpen(false);
+    setSettingsModalOpen(false);
+    setSearchQuery('');
     try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
+      sessionStorage.removeItem('muuvies_pending_q');
     } catch {
-      // Clear local state regardless of network outcome
-    } finally {
-      resetSessionState();
-      setTheaterTarget(null);
-      setVaultModalOpen(false);
-      setPasskeysModalOpen(false);
-      setHistoryModalOpen(false);
-      setSettingsModalOpen(false);
-      setSearchQuery('');
-      try {
-        sessionStorage.removeItem('muuvies_pending_q');
-      } catch {
-        // ignore storage errors
-      }
-      setLoggingOut(false);
-      onLoggedOut();
+      // ignore storage errors
     }
-  }, [loggingOut, onLoggedOut, resetSessionState]);
+    onLoggedOut();
+  }, [dispatch, loggingOut, onLoggedOut, resetSessionState]);
 
   const activeDownloadsCount = telemetry?.active_torrents_count ?? queue.length;
   const offlineServices = (telemetry?.services || []).filter((svc) => !svc.connected);
@@ -284,7 +272,6 @@ export default function WorkspaceShell({
                 initialQuery={searchQuery}
                 onOpenPlayer={handleOpenPlayer}
                 onPrefetchManifest={handlePrefetchManifest}
-                onQueueChanged={() => void fetchTelemetryAndQueue()}
               />
               <IdleLibraryView
                 vaultUnlocked={vaultUnlocked}
@@ -313,7 +300,6 @@ export default function WorkspaceShell({
               loading={maintenanceLoading}
               telemetry={telemetry}
               onRefresh={(force) => void fetchMaintenanceReport(Boolean(force))}
-              onQueueChanged={() => void fetchTelemetryAndQueue()}
             />
           )}
 
@@ -361,9 +347,7 @@ export default function WorkspaceShell({
       <TheaterModal
         itemId={theaterTarget?.itemId ?? null}
         title={theaterTarget?.title ?? ''}
-        prefetchedManifest={theaterTarget ? getCachedManifest(theaterTarget.itemId) : null}
         onClose={() => setTheaterTarget(null)}
-        onProgressSaved={() => void fetchPlaybackProgress()}
       />
 
       <VaultModal

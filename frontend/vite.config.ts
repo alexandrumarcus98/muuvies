@@ -58,6 +58,9 @@ export default defineConfig({
           if (/[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) {
             return 'react-vendor';
           }
+          if (/[\\/]node_modules[\\/](@reduxjs\/toolkit|react-redux|redux|reselect|immer)[\\/]/.test(id)) {
+            return 'state-vendor';
+          }
           if (/[\\/]node_modules[\\/](gsap|@gsap\/react|lenis)[\\/]/.test(id)) {
             return 'motion-vendor';
           }

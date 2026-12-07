@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type HlsType from 'hls.js';
-import { ApiError, apiFetch } from '@/lib/api';
+import { muuviesApi, useSavePlaybackProgressMutation } from '@/app/api';
+import { useAppDispatch } from '@/app/hooks';
 import type { StreamManifestResponse } from '@/types/api';
 import { useBackdropDismiss, useDialogEnter } from '@/components/ui';
 
@@ -13,9 +14,7 @@ interface HlsTrack {
 interface TheaterModalProps {
   itemId: string | null;
   title: string;
-  prefetchedManifest?: StreamManifestResponse | null;
   onClose: () => void;
-  onProgressSaved: () => void;
 }
 
 function parseTimestampSeconds(ts: string): number {
@@ -68,10 +67,10 @@ function buildShiftedVtt(rawText: string, offsetSeconds: number): string {
 export default function TheaterModal({
   itemId,
   title,
-  prefetchedManifest,
   onClose,
-  onProgressSaved,
 }: TheaterModalProps) {
+  const dispatch = useAppDispatch();
+  const [savePlaybackProgress] = useSavePlaybackProgressMutation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<HlsType | null>(null);
@@ -107,12 +106,12 @@ export default function TheaterModal({
       if (position <= 0 && !force) return;
 
       lastSavedAtRef.current = now;
-      const payload = JSON.stringify({
+      const payloadObj = {
         item_id: itemId,
         title: manifest?.title || title,
         position_seconds: Math.max(0, position),
         duration_seconds: Math.max(0, duration),
-      });
+      };
 
       try {
         if (useKeepalive) {
@@ -120,23 +119,17 @@ export default function TheaterModal({
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: payload,
+            body: JSON.stringify(payloadObj),
             keepalive: true,
           });
           return;
         }
-        await apiFetch('/api/playback/progress', {
-          method: 'POST',
-          body: payload,
-        });
-        if (force) {
-          onProgressSaved();
-        }
+        await savePlaybackProgress(payloadObj).unwrap();
       } catch {
         // non-blocking progress persistence
       }
     },
-    [itemId, manifest?.title, onProgressSaved, title],
+    [itemId, manifest?.title, savePlaybackProgress, title],
   );
 
   const handleClose = useCallback(() => {
@@ -144,7 +137,7 @@ export default function TheaterModal({
     onClose();
   }, [onClose, saveProgress]);
 
-  // Fetch or reuse manifest when itemId changes
+  // Fetch or reuse RTK Query cached manifest when itemId changes
   useEffect(() => {
     if (!itemId) {
       setManifest(null);
@@ -157,13 +150,6 @@ export default function TheaterModal({
     setAudioTracks([]);
     setActiveAudioTrack(0);
 
-    if (prefetchedManifest && prefetchedManifest.item_id === itemId) {
-      setManifest(prefetchedManifest);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-
     setLoading(true);
     setError(null);
     setWaitingNote(null);
@@ -171,39 +157,48 @@ export default function TheaterModal({
     const isTorrent = itemId.startsWith('qb:');
     const startedAt = Date.now();
     let retryTimer: number | undefined;
+    let activeSub: { abort?: () => void; unsubscribe?: () => void } | null = null;
 
     // A torrent that was just grabbed has no file list yet (409/503): keep
     // asking for up to 90 s instead of failing straight away.
-    const load = () => {
-      apiFetch<StreamManifestResponse>(
-        `/api/stream/${encodeURIComponent(itemId)}/manifest?title=${encodeURIComponent(title)}`,
-      )
+    const load = (forceRefetch = false) => {
+      const sub = dispatch(
+        muuviesApi.endpoints.getStreamManifest.initiate(
+          { itemId, title },
+          { forceRefetch },
+        ),
+      );
+      activeSub = sub;
+      sub
+        .unwrap()
         .then((data) => {
           if (cancelled) return;
           setWaitingNote(null);
           setManifest(data);
           setLoading(false);
         })
-        .catch((err) => {
+        .catch((err: { status?: number; message?: string }) => {
           if (cancelled) return;
-          const waiting = err instanceof ApiError && (err.status === 409 || err.status === 503);
+          const status = typeof err?.status === 'number' ? err.status : 0;
+          const waiting = status === 409 || status === 503;
           if (isTorrent && waiting && Date.now() - startedAt < 90_000) {
             setWaitingNote('Waiting for the torrent to start…');
-            retryTimer = window.setTimeout(load, 3000);
+            retryTimer = window.setTimeout(() => load(true), 3000);
             return;
           }
           setWaitingNote(null);
-          setError(err instanceof ApiError ? err.message : 'Unable to load stream manifest.');
+          setError(typeof err?.message === 'string' ? err.message : 'Unable to load stream manifest.');
           setLoading(false);
         });
     };
-    load();
+    load(false);
 
     return () => {
       cancelled = true;
       window.clearTimeout(retryTimer);
+      activeSub?.unsubscribe?.();
     };
-  }, [itemId, prefetchedManifest, title]);
+  }, [dispatch, itemId, title]);
 
   // Attach HLS or direct stream to <video>
   useEffect(() => {

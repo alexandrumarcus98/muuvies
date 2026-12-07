@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError, apiFetch } from '@/lib/api';
+import { useMemo, useState } from 'react';
+import { useGetAdminUsersQuery, useUpdateAdminUserMutation } from '@/app/api';
 import { CloseIcon, RefreshIcon, ShieldIcon } from '@/components/ui';
-import type { AdminUserItem, AdminUsersResponse, AdminUserUpdateRequest } from '@/types/api';
+import type { AdminUserItem, AdminUserUpdateRequest } from '@/types/api';
 import { EditUserModal } from './EditUserModal';
 
 interface AdminViewProps {
@@ -30,8 +30,14 @@ function getInitials(name: string): string {
 
 export default function AdminView({ currentUsername, onOpenSettings }: AdminViewProps) {
   const [section, setSection] = useState<AdminSection>('users');
-  const [users, setUsers] = useState<AdminUserItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    data: usersData,
+    isFetching: loading,
+    error: queryError,
+    refetch: loadUsers,
+  } = useGetAdminUsersQuery();
+  const [updateAdminUser] = useUpdateAdminUserMutation();
+  const users = usersData?.users ?? [];
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyMap, setBusyMap] = useState<Record<number, boolean>>({});
@@ -44,26 +50,13 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
   const [draftActive, setDraftActive] = useState(true);
   const [modalError, setModalError] = useState('');
 
-  const loadUsers = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await apiFetch<AdminUsersResponse>('/api/admin/users', { signal });
-      if (signal?.aborted) return;
-      setUsers(res.users ?? []);
-    } catch (err) {
-      if (signal?.aborted) return;
-      setError(err instanceof ApiError ? err.message : 'Failed to load users');
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadUsers(controller.signal);
-    return () => controller.abort();
-  }, [loadUsers]);
+  const displayError =
+    error ||
+    (queryError && typeof queryError === 'object' && 'message' in queryError && typeof queryError.message === 'string'
+      ? queryError.message
+      : queryError
+        ? 'Failed to load users'
+        : '');
 
   const updateUser = async (
     user: AdminUserItem,
@@ -76,16 +69,15 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
     setNotice('');
     if (inModal) setModalError('');
     try {
-      const updated = await apiFetch<AdminUserItem>(`/api/admin/users/${user.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      });
-      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      const updated = await updateAdminUser({ userId: user.id, patch }).unwrap();
       setEditingUser((prev) => (prev && prev.id === updated.id ? updated : prev));
       setNotice(`${updated.username}: ${label}`);
       return true;
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : `Could not update ${user.username}`;
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : `Could not update ${user.username}`;
       if (inModal) {
         setModalError(msg);
       } else {
@@ -184,9 +176,9 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
         </div>
       </header>
 
-      {error && (
+      {displayError && (
         <div className="bp-alert" role="alert" style={{ marginBottom: 16 }}>
-          {error}
+          {displayError}
         </div>
       )}
 

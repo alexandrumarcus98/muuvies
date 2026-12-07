@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useMaintenanceRunCleanupMutation, useQueueActionMutation } from '@/app/api';
 import { useStaggerIn } from '@/motion/useStaggerIn';
 import { ApiError, apiFetch } from '@/lib/api';
 import { AlertIcon, HardDriveIcon, RefreshIcon, SparklesIcon, TrashIcon } from '@/components/ui';
@@ -9,7 +10,6 @@ interface MaintenanceViewProps {
   loading: boolean;
   telemetry?: TelemetryResponse | null;
   onRefresh: (force?: boolean) => void;
-  onQueueChanged: () => void;
 }
 
 interface AiTriageResult {
@@ -26,13 +26,14 @@ export default function MaintenanceView({
   loading,
   telemetry,
   onRefresh,
-  onQueueChanged,
 }: MaintenanceViewProps) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [triageLoading, setTriageLoading] = useState(false);
   const [triageResult, setTriageResult] = useState<AiTriageResult | string | null>(null);
+  const [queueAction] = useQueueActionMutation();
+  const [runMaintenanceCleanup] = useMaintenanceRunCleanupMutation();
   const rootRef = useRef<HTMLElement | null>(null);
   useStaggerIn(rootRef, '.bp-card', [report, triageResult]);
 
@@ -41,19 +42,19 @@ export default function MaintenanceView({
     setError(null);
     setStatusMessage(null);
     try {
-      await apiFetch('/api/queue/action', {
-        method: 'POST',
-        body: JSON.stringify({
-          hashes: [hash],
-          action: 'delete',
-          delete_files: false,
-        }),
-      });
+      await queueAction({
+        hashes: [hash],
+        action: 'delete',
+        delete_files: false,
+      }).unwrap();
       setStatusMessage('Removed stalled torrent from queue.');
-      onQueueChanged();
       onRefresh(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to remove stalled torrent.');
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Failed to remove stalled torrent.';
+      setError(msg);
     } finally {
       setBusyKey(null);
     }
@@ -66,9 +67,9 @@ export default function MaintenanceView({
     setError(null);
     setStatusMessage(null);
     try {
-      const res = await apiFetch<{ message?: string }>('/api/maintenance/blacklist-research', {
-        method: 'POST',
-        body: JSON.stringify({
+      const res = (await runMaintenanceCleanup({
+        path: '/api/maintenance/blacklist-research',
+        body: {
           service: warning.service,
           queue_id: warning.queue_id,
           remove_from_client: true,
@@ -76,13 +77,16 @@ export default function MaintenanceView({
           search_again: true,
           media_id: warning.media_id ?? null,
           episode_ids: warning.episode_ids ?? null,
-        }),
-      });
-      setStatusMessage(res.message || `Blocklisted and triggered replacement search on ${warning.service}.`);
-      onQueueChanged();
+        },
+      }).unwrap()) as { message?: string };
+      setStatusMessage(res?.message || `Blocklisted and triggered replacement search on ${warning.service}.`);
       onRefresh(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Blacklist & re-search failed.');
+      const msg =
+        err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+          ? err.message
+          : 'Blacklist & re-search failed.';
+      setError(msg);
     } finally {
       setBusyKey(null);
     }

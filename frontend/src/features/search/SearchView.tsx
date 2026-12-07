@@ -22,7 +22,6 @@ export default function SearchView({
   initialQuery = '',
   onOpenPlayer,
   onPrefetchManifest,
-  onQueueChanged,
 }: SearchViewProps) {
   const [lightbox, setLightbox] = useState<LightboxState | null>(null);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
@@ -66,7 +65,6 @@ export default function SearchView({
     vaultUnlocked,
     initialQuery,
     onOpenPlayer,
-    onQueueChanged,
     onBeforeSearch: resetOnBeforeSearch,
     onClearSearch: resetOnClearSearch,
     onVaultLockedCleanup: handleVaultLockedCleanup,
