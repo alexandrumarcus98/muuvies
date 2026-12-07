@@ -209,6 +209,7 @@ export default function SearchView({
   const [activeSuggestIdx, setActiveSuggestIdx] = useState(-1);
 
   const [results, setResults] = useState<SearchResultItem[]>([]);
+  const [resultsCategory, setResultsCategory] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [totalFound, setTotalFound] = useState(0);
@@ -435,6 +436,7 @@ export default function SearchView({
           : (res.results || []).filter((r) => !isAdultCategory(r.category) && !r.preview_token);
 
         setResults(filtered);
+        setResultsCategory((res.category || cat).toLowerCase());
         setPage(res.page || targetPage);
         setTotalPages(res.total_pages || 1);
         setTotalFound(vaultUnlocked ? res.total_found ?? filtered.length : filtered.length);
@@ -920,7 +922,7 @@ export default function SearchView({
 
   const handleArrGrab = async (item: SearchResultItem) => {
     const rawCat = (item.category || '').trim();
-    const effectiveCat = rawCat && rawCat.toLowerCase() !== 'other' ? rawCat : category;
+    const effectiveCat = rawCat && rawCat.toLowerCase() !== 'other' ? rawCat : resultsCategory;
     const target = resolveArrTarget(effectiveCat);
     const arrCategory = target === 'sonarr' ? 'TV Shows' : effectiveCat;
     setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
@@ -1346,7 +1348,7 @@ export default function SearchView({
                 const isGrabbing = Boolean(grabbingMap[item.guid]);
                 const isGrabbed = Boolean(grabbedMap[item.guid] || item.already_grabbed);
                 const rawRowCat = (item.category || '').trim();
-                const effectiveRowCat = rawRowCat && rawRowCat.toLowerCase() !== 'other' ? rawRowCat : category;
+                const effectiveRowCat = rawRowCat && rawRowCat.toLowerCase() !== 'other' ? rawRowCat : resultsCategory;
                 const arrTarget = resolveArrTarget(effectiveRowCat);
                 const arrLabel =
                   arrTarget === 'sonarr'

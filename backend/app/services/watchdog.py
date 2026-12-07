@@ -388,7 +388,11 @@ def _audit_library_duplicates_and_heavy_files(
             is_private = any(priv in tracker for priv in private_trackers)
             is_locked = state in _SEEDING_STATES or is_private
 
-            payload_key = raw_content_path or norm_name or str(t.get("hash") or idx)
+            payload_key = (
+                raw_content_path
+                if has_dedicated_content_path
+                else (str(t.get("hash") or "").strip() or norm_name or str(idx))
+            )
             prev_size, prev_locked = untracked_payloads.get(payload_key, (0, False))
             untracked_payloads[payload_key] = (max(prev_size, size_bytes), prev_locked or is_locked)
 
