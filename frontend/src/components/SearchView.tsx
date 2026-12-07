@@ -290,6 +290,7 @@ export default function SearchView({
   const rankTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
+  const [detailCategory, setDetailCategory] = useState<string>('all');
   const [copiedLink, setCopiedLink] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -920,9 +921,9 @@ export default function SearchView({
     }
   };
 
-  const handleArrGrab = async (item: SearchResultItem) => {
+  const handleArrGrab = async (item: SearchResultItem, fallbackCategory: string = resultsCategory) => {
     const rawCat = (item.category || '').trim();
-    const effectiveCat = rawCat && rawCat.toLowerCase() !== 'other' ? rawCat : resultsCategory;
+    const effectiveCat = rawCat && rawCat.toLowerCase() !== 'other' ? rawCat : fallbackCategory;
     const target = resolveArrTarget(effectiveCat);
     const arrCategory = target === 'sonarr' ? 'TV Shows' : effectiveCat;
     setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
@@ -1488,7 +1489,10 @@ export default function SearchView({
                           <button
                             type="button"
                             className="ws-menu-item"
-                            onClick={() => setDetailItem(item)}
+                            onClick={() => {
+                              setDetailCategory(resultsCategory);
+                              setDetailItem(item);
+                            }}
                           >
                             Release details
                           </button>
@@ -2002,7 +2006,10 @@ export default function SearchView({
           const detailGrabbed = Boolean(grabbedMap[detailItem.guid] || detailItem.already_grabbed);
           const detailRecommended = aiRanking?.recommended_guid === detailItem.guid;
           const detailHasLink = Boolean(detailItem.magnet_url || detailItem.download_url);
-          const detailArrTarget = resolveArrTarget(detailItem.category || category);
+          const rawDetailCat = (detailItem.category || '').trim();
+          const effectiveDetailCat =
+            rawDetailCat && rawDetailCat.toLowerCase() !== 'other' ? rawDetailCat : detailCategory;
+          const detailArrTarget = resolveArrTarget(effectiveDetailCat);
           const detailArrLabel =
             detailArrTarget === 'sonarr'
               ? 'Sonarr'
@@ -2119,7 +2126,7 @@ export default function SearchView({
                         type="button"
                         className="bp-pill bp-pill-ghost"
                         disabled={detailGrabbing || detailGrabbed || detailItem.can_grab === false}
-                        onClick={() => void handleArrGrab(detailItem)}
+                        onClick={() => void handleArrGrab(detailItem, detailCategory)}
                       >
                         Send to {detailArrLabel}
                       </button>
