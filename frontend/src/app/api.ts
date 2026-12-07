@@ -118,7 +118,10 @@ export const muuviesApi = createApi({
       { item_id: string; title: string; position_seconds: number; duration_seconds: number; completed?: boolean }
     >({
       query: (body) => ({ url: '/api/playback/progress', method: 'POST', body }),
-      invalidatesTags: ['Playback'],
+      invalidatesTags: (_res, _err, { item_id }) => [
+        'Playback',
+        { type: 'Manifest', id: item_id },
+      ],
     }),
     getMaintenanceStatus: builder.query<MaintenanceReport, boolean | void>({
       query: (refresh) => ({

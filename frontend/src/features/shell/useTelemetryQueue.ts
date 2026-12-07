@@ -8,12 +8,13 @@ import {
 } from '@/app/api';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
 import {
+  ensureVaultExpiry,
   resetVaultState,
   setVaultState,
   syncVaultStatusThunk,
   tickVaultCountdown,
 } from '@/app/vaultSlice';
-import type { WorkspaceTab } from '@/types/api';
+import type { MaintenanceReport, WorkspaceTab } from '@/types/api';
 import { POLL_INTERVAL_MS } from './shell';
 
 interface UseTelemetryQueueOptions {
@@ -112,7 +113,7 @@ export function useTelemetryQueue({
   );
 
   // Whenever the vault opens or closes, invalidate everything that depends on it.
-  // On lock, adult rows/caches are dropped immediately instead of lingering until the next poll.
+  // On lock, adult rows/caches are scrubbed synchronously before refetching.
   const prevVaultRef = useRef(vaultUnlocked);
   useEffect(() => {
     const was = prevVaultRef.current;
@@ -121,6 +122,20 @@ export function useTelemetryQueue({
 
     if (!vaultUnlocked) {
       onVaultLocked();
+      dispatch(
+        muuviesApi.util.updateQueryData('getPlaybackProgress', undefined, (draft) =>
+          draft.filter((p) => !p.item_id.startsWith('whisparr:') && !p.item_id.startsWith('qb:')),
+        ),
+      );
+      for (const arg of [false, true, undefined] as const) {
+        dispatch(
+          muuviesApi.util.updateQueryData(
+            'getMaintenanceStatus',
+            arg,
+            () => undefined as unknown as MaintenanceReport,
+          ),
+        );
+      }
     }
     dispatch(
       muuviesApi.util.invalidateTags([
@@ -134,29 +149,28 @@ export function useTelemetryQueue({
     );
   }, [dispatch, vaultUnlocked, onVaultLocked]);
 
-  const handleVaultChanged = useCallback(() => {
-    void dispatch(syncVaultStatusThunk(undefined));
+  const handleVaultChanged = useCallback(async () => {
+    await dispatch(syncVaultStatusThunk(undefined));
     fetchTelemetryAndQueue();
     if (vaultTimeoutMinutes > 0) {
-      dispatch(
-        setVaultState({
-          unlocked: vaultUnlocked,
-          expiresIn: vaultExpiresIn > 0 ? vaultExpiresIn : vaultTimeoutMinutes * 60,
-        }),
-      );
+      dispatch(ensureVaultExpiry(vaultTimeoutMinutes * 60));
     }
-  }, [dispatch, fetchTelemetryAndQueue, vaultExpiresIn, vaultTimeoutMinutes, vaultUnlocked]);
+  }, [dispatch, fetchTelemetryAndQueue, vaultTimeoutMinutes]);
 
   const resetSessionState = useCallback(() => {
     dispatch(resetVaultState());
     dispatch(muuviesApi.util.resetApiState());
   }, [dispatch]);
 
+  const safePlaybackItems = vaultUnlocked
+    ? playbackItems
+    : playbackItems.filter((p) => !p.item_id.startsWith('whisparr:') && !p.item_id.startsWith('qb:'));
+
   return {
     telemetry,
     queue,
     queueLoading,
-    playbackItems,
+    playbackItems: safePlaybackItems,
     maintenanceReport,
     maintenanceLoading,
     vaultUnlocked,

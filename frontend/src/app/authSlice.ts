@@ -25,9 +25,9 @@ const initialState: AuthState = {
   loggingOut: false,
 };
 
-export const loadSessionThunk = createAsyncThunk<AuthMeResponse, AbortSignal | undefined>(
+export const loadSessionThunk = createAsyncThunk<AuthMeResponse, void>(
   'auth/loadSession',
-  async (signal) => {
+  async (_arg, { signal }) => {
     try {
       return await apiFetch<AuthMeResponse>('/api/auth/me', { signal });
     } catch {
@@ -36,9 +36,9 @@ export const loadSessionThunk = createAsyncThunk<AuthMeResponse, AbortSignal | u
   },
 );
 
-export const loadAuthConfigThunk = createAsyncThunk<AuthConfigResponse, AbortSignal | undefined>(
+export const loadAuthConfigThunk = createAsyncThunk<AuthConfigResponse, void>(
   'auth/loadConfig',
-  async (signal) => {
+  async (_arg, { signal }) => {
     return await apiFetch<AuthConfigResponse>('/api/auth/config', { signal });
   },
 );

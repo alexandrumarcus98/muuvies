@@ -144,6 +144,11 @@ const vaultSlice = createSlice({
         state.expiresIn -= 1;
       }
     },
+    ensureVaultExpiry(state, action: PayloadAction<number>) {
+      if (state.unlocked && state.expiresIn <= 0 && action.payload > 0) {
+        state.expiresIn = action.payload;
+      }
+    },
     resetVaultState(state) {
       state.unlocked = false;
       state.expiresIn = 0;
@@ -177,5 +182,5 @@ const vaultSlice = createSlice({
   },
 });
 
-export const { setVaultState, tickVaultCountdown, resetVaultState } = vaultSlice.actions;
+export const { setVaultState, tickVaultCountdown, ensureVaultExpiry, resetVaultState } = vaultSlice.actions;
 export default vaultSlice.reducer;

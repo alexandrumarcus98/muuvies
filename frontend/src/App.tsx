@@ -42,8 +42,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const sessionPromise = dispatch(loadSessionThunk(undefined));
-    const configPromise = dispatch(loadAuthConfigThunk(undefined));
+    const sessionPromise = dispatch(loadSessionThunk());
+    const configPromise = dispatch(loadAuthConfigThunk());
     return () => {
       sessionPromise.abort();
       configPromise.abort();
@@ -55,7 +55,7 @@ export default function App() {
   }, [dispatch]);
 
   const handleAuthenticated = useCallback(async () => {
-    await dispatch(loadSessionThunk(undefined));
+    await dispatch(loadSessionThunk());
     if (isAuthRoute(window.location.pathname)) {
       window.history.replaceState({}, '', '/');
       setPathname('/');

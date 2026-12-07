@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { muuviesApi } from '@/app/api';
 import { logoutThunk } from '@/app/authSlice';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
+import { store } from '@/app/store';
 import type {
   AuthConfigResponse,
   AuthMeResponse,
@@ -78,8 +80,12 @@ export default function WorkspaceShell({
   const handleVaultLocked = useCallback(() => {
     setTheaterTarget((target) => {
       if (!target) return target;
+      const cached = muuviesApi.endpoints.getStreamManifest.select({
+        itemId: target.itemId,
+      })(store.getState())?.data;
       const adultOrUnknown =
-        target.itemId.startsWith('whisparr:') || target.itemId.startsWith('qb:');
+        target.itemId.startsWith('whisparr:') ||
+        (target.itemId.startsWith('qb:') && cached?.is_adult !== false);
       return adultOrUnknown ? null : target;
     });
     setHistoryModalOpen(false);

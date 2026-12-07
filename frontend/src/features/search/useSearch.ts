@@ -68,6 +68,7 @@ function searchQueryReducer(state: SearchQueryState, action: SearchQueryAction):
 interface AbortHandle {
   abort: () => void;
   isAborted: () => boolean;
+  settled?: Promise<void>;
 }
 
 interface UseSearchOptions {
@@ -124,6 +125,7 @@ export function useSearch({
   const [grabNotice, setGrabNotice] = useState<string | null>(null);
 
   const searchAbortRef = useRef<AbortHandle | null>(null);
+  const searchSeqRef = useRef(0);
   const suggestAbortRef = useRef<AbortHandle | null>(null);
   const prefetchAbortRef = useRef<AbortHandle | null>(null);
   const latestResultsRef = useRef<SearchResultItem[]>([]);
@@ -151,7 +153,24 @@ export function useSearch({
       const trimmed = qText.trim();
       if (!trimmed) return;
 
-      searchAbortRef.current?.abort();
+      const prevSearch = searchAbortRef.current;
+      prevSearch?.abort();
+      const seq = ++searchSeqRef.current;
+
+      onBeforeSearch?.(trimmed, cat);
+      setSuggestOpen(false);
+      setActiveSuggestIdx(-1);
+      setSearching(true);
+      setSearchError(null);
+      setAiRanking(null);
+      setAiError(null);
+      setGrabNotice(null);
+
+      if (prevSearch?.settled) {
+        await prevSearch.settled;
+        if (seq !== searchSeqRef.current) return;
+      }
+
       let aborted = false;
       const req = dispatchReq(
         muuviesApi.endpoints.searchMedia.initiate(
@@ -164,8 +183,12 @@ export function useSearch({
             page: targetPage,
             page_size: PAGE_SIZE,
           },
-          { forceRefetch: true },
+          { forceRefetch: true, subscribe: false },
         ),
+      );
+      const settled = req.then(
+        () => {},
+        () => {},
       );
       const handle: AbortHandle = {
         abort: () => {
@@ -173,17 +196,9 @@ export function useSearch({
           req.abort();
         },
         isAborted: () => aborted,
+        settled,
       };
       searchAbortRef.current = handle;
-
-      onBeforeSearch?.(trimmed, cat);
-      setSuggestOpen(false);
-      setActiveSuggestIdx(-1);
-      setSearching(true);
-      setSearchError(null);
-      setAiRanking(null);
-      setAiError(null);
-      setGrabNotice(null);
 
       try {
         const res = await req.unwrap();
@@ -274,7 +289,10 @@ export function useSearch({
       suggestAbortRef.current?.abort();
       let aborted = false;
       const req = dispatchReq(
-        muuviesApi.endpoints.suggestMedia.initiate(trimmed, { forceRefetch: true }),
+        muuviesApi.endpoints.suggestMedia.initiate(trimmed, {
+          forceRefetch: true,
+          subscribe: false,
+        }),
       );
       const handle: AbortHandle = {
         abort: () => {
@@ -319,15 +337,18 @@ export function useSearch({
     const timer = window.setTimeout(() => {
       prefetchAbortRef.current?.abort();
       const req = dispatchReq(
-        muuviesApi.endpoints.searchMedia.initiate({
-          query: target.title,
-          category,
-          format_filter: formatFilter,
-          sort_by: sortBy,
-          deep,
-          limit: 60,
-          prefetch: true,
-        }),
+        muuviesApi.endpoints.searchMedia.initiate(
+          {
+            query: target.title,
+            category,
+            format_filter: formatFilter,
+            sort_by: sortBy,
+            deep,
+            limit: 60,
+            prefetch: true,
+          },
+          { subscribe: false },
+        ),
       );
       prefetchAbortRef.current = {
         abort: () => req.abort(),

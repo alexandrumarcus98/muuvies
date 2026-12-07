@@ -162,6 +162,7 @@ export default function TheaterModal({
     // A torrent that was just grabbed has no file list yet (409/503): keep
     // asking for up to 90 s instead of failing straight away.
     const load = (forceRefetch = false) => {
+      const previousSub = activeSub;
       const sub = dispatch(
         muuviesApi.endpoints.getStreamManifest.initiate(
           { itemId, title },
@@ -169,6 +170,7 @@ export default function TheaterModal({
         ),
       );
       activeSub = sub;
+      previousSub?.unsubscribe?.();
       sub
         .unwrap()
         .then((data) => {
