@@ -204,11 +204,16 @@ export function useSearch({
   }, [initialQuery, category, deep, runSearch]);
 
   // Security: when vaultUnlocked transitions to false, drop adult suggestions/results immediately.
+  const prevVaultUnlockedRef = useRef(vaultUnlocked);
   useEffect(() => {
+    const wasUnlocked = prevVaultUnlockedRef.current;
+    prevVaultUnlockedRef.current = vaultUnlocked;
     if (vaultUnlocked) return;
 
-    searchAbortRef.current?.abort();
-    setSearching(false);
+    if (wasUnlocked && category === 'adult') {
+      searchAbortRef.current?.abort();
+      setSearching(false);
+    }
     onVaultLockedCleanup?.(category === 'adult');
     setSuggestions((prev) => (prev.length === 0 ? prev : []));
     if (formatFilter === 'vr' || category === 'adult') {
