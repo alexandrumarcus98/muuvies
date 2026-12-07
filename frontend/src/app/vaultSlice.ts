@@ -71,11 +71,11 @@ export const unlockVaultPinThunk = createAsyncThunk<
 >('vault/unlockPin', async (pin, { getState, rejectWithValue }) => {
   const epoch = readSessionEpoch(getState);
   try {
-    await apiFetch('/api/vault/unlock', {
+    const unlockRes = await apiFetch<VaultStatusResponse>('/api/vault/unlock', {
       method: 'POST',
       body: JSON.stringify({ pin }),
     });
-    const status = await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => null);
+    const status = await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => unlockRes);
     return { status, epoch };
   } catch (err) {
     return rejectWithValue(
@@ -101,14 +101,14 @@ export const unlockVaultPasskeyThunk = createAsyncThunk<
     if (!credential) {
       return rejectWithValue('Passkey prompt was cancelled.');
     }
-    await apiFetch('/api/vault/unlock/passkey/verify', {
+    const verifyRes = await apiFetch<VaultStatusResponse>('/api/vault/unlock/passkey/verify', {
       method: 'POST',
       body: JSON.stringify({
         challenge_id: start.challenge_id,
         credential: serializeAuthenticationCredential(credential),
       }),
     });
-    const status = await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => null);
+    const status = await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => verifyRes);
     return { status, epoch };
   } catch (err) {
     return rejectWithValue(
