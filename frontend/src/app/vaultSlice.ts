@@ -1,4 +1,5 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import { logoutThunk } from '@/app/authSlice';
 import { ApiError, apiFetch } from '@/lib/api';
 import {
   normalizeWebAuthnError,
@@ -12,35 +13,50 @@ import type { VaultStatusResponse } from '@/types/api';
 interface VaultState {
   unlocked: boolean;
   expiresIn: number;
+  sessionEpoch: number;
+}
+
+interface EpochVaultResult {
+  status: VaultStatusResponse | null;
+  epoch: number;
 }
 
 const initialState: VaultState = {
   unlocked: false,
   expiresIn: 0,
+  sessionEpoch: 0,
 };
 
-export const syncVaultStatusThunk = createAsyncThunk<VaultStatusResponse | null, AbortSignal | undefined>(
+function readSessionEpoch(getState: () => unknown): number {
+  return (getState() as { vault?: VaultState }).vault?.sessionEpoch ?? 0;
+}
+
+export const syncVaultStatusThunk = createAsyncThunk<EpochVaultResult, AbortSignal | undefined>(
   'vault/syncStatus',
-  async (signal) => {
+  async (signal, { getState }) => {
+    const epoch = readSessionEpoch(getState);
     try {
-      return await apiFetch<VaultStatusResponse>('/api/vault/status', { signal });
+      const status = await apiFetch<VaultStatusResponse>('/api/vault/status', { signal });
+      return { status, epoch };
     } catch {
-      return null;
+      return { status: null, epoch };
     }
   },
 );
 
 export const unlockVaultPinThunk = createAsyncThunk<
-  VaultStatusResponse | null,
+  EpochVaultResult,
   string,
   { rejectValue: string }
->('vault/unlockPin', async (pin, { rejectWithValue }) => {
+>('vault/unlockPin', async (pin, { getState, rejectWithValue }) => {
+  const epoch = readSessionEpoch(getState);
   try {
     await apiFetch('/api/vault/unlock', {
       method: 'POST',
       body: JSON.stringify({ pin }),
     });
-    return await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => null);
+    const status = await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => null);
+    return { status, epoch };
   } catch (err) {
     return rejectWithValue(
       err instanceof ApiError || err instanceof Error ? err.message : 'Unable to unlock Vault.',
@@ -49,10 +65,11 @@ export const unlockVaultPinThunk = createAsyncThunk<
 });
 
 export const unlockVaultPasskeyThunk = createAsyncThunk<
-  VaultStatusResponse | null,
+  EpochVaultResult,
   void,
   { rejectValue: string }
->('vault/unlockPasskey', async (_, { rejectWithValue }) => {
+>('vault/unlockPasskey', async (_, { getState, rejectWithValue }) => {
+  const epoch = readSessionEpoch(getState);
   try {
     const start = await apiFetch<{ challenge_id: string; options: Record<string, unknown> }>(
       '/api/vault/unlock/passkey/options',
@@ -71,7 +88,8 @@ export const unlockVaultPasskeyThunk = createAsyncThunk<
         credential: serializeAuthenticationCredential(credential),
       }),
     });
-    return await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => null);
+    const status = await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => null);
+    return { status, epoch };
   } catch (err) {
     return rejectWithValue(
       err instanceof ApiError ? err.message : normalizeWebAuthnError(err),
@@ -152,27 +170,35 @@ const vaultSlice = createSlice({
     resetVaultState(state) {
       state.unlocked = false;
       state.expiresIn = 0;
+      state.sessionEpoch += 1;
     },
   },
   extraReducers: (builder) => {
     builder
+      .addCase(logoutThunk.pending, (state) => {
+        state.unlocked = false;
+        state.expiresIn = 0;
+        state.sessionEpoch += 1;
+      })
       .addCase(syncVaultStatusThunk.fulfilled, (state, action) => {
-        if (!action.payload) return;
-        state.unlocked = Boolean(action.payload.unlocked);
-        state.expiresIn = action.payload.unlocked
-          ? Math.max(0, action.payload.expires_in_seconds || 0)
+        if (action.payload.epoch !== state.sessionEpoch || !action.payload.status) return;
+        state.unlocked = Boolean(action.payload.status.unlocked);
+        state.expiresIn = action.payload.status.unlocked
+          ? Math.max(0, action.payload.status.expires_in_seconds || 0)
           : 0;
       })
       .addCase(unlockVaultPinThunk.fulfilled, (state, action) => {
+        if (action.payload.epoch !== state.sessionEpoch) return;
         state.unlocked = true;
-        if (action.payload) {
-          state.expiresIn = Math.max(0, action.payload.expires_in_seconds || 0);
+        if (action.payload.status) {
+          state.expiresIn = Math.max(0, action.payload.status.expires_in_seconds || 0);
         }
       })
       .addCase(unlockVaultPasskeyThunk.fulfilled, (state, action) => {
+        if (action.payload.epoch !== state.sessionEpoch) return;
         state.unlocked = true;
-        if (action.payload) {
-          state.expiresIn = Math.max(0, action.payload.expires_in_seconds || 0);
+        if (action.payload.status) {
+          state.expiresIn = Math.max(0, action.payload.status.expires_in_seconds || 0);
         }
       })
       .addCase(lockVaultThunk.fulfilled, (state) => {
