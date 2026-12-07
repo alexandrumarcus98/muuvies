@@ -184,3 +184,69 @@ async def test_arr_monitor_cleans_release_title_for_sonarr_and_radarr(monkeypatc
         assert fake_client.post.call_args_list[0].kwargs["json"]["tmdbId"] == 693134
 
 
+@pytest.mark.asyncio
+async def test_quick_grab_adult_uses_adult_manual_category_and_vault_stealth(monkeypatch):
+    from backend.app.services import qbittorrent as qb_mod
+
+    add_mock = AsyncMock(return_value=(True, None, 200))
+    monkeypatch.setattr(qb_mod.qb_client, "add_torrent_with_status", add_mock)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        login = await client.post(
+            "/api/auth/login",
+            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+        )
+        assert login.status_code == 200
+
+        # Locked vault returns 404 stealth for adult grabs
+        locked_res = await client.post(
+            "/api/grab/quick",
+            json={
+                "title": "Adult.Release.2026.2160p",
+                "category": "adult",
+                "indexer": "PornoLab",
+                "magnet_url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+            },
+        )
+        assert locked_res.status_code == 404
+
+        unlock = await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
+        assert unlock.status_code == 200
+
+        unlocked_res = await client.post(
+            "/api/grab/quick",
+            json={
+                "title": "Adult.Release.2026.2160p",
+                "category": "adult",
+                "indexer": "PornoLab",
+                "magnet_url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+            },
+        )
+        assert unlocked_res.status_code == 200
+        assert add_mock.await_args.kwargs["category"] == "adult-manual"
+        assert "adult-manual" in unlocked_res.json()["message"]
+
+        # Verify /api/queue hides 'adult-manual' when Vault is locked and shows it when unlocked
+        monkeypatch.setattr(
+            qb_mod.qb_client,
+            "get_queue",
+            AsyncMock(
+                return_value=[
+                    {"hash": "0" * 40, "name": "Adult.Release.2026.2160p", "category": "adult-manual", "state": "downloading", "progress": 0.5, "size": 1000},
+                    {"hash": "1" * 40, "name": "Normal.Movie.2026.1080p", "category": "Movies", "state": "downloading", "progress": 0.5, "size": 1000},
+                ]
+            ),
+        )
+        q_unlocked = await client.get("/api/queue")
+        assert q_unlocked.status_code == 200
+        assert len(q_unlocked.json()) == 2
+
+        await client.post("/api/vault/lock")
+        q_locked = await client.get("/api/queue")
+        assert q_locked.status_code == 200
+        assert [item["category"] for item in q_locked.json()] == ["Movies"]
+
+
+
+

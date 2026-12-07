@@ -284,14 +284,24 @@ def _assess_file_seeding(
 def _audit_library_duplicates_and_heavy_files(
     library_rows: List[Dict[str, Any]],
     torrents: List[Dict[str, Any]],
+    vault_unlocked: bool = False,
+    include_untracked_torrents: bool = True,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], float, float]:
     seeding_titles, seeding_paths = _build_seeding_index(torrents)
     groups: Dict[Tuple[str, int], List[Dict[str, Any]]] = defaultdict(list)
+    matched_library_paths: set[str] = set()
+    matched_library_titles: set[str] = set()
 
     enriched_rows: List[Dict[str, Any]] = []
     for row in library_rows:
         is_seeding, hardlink_count, safe_to_delete = _assess_file_seeding(row, seeding_titles, seeding_paths)
         size_bytes = int(row.get("size_bytes") or 0)
+        fp_lower = str(row.get("file_path") or "").strip().lower()
+        if fp_lower:
+            matched_library_paths.add(fp_lower)
+            base_lower = os.path.basename(fp_lower)
+            if base_lower:
+                matched_library_paths.add(base_lower)
         entry = {
             **row,
             "is_seeding": is_seeding,
@@ -303,6 +313,7 @@ def _audit_library_duplicates_and_heavy_files(
         enriched_rows.append(entry)
         norm = _normalize_title(str(row.get("title") or ""))
         if norm:
+            matched_library_titles.add(norm)
             groups[(norm, int(row.get("year") or 0))].append(entry)
 
     duplicates: List[Dict[str, Any]] = []
@@ -338,6 +349,59 @@ def _audit_library_duplicates_and_heavy_files(
     seeding_locked_bytes = sum(
         c["size_bytes"] for c in reclaimable_candidates.values() if not c["safe_to_delete"]
     )
+
+    # Also account for completed qBittorrent torrents not tracked by any *arr library item.
+    # Skip if the library lookup failed so known library files aren't miscounted as untracked.
+    if include_untracked_torrents:
+        private_trackers = get_private_trackers()
+        # Deduplicate shared payloads (e.g. cross-seeded hashes pointing to one content_path):
+        # if any torrent sharing the payload is seeding or private, the payload is seeding-locked.
+        untracked_payloads: Dict[str, Tuple[int, bool]] = {}
+        for idx, t in enumerate(torrents):
+            if not vault_unlocked and _is_adult_torrent(t):
+                continue
+            size_bytes = int(t.get("size") or 0)
+            if size_bytes <= 0:
+                continue
+            progress = float(t.get("progress") if t.get("progress") is not None else 1.0)
+            if progress < 1.0:
+                continue
+
+            raw_content_path = str(t.get("content_path") or "").strip().rstrip("/")
+            raw_save_path = str(t.get("save_path") or "").strip().rstrip("/")
+            content_path = raw_content_path.lower()
+            save_path = raw_save_path.lower()
+            has_dedicated_content_path = bool(content_path and content_path != save_path)
+            base_path = os.path.basename(content_path) if has_dedicated_content_path else ""
+            norm_name = _normalize_title(str(t.get("name") or ""))
+            dir_prefix = f"{content_path}/" if has_dedicated_content_path else ""
+            is_tracked = (
+                (has_dedicated_content_path and (content_path in matched_library_paths or any(lp.startswith(dir_prefix) for lp in matched_library_paths)))
+                or (base_path and base_path in matched_library_paths)
+                or (norm_name and norm_name in matched_library_titles)
+            )
+            if is_tracked:
+                continue
+
+            state = str(t.get("state") or "").lower()
+            tracker = str(t.get("tracker") or "").lower()
+            is_private = any(priv in tracker for priv in private_trackers)
+            is_locked = state in _SEEDING_STATES or is_private
+
+            payload_key = (
+                raw_content_path
+                if has_dedicated_content_path
+                else (str(t.get("hash") or "").strip() or norm_name or str(idx))
+            )
+            prev_size, prev_locked = untracked_payloads.get(payload_key, (0, False))
+            untracked_payloads[payload_key] = (max(prev_size, size_bytes), prev_locked or is_locked)
+
+        for payload_size, payload_locked in untracked_payloads.values():
+            if payload_locked:
+                seeding_locked_bytes += payload_size
+            else:
+                reclaimable_bytes += payload_size
+
     return (
         duplicates,
         heavy_files,
@@ -375,7 +439,8 @@ async def collect_maintenance_status(
     torrents = results[0] if isinstance(results[0], list) else []
     disk_free_bytes = int(results[1]) if isinstance(results[1], (int, float)) else 0
     prowlarr_payload = results[2] if isinstance(results[2], dict) else {"reachable": False, "error": "Prowlarr probe error"}
-    library_rows = results[3] if isinstance(results[3], list) else []
+    library_lookup_ok = isinstance(results[3], list)
+    library_rows = results[3] if library_lookup_ok else []
 
     arr_warnings: List[Dict[str, Any]] = []
     for svc_name, q_res in zip(arr_names, results[4:]):
@@ -385,7 +450,10 @@ async def collect_maintenance_status(
     stalled_torrents = _inspect_stalled_torrents(torrents, vault_unlocked=vault_unlocked)
     indexer_issues = _inspect_indexer_health(prowlarr_payload, vault_unlocked=vault_unlocked)
     duplicates, heavy_files, reclaimable_gb, seeding_locked_gb = _audit_library_duplicates_and_heavy_files(
-        library_rows, torrents
+        library_rows,
+        torrents,
+        vault_unlocked=vault_unlocked,
+        include_untracked_torrents=library_lookup_ok,
     )
 
     low_disk = 0 < disk_free_bytes < LOW_DISK_THRESHOLD_BYTES

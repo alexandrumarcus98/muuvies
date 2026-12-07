@@ -82,10 +82,14 @@ async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: boo
 
     # Filter out adult torrents from count if vault locked
     if not vault_unlocked:
-        # Same rule as /api/queue: "adult" or anything containing "xxx".
+        # Same rule as /api/queue: "adult", "adult-*", or anything containing "xxx".
         active_queue = [
             t for t in active_queue
-            if not ((t.get("category") or "").lower() == "adult" or "xxx" in (t.get("category") or "").lower())
+            if not (
+                (cat := (t.get("category") or "").lower()) == "adult"
+                or cat.startswith("adult-")
+                or "xxx" in cat
+            )
         ]
 
     dl_speed = transfer_info.get("dl_info_speed", 0)

@@ -209,6 +209,7 @@ export default function SearchView({
   const [activeSuggestIdx, setActiveSuggestIdx] = useState(-1);
 
   const [results, setResults] = useState<SearchResultItem[]>([]);
+  const [resultsCategory, setResultsCategory] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [totalFound, setTotalFound] = useState(0);
@@ -289,6 +290,7 @@ export default function SearchView({
   const rankTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
+  const [detailCategory, setDetailCategory] = useState<string>('all');
   const [copiedLink, setCopiedLink] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -435,6 +437,7 @@ export default function SearchView({
           : (res.results || []).filter((r) => !isAdultCategory(r.category) && !r.preview_token);
 
         setResults(filtered);
+        setResultsCategory((res.category || cat).toLowerCase());
         setPage(res.page || targetPage);
         setTotalPages(res.total_pages || 1);
         setTotalFound(vaultUnlocked ? res.total_found ?? filtered.length : filtered.length);
@@ -918,8 +921,11 @@ export default function SearchView({
     }
   };
 
-  const handleArrGrab = async (item: SearchResultItem) => {
-    const target = resolveArrTarget(item.category || category);
+  const handleArrGrab = async (item: SearchResultItem, fallbackCategory: string = resultsCategory) => {
+    const rawCat = (item.category || '').trim();
+    const effectiveCat = rawCat && rawCat.toLowerCase() !== 'other' ? rawCat : fallbackCategory;
+    const target = resolveArrTarget(effectiveCat);
+    const arrCategory = target === 'sonarr' ? 'TV Shows' : effectiveCat;
     setGrabbingMap((prev) => ({ ...prev, [item.guid]: true }));
     setGrabNotice(null);
     try {
@@ -931,7 +937,7 @@ export default function SearchView({
           download_url: item.download_url,
           magnet_url: item.magnet_url,
           info_hash: item.info_hash,
-          category: item.category || category,
+          category: arrCategory,
           indexer: item.indexer,
           target,
         }),
@@ -1342,7 +1348,9 @@ export default function SearchView({
                 const isRecommended = aiRanking?.recommended_guid === item.guid;
                 const isGrabbing = Boolean(grabbingMap[item.guid]);
                 const isGrabbed = Boolean(grabbedMap[item.guid] || item.already_grabbed);
-                const arrTarget = resolveArrTarget(item.category || category);
+                const rawRowCat = (item.category || '').trim();
+                const effectiveRowCat = rawRowCat && rawRowCat.toLowerCase() !== 'other' ? rawRowCat : resultsCategory;
+                const arrTarget = resolveArrTarget(effectiveRowCat);
                 const arrLabel =
                   arrTarget === 'sonarr'
                     ? 'Sonarr'
@@ -1352,6 +1360,9 @@ export default function SearchView({
                 const canPlay = Boolean(item.in_library && item.library_item_id !== null && item.library_item_id !== undefined);
                 const canPreview = Boolean(vaultUnlocked && item.preview_token);
                 const canMediaFrames = !canPreview && isNonAdultRow(item, category);
+                const isAdultRow = arrTarget === 'whisparr' || !isNonAdultRow(item, category);
+                const isMagnetOnly = !item.download_url && Boolean(item.magnet_url || item.info_hash);
+                const useQuickGrabDefault = isAdultRow || isMagnetOnly;
                 const canHover = canPreview || canMediaFrames;
                 const rowMediaKey = canMediaFrames ? normalizeMediaLookupKey(item.title, item.category || category) : '';
                 const rowMedia = rowMediaKey ? mediaPreviewsByKey[rowMediaKey] : undefined;
@@ -1381,7 +1392,7 @@ export default function SearchView({
                         void handleToggleMediaFrames(item);
                       } else if ((e.key === 'g' || e.key === 'G') && !isGrabbing && !isGrabbed && item.can_grab !== false) {
                         e.preventDefault();
-                        void handleQuickGrab(item);
+                        void (useQuickGrabDefault ? handleQuickGrab(item) : handleArrGrab(item));
                       }
                     }}
                     className={`ws-result${isRecommended ? ' is-pick' : ''}`}
@@ -1458,8 +1469,8 @@ export default function SearchView({
                         type="button"
                         className={`bp-pill ${isRecommended ? 'bp-pill-solid' : 'bp-pill-ghost'}`}
                         disabled={isGrabbing || isGrabbed || item.can_grab === false}
-                        onClick={() => void handleQuickGrab(item)}
-                        title="Quick grab (G)"
+                        onClick={() => void (useQuickGrabDefault ? handleQuickGrab(item) : handleArrGrab(item))}
+                        title={useQuickGrabDefault ? 'Quick grab (G)' : `Send to ${arrLabel} (G)`}
                       >
                         {isGrabbed ? 'Grabbed' : isGrabbing ? 'Grabbing…' : 'Grab'}
                       </button>
@@ -1478,7 +1489,10 @@ export default function SearchView({
                           <button
                             type="button"
                             className="ws-menu-item"
-                            onClick={() => setDetailItem(item)}
+                            onClick={() => {
+                              setDetailCategory(resultsCategory);
+                              setDetailItem(item);
+                            }}
                           >
                             Release details
                           </button>
@@ -1494,9 +1508,9 @@ export default function SearchView({
                             type="button"
                             className="ws-menu-item"
                             disabled={isGrabbing || isGrabbed || item.can_grab === false}
-                            onClick={() => void handleArrGrab(item)}
+                            onClick={() => void handleQuickGrab(item)}
                           >
-                            Send to {arrLabel}
+                            Direct to qBittorrent
                           </button>
                         </div>
                       </details>
@@ -1992,7 +2006,10 @@ export default function SearchView({
           const detailGrabbed = Boolean(grabbedMap[detailItem.guid] || detailItem.already_grabbed);
           const detailRecommended = aiRanking?.recommended_guid === detailItem.guid;
           const detailHasLink = Boolean(detailItem.magnet_url || detailItem.download_url);
-          const detailArrTarget = resolveArrTarget(detailItem.category || category);
+          const rawDetailCat = (detailItem.category || '').trim();
+          const effectiveDetailCat =
+            rawDetailCat && rawDetailCat.toLowerCase() !== 'other' ? rawDetailCat : detailCategory;
+          const detailArrTarget = resolveArrTarget(effectiveDetailCat);
           const detailArrLabel =
             detailArrTarget === 'sonarr'
               ? 'Sonarr'
@@ -2109,7 +2126,7 @@ export default function SearchView({
                         type="button"
                         className="bp-pill bp-pill-ghost"
                         disabled={detailGrabbing || detailGrabbed || detailItem.can_grab === false}
-                        onClick={() => void handleArrGrab(detailItem)}
+                        onClick={() => void handleArrGrab(detailItem, detailCategory)}
                       >
                         Send to {detailArrLabel}
                       </button>

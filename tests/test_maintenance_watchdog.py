@@ -489,3 +489,114 @@ async def test_watchdog_proactive_alert_emails_deduplicated_by_cooldown(monkeypa
     assert sent_3 == 1
     assert len(sent_emails) == 2
     clear_watchdog_alert_state()
+
+
+def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecting_vault():
+    torrents = [
+        {
+            "name": "Public.Paused.Movie.2025.1080p",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 10 * 1024**3,
+            "category": "Movies",
+            "tracker": "https://public-tracker.example/announce",
+            "content_path": "/downloads/Public.Paused.Movie.2025.1080p",
+        },
+        {
+            "name": "Private.Seeding.Movie.2025.2160p",
+            "state": "uploading",
+            "progress": 1.0,
+            "size": 20 * 1024**3,
+            "category": "Movies",
+            "tracker": "https://private-tracker.example/announce",
+            "content_path": "/downloads/Private.Seeding.Movie.2025.2160p",
+        },
+        {
+            "name": "Secret.Adult.Manual.Grab.2025",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 5 * 1024**3,
+            "category": "adult-manual",
+            "tracker": "",
+            "content_path": "/downloads/Secret.Adult.Manual.Grab.2025",
+        },
+    ]
+
+    _, _, rec_locked, seed_locked = _audit_library_duplicates_and_heavy_files([], torrents, vault_unlocked=False)
+    assert rec_locked == 10.0
+    assert seed_locked == 20.0
+
+    _, _, rec_unlocked, seed_unlocked = _audit_library_duplicates_and_heavy_files([], torrents, vault_unlocked=True)
+    assert rec_unlocked == 15.0
+    assert seed_unlocked == 20.0
+
+    # Cross-seeded duplicate payload sharing content_path counts once as seeding-locked
+    cross_seeded = torrents + [
+        {
+            "name": "Private.Seeding.Movie.2025.2160p",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 20 * 1024**3,
+            "category": "Movies",
+            "tracker": "https://public-tracker.example/announce",
+            "content_path": "/downloads/Private.Seeding.Movie.2025.2160p",
+        },
+    ]
+    _, _, rec_cross, seed_cross = _audit_library_duplicates_and_heavy_files([], cross_seeded, vault_unlocked=False)
+    assert rec_cross == 10.0
+    assert seed_cross == 20.0
+
+    # Library file inside a torrent directory is recognized as tracked (not double-counted)
+    lib_rows = [
+        {
+            "service": "radarr",
+            "external_id": 77,
+            "title": "Public Paused Movie",
+            "year": 2025,
+            "has_file": True,
+            "file_path": "/downloads/Public.Paused.Movie.2025.1080p/movie.mkv",
+            "size_bytes": 10 * 1024**3,
+        }
+    ]
+    _, _, rec_dir, seed_dir = _audit_library_duplicates_and_heavy_files(lib_rows, torrents[:1], vault_unlocked=False)
+    assert rec_dir == 0.0
+    assert seed_dir == 0.0
+
+    # Failed library lookup skips untracked accounting
+    _, _, rec_fail, seed_fail = _audit_library_duplicates_and_heavy_files(
+        [], torrents, vault_unlocked=False, include_untracked_torrents=False
+    )
+    assert rec_fail == 0.0
+    assert seed_fail == 0.0
+
+    # Shared save_path root (content_path == save_path) does not falsely match unrelated library files
+    # or merge two distinct torrents under the same save_path root
+    root_torrents = [
+        {
+            "hash": "root1",
+            "name": "Untracked.Multi.File.One.2025",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 8 * 1024**3,
+            "category": "Movies",
+            "tracker": "",
+            "save_path": "/downloads",
+            "content_path": "/downloads",
+        },
+        {
+            "hash": "root2",
+            "name": "Untracked.Multi.File.Two.2025",
+            "state": "pausedUP",
+            "progress": 1.0,
+            "size": 12 * 1024**3,
+            "category": "Movies",
+            "tracker": "",
+            "save_path": "/downloads",
+            "content_path": "/downloads",
+        },
+    ]
+    _, _, rec_root, _ = _audit_library_duplicates_and_heavy_files(lib_rows, root_torrents, vault_unlocked=False)
+    assert rec_root == 20.0
+
+
+
