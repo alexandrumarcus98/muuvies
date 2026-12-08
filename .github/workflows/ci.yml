@@ -60,6 +60,12 @@ jobs:
           pnpm build
           pnpm test
 
+      - name: Check OpenAPI schema and generated TypeScript types are up to date
+        run: |
+          uv run python backend/scripts/export_openapi.py
+          (cd frontend && pnpm gen:api)
+          git diff --exit-code frontend/openapi.json frontend/src/types/api.gen.ts
+
       - name: Run pytest suite
         env:
           ENVIRONMENT: test

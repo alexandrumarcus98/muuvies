@@ -40,8 +40,8 @@ export function QueueRow({
   onHoverSlice,
   onSelectSlice,
 }: QueueRowProps) {
-  const dlSpeed = item.dlspeed_formatted ?? item.download_speed_formatted ?? '0 B/s';
-  const ulSpeed = item.upspeed_formatted ?? item.upload_speed_formatted ?? '0 B/s';
+  const dlSpeed = item.download_speed_formatted || '0 B/s';
+  const ulSpeed = item.upload_speed_formatted || '0 B/s';
   const progressPct = Math.max(0, Math.min(100, Number(item.progress || 0)));
   const isPaused = item.state.toLowerCase().includes('pause') || item.state.toLowerCase().includes('stop');
   const resInfo = detectQueueResolution(item.name);
@@ -63,7 +63,6 @@ export function QueueRow({
           <p className="ws-dl-row-sub">
             {progressPct.toFixed(1)}% · DL {dlSpeed} · UL {ulSpeed}
             {item.eta_formatted ? ` · ETA ${item.eta_formatted}` : ''}
-            {typeof item.ratio === 'number' ? ` · Ratio ${item.ratio.toFixed(2)}` : ''}
           </p>
         </div>
 

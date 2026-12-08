@@ -233,7 +233,7 @@ async def _has_valid_active_session(request: Request, db: AsyncSession) -> bool:
     return int(payload.get("ver", 1)) >= db_ver
 
 
-@app.api_route("/media/hero-reel.mp4", methods=["GET", "HEAD"], tags=["Frontend"])
+@app.api_route("/media/hero-reel.mp4", methods=["GET", "HEAD"], include_in_schema=False)
 async def serve_hero_reel():
     """Serve runtime custom hero reel from DATA_DIR/media when present, else bundled reel."""
     override_file = Path(settings.DATA_DIR) / "media" / "hero-reel.mp4"
@@ -247,7 +247,7 @@ async def serve_hero_reel():
     )
 
 
-@app.api_route("/media/hero-poster.jpg", methods=["GET", "HEAD"], tags=["Frontend"])
+@app.api_route("/media/hero-poster.jpg", methods=["GET", "HEAD"], include_in_schema=False)
 async def serve_hero_poster():
     """Serve runtime custom hero poster from DATA_DIR/media when present, else bundled poster."""
     override_file = Path(settings.DATA_DIR) / "media" / "hero-poster.jpg"
@@ -268,8 +268,8 @@ _NO_STORE_HEADERS = {
 }
 
 
-@app.api_route("/login", methods=["GET", "HEAD"], response_class=HTMLResponse, tags=["Frontend"])
-@app.api_route("/register", methods=["GET", "HEAD"], response_class=HTMLResponse, tags=["Frontend"])
+@app.api_route("/login", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/register", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 async def serve_login(request: Request, db: AsyncSession = Depends(get_db)):
     if await _has_valid_active_session(request, db):
         return RedirectResponse(url="/", status_code=status.HTTP_302_FOUND, headers=_NO_STORE_HEADERS)
@@ -282,7 +282,7 @@ async def serve_login(request: Request, db: AsyncSession = Depends(get_db)):
     return await serve_index()
 
 
-@app.api_route("/reset-password", methods=["GET", "HEAD"], response_class=HTMLResponse, tags=["Frontend"])
+@app.api_route("/reset-password", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 async def serve_reset_password():
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():
@@ -293,7 +293,7 @@ async def serve_reset_password():
     return await serve_index()
 
 
-@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, tags=["Frontend"])
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 async def serve_index():
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():

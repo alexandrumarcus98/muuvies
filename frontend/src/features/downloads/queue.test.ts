@@ -47,10 +47,20 @@ describe('matchesQueueQuery', () => {
   const item = {
     hash: 'abc',
     name: 'Dune_Part_Two_2024_2160p_REMUX',
+    size: 45_000_000_000,
     size_formatted: '42 GB',
     progress: 55,
     state: 'downloading',
     category: 'movies',
+    download_speed: 1024,
+    download_speed_formatted: '1 KB/s',
+    upload_speed: 0,
+    upload_speed_formatted: '0 B/s',
+    eta_seconds: 120,
+    eta_formatted: '2m',
+    seeds: 10,
+    peers: 2,
+    streaming: false,
   };
 
   it('matches tokens against normalized name, category, state, and resolution aliases', () => {

@@ -255,7 +255,7 @@ export function SearchFilters({
                   onMouseEnter={() => onSetActiveSuggestIdx(idx)}
                 >
                   <span>{s.title}</span>
-                  <span className="bp-tag">{[s.year, s.res, s.category].filter(Boolean).join(' · ')}</span>
+                  <span className="bp-tag">{[s.year, s.category].filter(Boolean).join(' · ')}</span>
                 </li>
               );
             })}

@@ -217,9 +217,15 @@ export default function ActivityDrawer({
     services.forEach((svc) => {
       const offline = !svc.connected;
       const id = `svc-${svc.name}`;
+      const probeNote =
+        svc.latency_ms != null
+          ? `${svc.latency_ms} ms${svc.version ? ` · v${svc.version}` : ''}`
+          : svc.status_code
+            ? `HTTP ${svc.status_code}`
+            : '';
       const ts = stableTs(
         id,
-        `${svc.connected ? '1' : '0'}:${svc.detail ?? ''}`,
+        `${svc.connected ? '1' : '0'}:${probeNote}`,
         offline ? now : now - 60_000,
       );
       out.push({
@@ -229,7 +235,7 @@ export default function ActivityDrawer({
         accent: offline,
         actor: svc.name,
         action: offline ? 'service unreachable' : 'service healthy',
-        detail: svc.detail || (offline ? 'Check service configuration' : 'Responding normally'),
+        detail: probeNote || (offline ? 'Check service configuration' : 'Responding normally'),
         meta: `${offline ? 'offline' : 'online'} · Service probe`,
         timestampMs: ts,
       });

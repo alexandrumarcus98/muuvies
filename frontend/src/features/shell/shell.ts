@@ -61,7 +61,9 @@ export function saveActivitySeenMs(seenAtMs: number): void {
   }
 }
 
-export function calcPlaybackPct(item: PlaybackProgressItem): number {
+export function calcPlaybackPct(
+  item: Omit<PlaybackProgressItem, 'progress_pct'> & { progress_pct?: number | null },
+): number {
   if (typeof item.progress_pct === 'number' && !Number.isNaN(item.progress_pct)) {
     return Math.max(0, Math.min(100, Math.round(item.progress_pct)));
   }

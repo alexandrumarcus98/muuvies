@@ -49,16 +49,37 @@ describe('seedHealth', () => {
   });
 });
 
+function makeSearchItem(overrides: { guid: string; title: string; category: string } & Record<string, unknown>) {
+  return {
+    ai_pick: false,
+    already_grabbed: false,
+    can_grab: true,
+    in_library: false,
+    indexer: 'NZBgeek',
+    leechers: 0,
+    seeders: 1,
+    size: 1024,
+    size_formatted: '1 KB',
+    ...overrides,
+  };
+}
+
 describe('releaseFacts', () => {
   it('deduplicates resolution badges and formats facts line', () => {
-    const line = releaseFacts({
-      guid: 'g1',
-      title: 'Test Movie',
-      res: '4K 2160p',
-      category: 'Movies',
-      indexer: 'NZBgeek',
-      badges: [{ label: '4K UHD', color: 'gold' }, { label: 'HDR', color: 'blue' }, 'HEVC'],
-    });
+    const line = releaseFacts(
+      makeSearchItem({
+        guid: 'g1',
+        title: 'Test Movie',
+        res: '4K 2160p',
+        category: 'Movies',
+        indexer: 'NZBgeek',
+        badges: [
+          { label: '4K UHD', color: 'gold' },
+          { label: 'HDR', color: 'blue' },
+          'HEVC' as never,
+        ],
+      }),
+    );
     expect(line).toBe('2160p · Movies · NZBgeek · HDR · HEVC');
   });
 });
@@ -76,13 +97,13 @@ describe('resolveArrTarget and adult category guards', () => {
     expect(isAdultCategory('XXX/HD')).toBe(true);
     expect(isAdultCategory('Movies/HD')).toBe(false);
     expect(
-      isNonAdultRow({ guid: '1', title: 'Movie', category: 'Movies' }, 'all'),
+      isNonAdultRow(makeSearchItem({ guid: '1', title: 'Movie', category: 'Movies' }), 'all'),
     ).toBe(true);
     expect(
-      isNonAdultRow({ guid: '2', title: 'Clip', category: 'XXX/HD' }, 'all'),
+      isNonAdultRow(makeSearchItem({ guid: '2', title: 'Clip', category: 'XXX/HD' }), 'all'),
     ).toBe(false);
     expect(
-      isNonAdultRow({ guid: '3', title: 'Movie', category: 'Movies' }, 'adult'),
+      isNonAdultRow(makeSearchItem({ guid: '3', title: 'Movie', category: 'Movies' }), 'adult'),
     ).toBe(false);
   });
 });
