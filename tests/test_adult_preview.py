@@ -21,24 +21,33 @@ from backend.app.routers import grab as grab_router
 from backend.app.services import adult_preview as ap_svc
 from backend.app.services.cache import _PROWLARR_CACHE, search_cache
 from backend.app.services.prowlarr import prowlarr_client
-from backend.app.services.streaming import create_preview_token, create_stream_token, verify_preview_token, verify_stream_token
+from backend.app.services.streaming import (
+    create_preview_token,
+    create_stream_token,
+    verify_preview_token,
+    verify_stream_token,
+)
 
-_TEST_PREVIEW_SOURCES = json.dumps({
-    "ForumVault": {
-        "hosts": ["forum-vault.example", "www.forum-vault.example"],
-        "parser": "bbcode",
-    },
-    "GalleryVault": {
-        "hosts": ["gallery-vault.example", "www.gallery-vault.example"],
-        "parser": "gallery",
-        "cover_hint": "cdn-cover.example/p/",
-        "shot_hint": "cdn-shots.example/1s/",
-        "poster_fallback": True,
-    },
-})
+_TEST_PREVIEW_SOURCES = json.dumps(
+    {
+        "ForumVault": {
+            "hosts": ["forum-vault.example", "www.forum-vault.example"],
+            "parser": "bbcode",
+        },
+        "GalleryVault": {
+            "hosts": ["gallery-vault.example", "www.gallery-vault.example"],
+            "parser": "gallery",
+            "cover_hint": "cdn-cover.example/p/",
+            "shot_hint": "cdn-shots.example/1s/",
+            "poster_fallback": True,
+        },
+    }
+)
 _TEST_IMAGE_HOSTS = "cdn-cover.example,cdn-shots.example"
 _TEST_IMAGE_SUBDOMAIN_HOSTS = "img-host.example"
-_TEST_ADULT_KEYWORDS = "forumvault,galleryvault,forum-vault.example,gallery-vault.example"
+_TEST_ADULT_KEYWORDS = (
+    "forumvault,galleryvault,forum-vault.example,gallery-vault.example"
+)
 
 
 def _make_image_bytes(kind: str, total_size: int = 5120) -> bytes:
@@ -61,7 +70,9 @@ async def _reset_preview_state(monkeypatch):
     _PROWLARR_CACHE.clear() if hasattr(_PROWLARR_CACHE, "clear") else None
     monkeypatch.setattr(settings, "ADULT_PREVIEW_SOURCES_JSON", _TEST_PREVIEW_SOURCES)
     monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_HOSTS", _TEST_IMAGE_HOSTS)
-    monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS", _TEST_IMAGE_SUBDOMAIN_HOSTS)
+    monkeypatch.setattr(
+        settings, "ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS", _TEST_IMAGE_SUBDOMAIN_HOSTS
+    )
     monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "")
     monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS", "")
     monkeypatch.setattr(settings, "ADULT_INDEXER_KEYWORDS", _TEST_ADULT_KEYWORDS)
@@ -88,11 +99,18 @@ def test_bbcode_and_gallery_html_parsers_and_fail_closed_defaults(monkeypatch):
       </div>
     </body></html>
     """
-    pl_imgs = ap_svc.parse_bbcode_preview_images(pl_html, "https://forum-vault.example/forum/viewtopic.php?t=1001")
+    pl_imgs = ap_svc.parse_bbcode_preview_images(
+        pl_html, "https://forum-vault.example/forum/viewtopic.php?t=1001"
+    )
     assert len(pl_imgs) == 5
-    assert pl_imgs[0] == {"url": "https://i99.img-host.example/big/2026/01/cover001.jpg", "role": "cover"}
+    assert pl_imgs[0] == {
+        "url": "https://i99.img-host.example/big/2026/01/cover001.jpg",
+        "role": "cover",
+    }
     assert [x["role"] for x in pl_imgs[1:]] == ["shot", "shot", "shot", "shot"]
-    assert all("reply_sig" not in x["url"] and "evil-tracker" not in x["url"] for x in pl_imgs)
+    assert all(
+        "reply_sig" not in x["url"] and "evil-tracker" not in x["url"] for x in pl_imgs
+    )
 
     xc_html = """
     <html><body>
@@ -114,7 +132,9 @@ def test_bbcode_and_gallery_html_parsers_and_fail_closed_defaults(monkeypatch):
     )
     assert len(xc_imgs) == 5
     assert xc_imgs[0] == {"url": "https://cdn-cover.example/p/c01.jpg", "role": "cover"}
-    assert all(x["role"] == "shot" and "cdn-shots.example/1s/" in x["url"] for x in xc_imgs[1:])
+    assert all(
+        x["role"] == "shot" and "cdn-shots.example/1s/" in x["url"] for x in xc_imgs[1:]
+    )
 
     xc_fallback = ap_svc.parse_gallery_preview_images(
         "<html><body><img src='https://cdn-shots.example/1s/s1.jpg' /></body></html>",
@@ -123,15 +143,26 @@ def test_bbcode_and_gallery_html_parsers_and_fail_closed_defaults(monkeypatch):
         cover_hint="cdn-cover.example/p/",
         shot_hint="cdn-shots.example/1s/",
     )
-    assert xc_fallback[0] == {"url": "https://cdn-cover.example/p/fallback.jpg", "role": "cover"}
-    assert xc_fallback[1] == {"url": "https://cdn-shots.example/1s/s1.jpg", "role": "shot"}
+    assert xc_fallback[0] == {
+        "url": "https://cdn-cover.example/p/fallback.jpg",
+        "role": "cover",
+    }
+    assert xc_fallback[1] == {
+        "url": "https://cdn-shots.example/1s/s1.jpg",
+        "role": "shot",
+    }
 
     # Unconfigured env fails closed cleanly
     monkeypatch.setattr(settings, "ADULT_PREVIEW_SOURCES_JSON", "")
     monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_HOSTS", "")
     monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS", "")
     assert ap_svc.canonical_preview_indexer("ForumVault") is None
-    assert ap_svc.is_allowed_page_url("https://forum-vault.example/forum/viewtopic.php?t=1", "ForumVault") is False
+    assert (
+        ap_svc.is_allowed_page_url(
+            "https://forum-vault.example/forum/viewtopic.php?t=1", "ForumVault"
+        )
+        is False
+    )
     assert ap_svc.is_allowed_image_url("https://cdn-cover.example/p/c01.jpg") is False
     assert ap_svc.get_preview_privacy_hosts() == ()
 
@@ -154,9 +185,18 @@ def test_preview_parsers_upgrade_thumbnails_via_anchors_and_srcset():
         cover_hint="cdn-cover.example/",
         shot_hint="cdn-shots.example/",
     )
-    assert imgs[0] == {"url": "https://cdn-cover.example/full/cover_hires.jpg", "role": "cover"}
-    assert imgs[1] == {"url": "https://cdn-shots.example/full/s1_1920.jpg", "role": "shot"}
-    assert imgs[2] == {"url": "https://cdn-shots.example/big/s2_full.webp", "role": "shot"}
+    assert imgs[0] == {
+        "url": "https://cdn-cover.example/full/cover_hires.jpg",
+        "role": "cover",
+    }
+    assert imgs[1] == {
+        "url": "https://cdn-shots.example/full/s1_1920.jpg",
+        "role": "shot",
+    }
+    assert imgs[2] == {
+        "url": "https://cdn-shots.example/big/s2_full.webp",
+        "role": "shot",
+    }
 
     bbcode_html = """
     <html><body>
@@ -170,19 +210,31 @@ def test_preview_parsers_upgrade_thumbnails_via_anchors_and_srcset():
       </div>
     </body></html>
     """
-    bb_imgs = ap_svc.parse_bbcode_preview_images(bbcode_html, "https://forum-vault.example/forum/viewtopic.php?t=2002")
+    bb_imgs = ap_svc.parse_bbcode_preview_images(
+        bbcode_html, "https://forum-vault.example/forum/viewtopic.php?t=2002"
+    )
     assert bb_imgs == [
-        {"url": "https://i99.img-host.example/big/2026/01/cover_full.jpg", "role": "cover"},
-        {"url": "https://i99.img-host.example/orig/2026/01/shot1_orig.png", "role": "shot"},
+        {
+            "url": "https://i99.img-host.example/big/2026/01/cover_full.jpg",
+            "role": "cover",
+        },
+        {
+            "url": "https://i99.img-host.example/orig/2026/01/shot1_orig.png",
+            "role": "shot",
+        },
     ]
 
 
 @pytest.mark.asyncio
 async def test_preview_routes_unauthenticated_stealth_404_and_cors_preflight():
     origin = f"https://media.{settings.DOMAIN}"
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         assert (await client.get("/api/vault/x/preview/any-token")).status_code == 404
-        assert (await client.get("/api/vault/x/preview/img/any-token")).status_code == 404
+        assert (
+            await client.get("/api/vault/x/preview/img/any-token")
+        ).status_code == 404
 
         pre = await client.options(
             "/api/vault/x/preview/any-token",
@@ -234,25 +286,40 @@ async def test_search_preview_token_not_cached_and_bounded_by_vault_exp(monkeypa
         },
     ]
 
-    monkeypatch.setattr(prowlarr_client, "_get_enabled_indexer_ids", AsyncMock(return_value=[]))
-    monkeypatch.setattr(prowlarr_client, "_fetch_search_items", AsyncMock(return_value=raw_items))
-    monkeypatch.setattr("backend.app.routers.search.query_library_fts", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        prowlarr_client, "_get_enabled_indexer_ids", AsyncMock(return_value=[])
+    )
+    monkeypatch.setattr(
+        prowlarr_client, "_fetch_search_items", AsyncMock(return_value=raw_items)
+    )
+    monkeypatch.setattr(
+        "backend.app.routers.search.query_library_fts", AsyncMock(return_value=[])
+    )
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         assert (
             await client.post(
                 "/api/auth/login",
-                json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+                json={
+                    "username": settings.ADMIN_USERNAME,
+                    "password": settings.ADMIN_PASSWORD,
+                },
             )
         ).status_code == 200
 
         # Vault locked -> 404 on Category=Adult, no adult rows leaked in All
-        locked_all = await client.post("/api/search", json={"query": "Synthetic", "category": "All"})
+        locked_all = await client.post(
+            "/api/search", json={"query": "Synthetic", "category": "All"}
+        )
         assert locked_all.status_code == 200
         assert locked_all.json()["results"] == []
 
         # Unlock vault
-        unlock = await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
+        unlock = await client.post(
+            "/api/vault/unlock", json={"pin": settings.VAULT_PIN}
+        )
         assert unlock.status_code == 200
         # httpx >= 0.29 preserves RFC 6265 quotes emitted by SimpleCookie around base64 '=' padding.
         unlocked_cookie = (client.cookies.get(settings.COOKIE_NAME) or "").strip('"')
@@ -262,7 +329,9 @@ async def test_search_preview_token_not_cached_and_bounded_by_vault_exp(monkeypa
         assert session_payload is not None
         vault_exp = int(session_payload["vault_exp"])
 
-        res = await client.post("/api/search", json={"query": "Synthetic", "category": "Adult"})
+        res = await client.post(
+            "/api/search", json={"query": "Synthetic", "category": "Adult"}
+        )
         assert res.status_code == 200
         body = res.json()
         assert len(body["results"]) == 3
@@ -280,7 +349,9 @@ async def test_search_preview_token_not_cached_and_bounded_by_vault_exp(monkeypa
             assert "posterUrl" not in r
 
         # Preview token exp must not outlive session vault_exp
-        pl_tok_data = verify_preview_token(by_idx["ForumVault"]["preview_token"], expected_kind="adult-preview")
+        pl_tok_data = verify_preview_token(
+            by_idx["ForumVault"]["preview_token"], expected_kind="adult-preview"
+        )
         assert pl_tok_data is not None
         assert int(pl_tok_data["exp"]) <= vault_exp
 
@@ -292,7 +363,9 @@ async def test_search_preview_token_not_cached_and_bounded_by_vault_exp(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_preview_client_refuses_cookies_omits_referer_and_disallows_prowlarr(monkeypatch):
+async def test_preview_client_refuses_cookies_omits_referer_and_disallows_prowlarr(
+    monkeypatch,
+):
     seen_headers: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -343,15 +416,39 @@ async def test_preview_client_refuses_cookies_omits_referer_and_disallows_prowla
 
 def test_sentry_scrubs_preview_host_breadcrumbs():
     event = {
-        "request": {"url": "https://media.example.com/api/search", "data": {"query": "Dune", "category": "Movies"}},
+        "request": {
+            "url": "https://media.example.com/api/search",
+            "data": {"query": "Dune", "category": "Movies"},
+        },
         "breadcrumbs": {
             "values": [
-                {"category": "httplib", "data": {"url": "https://forum-vault.example/forum/viewtopic.php?t=5", "method": "GET"}},
-                {"category": "httplib", "data": {"url": "https://gallery-vault.example/torrents/details/7"}},
-                {"category": "httplib", "data": {"url": "https://i99.img-host.example/big/2026/a.jpg"}},
-                {"category": "httplib", "data": {"url": "https://cdn-cover.example/p/b.jpg"}},
-                {"category": "httplib", "data": {"url": "https://cdn-shots.example/1s/c.jpg"}},
-                {"category": "httplib", "data": {"url": "https://api.themoviedb.org/3/movie/1"}},
+                {
+                    "category": "httplib",
+                    "data": {
+                        "url": "https://forum-vault.example/forum/viewtopic.php?t=5",
+                        "method": "GET",
+                    },
+                },
+                {
+                    "category": "httplib",
+                    "data": {"url": "https://gallery-vault.example/torrents/details/7"},
+                },
+                {
+                    "category": "httplib",
+                    "data": {"url": "https://i99.img-host.example/big/2026/a.jpg"},
+                },
+                {
+                    "category": "httplib",
+                    "data": {"url": "https://cdn-cover.example/p/b.jpg"},
+                },
+                {
+                    "category": "httplib",
+                    "data": {"url": "https://cdn-shots.example/1s/c.jpg"},
+                },
+                {
+                    "category": "httplib",
+                    "data": {"url": "https://api.themoviedb.org/3/movie/1"},
+                },
             ]
         },
     }
@@ -368,12 +465,16 @@ async def test_token_kind_separation_vault_404_ssrf_and_image_validation(monkeyp
     valid_webp = _make_image_bytes("webp", 5120)
 
     def _dns_public(host, port, type=0):
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))]
+        return [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))
+        ]
 
     def _dns_private(host, port, type=0):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port or 443))]
 
-    monkeypatch.setattr("backend.app.services.url_safety.socket.getaddrinfo", _dns_public)
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo", _dns_public
+    )
 
     from backend.app.services import http_clients as hc
 
@@ -406,8 +507,12 @@ async def test_token_kind_separation_vault_404_ssrf_and_image_validation(monkeyp
         headers={"Content-Type": "text/plain"},
         content=valid_jpeg,
     )
-    responses["https://i1.img-host.example/thumb/2026/p.png"] = httpx.Response(200, content=valid_png)
-    responses["https://i1.img-host.example/thumb/2026/w.webp"] = httpx.Response(200, content=valid_webp)
+    responses["https://i1.img-host.example/thumb/2026/p.png"] = httpx.Response(
+        200, content=valid_png
+    )
+    responses["https://i1.img-host.example/thumb/2026/w.webp"] = httpx.Response(
+        200, content=valid_webp
+    )
     responses["https://i1.img-host.example/thumb/2026/bad.html"] = httpx.Response(
         200, content=(b"<html>not an image</html>" * 300)
     )
@@ -420,45 +525,72 @@ async def test_token_kind_separation_vault_404_ssrf_and_image_validation(monkeyp
         {"indexer": "ForumVault", "info_url": page_url, "sub": settings.ADMIN_USERNAME},
         vault_exp=int(time.time()) + 600,
     )
-    stream_tok = create_stream_token({"item_id": "radarr:1", "title": "Movie", "is_adult": False})
+    stream_tok = create_stream_token(
+        {"item_id": "radarr:1", "title": "Movie", "is_adult": False}
+    )
     assert verify_stream_token(prev_tok) is None
     assert verify_preview_token(stream_tok) is None
 
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
             assert (
                 await client.post(
                     "/api/auth/login",
-                    json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+                    json={
+                        "username": settings.ADMIN_USERNAME,
+                        "password": settings.ADMIN_PASSWORD,
+                    },
                 )
             ).status_code == 200
 
             # Locked vault -> 404 on both preview routes
-            assert (await client.get(f"/api/vault/x/preview/{prev_tok}")).status_code == 404
-            assert (await client.get(f"/api/vault/x/preview/img/{prev_tok}")).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/{prev_tok}")
+            ).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/img/{prev_tok}")
+            ).status_code == 404
 
             # Cross-use: preview token rejected on stream route
             assert (await client.get(f"/api/stream/file/{prev_tok}")).status_code == 401
 
             # Unlock vault
-            assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
+            assert (
+                await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
+            ).status_code == 200
 
             # Stream token rejected on preview route, tampered/expired/wrong-sub rejected -> 404
-            assert (await client.get(f"/api/vault/x/preview/{stream_tok}")).status_code == 404
-            assert (await client.get(f"/api/vault/x/preview/{prev_tok}tampered")).status_code == 404
-            assert (await client.get(f"/api/vault/x/preview/img/{prev_tok}")).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/{stream_tok}")
+            ).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/{prev_tok}tampered")
+            ).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/img/{prev_tok}")
+            ).status_code == 404
 
             expired_tok = create_preview_token(
-                {"indexer": "ForumVault", "info_url": page_url, "sub": settings.ADMIN_USERNAME},
+                {
+                    "indexer": "ForumVault",
+                    "info_url": page_url,
+                    "sub": settings.ADMIN_USERNAME,
+                },
                 vault_exp=int(time.time()) - 10,
             )
-            assert (await client.get(f"/api/vault/x/preview/{expired_tok}")).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/{expired_tok}")
+            ).status_code == 404
 
             other_sub_tok = create_preview_token(
                 {"indexer": "ForumVault", "info_url": page_url, "sub": "someone_else"},
                 vault_exp=int(time.time()) + 600,
             )
-            assert (await client.get(f"/api/vault/x/preview/{other_sub_tok}")).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/{other_sub_tok}")
+            ).status_code == 404
 
             # Valid preview fetch
             res = await client.get(f"/api/vault/x/preview/{prev_tok}")
@@ -470,7 +602,9 @@ async def test_token_kind_separation_vault_404_ssrf_and_image_validation(monkeyp
             assert len(data["images"]) == 5
 
             # JPEG with lied upstream Content-Type -> magic-sniffed image/jpeg + privacy headers
-            img0 = await client.get(f"/api/vault/x/preview/img/{data['images'][0]['id']}")
+            img0 = await client.get(
+                f"/api/vault/x/preview/img/{data['images'][0]['id']}"
+            )
             assert img0.status_code == 200
             assert img0.headers.get("content-type", "").startswith("image/jpeg")
             assert img0.headers.get("cache-control") == "no-store, private"
@@ -478,15 +612,27 @@ async def test_token_kind_separation_vault_404_ssrf_and_image_validation(monkeyp
             assert img0.headers.get("referrer-policy") == "no-referrer"
             assert img0.headers.get("content-disposition") == "inline"
 
-            img1 = await client.get(f"/api/vault/x/preview/img/{data['images'][1]['id']}")
-            assert img1.status_code == 200 and img1.headers.get("content-type", "").startswith("image/png")
+            img1 = await client.get(
+                f"/api/vault/x/preview/img/{data['images'][1]['id']}"
+            )
+            assert img1.status_code == 200 and img1.headers.get(
+                "content-type", ""
+            ).startswith("image/png")
 
-            img2 = await client.get(f"/api/vault/x/preview/img/{data['images'][2]['id']}")
-            assert img2.status_code == 200 and img2.headers.get("content-type", "").startswith("image/webp")
+            img2 = await client.get(
+                f"/api/vault/x/preview/img/{data['images'][2]['id']}"
+            )
+            assert img2.status_code == 200 and img2.headers.get(
+                "content-type", ""
+            ).startswith("image/webp")
 
             # Non-image bytes -> 415; < 4 KB image -> 422
-            assert (await client.get(f"/api/vault/x/preview/img/{data['images'][3]['id']}")).status_code == 415
-            assert (await client.get(f"/api/vault/x/preview/img/{data['images'][4]['id']}")).status_code == 422
+            assert (
+                await client.get(f"/api/vault/x/preview/img/{data['images'][3]['id']}")
+            ).status_code == 415
+            assert (
+                await client.get(f"/api/vault/x/preview/img/{data['images'][4]['id']}")
+            ).status_code == 422
 
             # Oversized > 2 MB -> 413 (streamed with NO Content-Length header)
             huge_url = "https://i1.img-host.example/big/2026/huge.jpg"
@@ -495,44 +641,78 @@ async def test_token_kind_separation_vault_404_ssrf_and_image_validation(monkeyp
                 content=b"\xff\xd8\xff\xe0" + (b"x" * ((2 * 1024 * 1024) + 128)),
             )
             huge_tok = create_preview_token(
-                {"indexer": "ForumVault", "url": huge_url, "sub": settings.ADMIN_USERNAME},
+                {
+                    "indexer": "ForumVault",
+                    "url": huge_url,
+                    "sub": settings.ADMIN_USERNAME,
+                },
                 vault_exp=int(time.time()) + 600,
                 kind="adult-preview-img",
             )
-            assert (await client.get(f"/api/vault/x/preview/img/{huge_tok}")).status_code == 413
+            assert (
+                await client.get(f"/api/vault/x/preview/img/{huge_tok}")
+            ).status_code == 413
 
             # Off-allowlist host -> 404
             off_page = create_preview_token(
-                {"indexer": "ForumVault", "info_url": "https://evil.example/topic", "sub": settings.ADMIN_USERNAME},
+                {
+                    "indexer": "ForumVault",
+                    "info_url": "https://evil.example/topic",
+                    "sub": settings.ADMIN_USERNAME,
+                },
                 vault_exp=int(time.time()) + 600,
             )
-            assert (await client.get(f"/api/vault/x/preview/{off_page}")).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/{off_page}")
+            ).status_code == 404
 
             off_img = create_preview_token(
-                {"indexer": "ForumVault", "url": "https://evil.example/pic.jpg", "sub": settings.ADMIN_USERNAME},
+                {
+                    "indexer": "ForumVault",
+                    "url": "https://evil.example/pic.jpg",
+                    "sub": settings.ADMIN_USERNAME,
+                },
                 vault_exp=int(time.time()) + 600,
                 kind="adult-preview-img",
             )
-            assert (await client.get(f"/api/vault/x/preview/img/{off_img}")).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/img/{off_img}")
+            ).status_code == 404
 
             # Redirect to loopback 127.0.0.1 -> blocked (404)
             redir_page = "https://forum-vault.example/forum/viewtopic.php?t=888"
-            responses[redir_page] = httpx.Response(302, headers={"Location": "http://127.0.0.1/admin"})
+            responses[redir_page] = httpx.Response(
+                302, headers={"Location": "http://127.0.0.1/admin"}
+            )
             redir_tok = create_preview_token(
-                {"indexer": "ForumVault", "info_url": redir_page, "sub": settings.ADMIN_USERNAME},
+                {
+                    "indexer": "ForumVault",
+                    "info_url": redir_page,
+                    "sub": settings.ADMIN_USERNAME,
+                },
                 vault_exp=int(time.time()) + 600,
             )
-            assert (await client.get(f"/api/vault/x/preview/{redir_tok}")).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/{redir_tok}")
+            ).status_code == 404
 
             # Private DNS resolution rejected (404)
-            monkeypatch.setattr("backend.app.services.url_safety.socket.getaddrinfo", _dns_private)
+            monkeypatch.setattr(
+                "backend.app.services.url_safety.socket.getaddrinfo", _dns_private
+            )
             dns_page = "https://forum-vault.example/forum/viewtopic.php?t=999"
             responses[dns_page] = httpx.Response(200, text="<html></html>")
             dns_tok = create_preview_token(
-                {"indexer": "ForumVault", "info_url": dns_page, "sub": settings.ADMIN_USERNAME},
+                {
+                    "indexer": "ForumVault",
+                    "info_url": dns_page,
+                    "sub": settings.ADMIN_USERNAME,
+                },
                 vault_exp=int(time.time()) + 600,
             )
-            assert (await client.get(f"/api/vault/x/preview/{dns_tok}")).status_code == 404
+            assert (
+                await client.get(f"/api/vault/x/preview/{dns_tok}")
+            ).status_code == 404
     finally:
         await mocked_client.aclose()
 
@@ -543,7 +723,9 @@ async def test_preview_rate_limit_429_and_no_sensitive_logs(monkeypatch, caplog)
 
     monkeypatch.setattr(
         "backend.app.services.url_safety.socket.getaddrinfo",
-        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+        lambda host, port, type=0: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))
+        ],
     )
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -570,22 +752,37 @@ async def test_preview_rate_limit_429_and_no_sensitive_logs(monkeypatch, caplog)
 
     try:
         with caplog.at_level(logging.INFO, logger="muuvies.adult_preview"):
-            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
                 assert (
                     await client.post(
                         "/api/auth/login",
-                        json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+                        json={
+                            "username": settings.ADMIN_USERNAME,
+                            "password": settings.ADMIN_PASSWORD,
+                        },
                     )
                 ).status_code == 200
-                assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
+                assert (
+                    await client.post(
+                        "/api/vault/unlock", json={"pin": settings.VAULT_PIN}
+                    )
+                ).status_code == 200
 
                 # Re-opening an already-cached preview must not consume the rate-limit budget
                 for _ in range(3):
-                    assert (await client.get(f"/api/vault/x/preview/{tokens[0]}")).status_code == 200
+                    assert (
+                        await client.get(f"/api/vault/x/preview/{tokens[0]}")
+                    ).status_code == 200
 
                 for tok in tokens[1:30]:
-                    assert (await client.get(f"/api/vault/x/preview/{tok}")).status_code == 200
-                assert (await client.get(f"/api/vault/x/preview/{tokens[30]}")).status_code == 429
+                    assert (
+                        await client.get(f"/api/vault/x/preview/{tok}")
+                    ).status_code == 200
+                assert (
+                    await client.get(f"/api/vault/x/preview/{tokens[30]}")
+                ).status_code == 429
     finally:
         await mocked_client.aclose()
 
@@ -606,11 +803,16 @@ async def test_adult_grab_skips_cross_seed_and_blocks_whisparr_route(monkeypatch
     cs_mock = AsyncMock(return_value=True)
     monkeypatch.setattr(grab_router.cross_seed_client, "trigger_search", cs_mock)
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         assert (
             await client.post(
                 "/api/auth/login",
-                json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+                json={
+                    "username": settings.ADMIN_USERNAME,
+                    "password": settings.ADMIN_PASSWORD,
+                },
             )
         ).status_code == 200
 
@@ -627,7 +829,9 @@ async def test_adult_grab_skips_cross_seed_and_blocks_whisparr_route(monkeypatch
         )
         assert locked_arr.status_code == 404
 
-        assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
+        assert (
+            await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
+        ).status_code == 200
 
         # Unlocked vault -> /api/grab/arr on adult is rejected (400; qBittorrent-only)
         adult_arr = await client.post(
@@ -673,11 +877,15 @@ async def test_adult_grab_skips_cross_seed_and_blocks_whisparr_route(monkeypatch
         cs_mock.assert_awaited_once_with(info_hash="e" * 40)
 
 
-def test_parser_fallback_on_disallowed_attr_and_preserves_upgraded_cover_role(monkeypatch):
+def test_parser_fallback_on_disallowed_attr_and_preserves_upgraded_cover_role(
+    monkeypatch,
+):
     """Fallback to allowlisted src when data-full is disallowed, and preserve cover role after link upgrade."""
     monkeypatch.setattr(settings, "ADULT_PREVIEW_SOURCES_JSON", _TEST_PREVIEW_SOURCES)
     monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_HOSTS", _TEST_IMAGE_HOSTS)
-    monkeypatch.setattr(settings, "ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS", _TEST_IMAGE_SUBDOMAIN_HOSTS)
+    monkeypatch.setattr(
+        settings, "ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS", _TEST_IMAGE_SUBDOMAIN_HOSTS
+    )
     ap_svc.clear_preview_caches()
 
     bb_html = (
@@ -685,12 +893,13 @@ def test_parser_fallback_on_disallowed_attr_and_preserves_upgraded_cover_role(mo
         '<img data-full="https://evil-outside.example/full.jpg" src="https://cdn-shots.example/1s/s1.jpg">'
         "</div>"
     )
-    bb_res = ap_svc.parse_bbcode_preview_images(bb_html, "https://forum-vault.example/thread-1.html")
+    bb_res = ap_svc.parse_bbcode_preview_images(
+        bb_html, "https://forum-vault.example/thread-1.html"
+    )
     assert [img["url"] for img in bb_res] == ["https://cdn-shots.example/1s/s1.jpg"]
 
     shot_tags = "".join(
-        f'<img src="https://cdn-shots.example/1s/s{i}.jpg">'
-        for i in range(1, 6)
+        f'<img src="https://cdn-shots.example/1s/s{i}.jpg">' for i in range(1, 6)
     )
     gal_html = (
         f"<div>{shot_tags}"
@@ -704,35 +913,70 @@ def test_parser_fallback_on_disallowed_attr_and_preserves_upgraded_cover_role(mo
         cover_hint="cdn-cover.example/p/",
         shot_hint="cdn-shots.example/1s/",
     )
-    assert gal_res[0] == {"url": "https://cdn-cover.example/full/c01.jpg", "role": "cover"}
+    assert gal_res[0] == {
+        "url": "https://cdn-cover.example/full/c01.jpg",
+        "role": "cover",
+    }
     assert len(gal_res) == 5
 
 
 def test_viewer_host_allowlist_fail_closed_subdomain_and_privacy_scrub(monkeypatch):
     # Both unset -> fail closed
-    assert ap_svc.is_allowed_viewer_url("https://viewer-exact.example/img-1.html") is False
-    assert ap_svc.is_allowed_viewer_url("https://img.trafficimage.club/image/DgFpB") is False
+    assert (
+        ap_svc.is_allowed_viewer_url("https://viewer-exact.example/img-1.html") is False
+    )
+    assert (
+        ap_svc.is_allowed_viewer_url("https://img.trafficimage.club/image/DgFpB")
+        is False
+    )
 
     monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
-    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS", "trafficimage.club")
+    monkeypatch.setattr(
+        settings, "ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS", "trafficimage.club"
+    )
 
-    assert ap_svc.is_allowed_viewer_url("https://viewer-exact.example/img-1.html") is True
-    assert ap_svc.is_allowed_viewer_url("https://sub.viewer-exact.example/img-1.html") is False
-    assert ap_svc.is_allowed_viewer_url("https://trafficimage.club/image/HymDPV") is True
-    assert ap_svc.is_allowed_viewer_url("https://img.trafficimage.club/image/DgFpB") is True
-    assert ap_svc.is_allowed_viewer_url("https://eviltrafficimage.club/image/DgFpB") is False
+    assert (
+        ap_svc.is_allowed_viewer_url("https://viewer-exact.example/img-1.html") is True
+    )
+    assert (
+        ap_svc.is_allowed_viewer_url("https://sub.viewer-exact.example/img-1.html")
+        is False
+    )
+    assert (
+        ap_svc.is_allowed_viewer_url("https://trafficimage.club/image/HymDPV") is True
+    )
+    assert (
+        ap_svc.is_allowed_viewer_url("https://img.trafficimage.club/image/DgFpB")
+        is True
+    )
+    assert (
+        ap_svc.is_allowed_viewer_url("https://eviltrafficimage.club/image/DgFpB")
+        is False
+    )
 
     privacy_hosts = ap_svc.get_preview_privacy_hosts()
     assert "viewer-exact.example" in privacy_hosts
     assert "trafficimage.club" in privacy_hosts
 
     event = {
-        "request": {"url": "https://media.example.com/api/search", "data": {"query": "Dune", "category": "Movies"}},
+        "request": {
+            "url": "https://media.example.com/api/search",
+            "data": {"query": "Dune", "category": "Movies"},
+        },
         "breadcrumbs": {
             "values": [
-                {"category": "httplib", "data": {"url": "https://viewer-exact.example/img-1.html"}},
-                {"category": "httplib", "data": {"url": "https://img.trafficimage.club/image/DgFpB"}},
-                {"category": "httplib", "data": {"url": "https://api.themoviedb.org/3/movie/1"}},
+                {
+                    "category": "httplib",
+                    "data": {"url": "https://viewer-exact.example/img-1.html"},
+                },
+                {
+                    "category": "httplib",
+                    "data": {"url": "https://img.trafficimage.club/image/DgFpB"},
+                },
+                {
+                    "category": "httplib",
+                    "data": {"url": "https://api.themoviedb.org/3/movie/1"},
+                },
             ]
         },
     }
@@ -746,10 +990,14 @@ def test_viewer_host_allowlist_fail_closed_subdomain_and_privacy_scrub(monkeypat
 @pytest.mark.asyncio
 async def test_viewer_page_resolution_og_img_fallback_ssrf_cache_and_cap(monkeypatch):
     monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
-    monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS", "trafficimage.club")
+    monkeypatch.setattr(
+        settings, "ADULT_PREVIEW_VIEWER_SUBDOMAIN_HOSTS", "trafficimage.club"
+    )
     monkeypatch.setattr(
         "backend.app.services.url_safety.socket.getaddrinfo",
-        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+        lambda host, port, type=0: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))
+        ],
     )
 
     from backend.app.services import http_clients as hc
@@ -858,7 +1106,9 @@ async def test_viewer_page_resolution_og_img_fallback_ssrf_cache_and_cap(monkeyp
             info_url=page_url_2,
             session_key="viewer-sess",
         )
-        assert imgs2 == [{"url": "https://i1.img-host.example/big/og1.jpg", "role": "cover"}]
+        assert imgs2 == [
+            {"url": "https://i1.img-host.example/big/og1.jpg", "role": "cover"}
+        ]
         assert fetch_counts["https://viewer-exact.example/img-og1.html"] == 1
 
         # Cap at MAX_PREVIEW_IMAGES (5): 7 distinct viewer links -> only 5 fetched & returned
@@ -880,7 +1130,13 @@ async def test_viewer_page_resolution_og_img_fallback_ssrf_cache_and_cap(monkeyp
             session_key="viewer-sess",
         )
         assert len(cap_imgs) == 5
-        assert [x["role"] for x in cap_imgs] == ["cover", "shot", "shot", "shot", "shot"]
+        assert [x["role"] for x in cap_imgs] == [
+            "cover",
+            "shot",
+            "shot",
+            "shot",
+            "shot",
+        ]
         assert "https://viewer-exact.example/cap-6.html" not in fetch_counts
         assert "https://viewer-exact.example/cap-7.html" not in fetch_counts
     finally:
@@ -890,7 +1146,12 @@ async def test_viewer_page_resolution_og_img_fallback_ssrf_cache_and_cap(monkeyp
 def test_coderabbit_fixes_non_finite_dims_logo_og_fallback_and_href_cover_hint():
     assert ap_svc._parse_html_dim("inf") == 0
     assert ap_svc._parse_html_dim("nan") == 0
-    assert ap_svc._max_srcset_width("https://cdn-shots.example/a.jpg infw, https://cdn-shots.example/b.jpg 640w") == 640
+    assert (
+        ap_svc._max_srcset_width(
+            "https://cdn-shots.example/a.jpg infw, https://cdn-shots.example/b.jpg 640w"
+        )
+        == 640
+    )
 
     # Allowlisted logo og:image should be skipped so largest real <img> fallback wins.
     logo_og_html = """
@@ -899,12 +1160,14 @@ def test_coderabbit_fixes_non_finite_dims_logo_og_fallback_and_href_cover_hint()
       <body><img src="https://cdn-shots.example/full/real_shot.jpg" width="1280" height="720" /></body>
     </html>
     """
-    assert ap_svc.parse_viewer_page_image(logo_og_html, "https://viewer-exact.example/v1") == (
-        "https://cdn-shots.example/full/real_shot.jpg"
-    )
+    assert ap_svc.parse_viewer_page_image(
+        logo_og_html, "https://viewer-exact.example/v1"
+    ) == ("https://cdn-shots.example/full/real_shot.jpg")
 
     # Enclosing href matching cover_hint keeps cover role even when data-full wins.
-    shot_tags = "".join(f'<img src="https://cdn-shots.example/1s/s{i}.jpg">' for i in range(1, 6))
+    shot_tags = "".join(
+        f'<img src="https://cdn-shots.example/1s/s{i}.jpg">' for i in range(1, 6)
+    )
     href_cover_html = (
         f"<div>{shot_tags}"
         '<a href="https://cdn-cover.example/p/c01.jpg">'
@@ -919,7 +1182,10 @@ def test_coderabbit_fixes_non_finite_dims_logo_og_fallback_and_href_cover_hint()
     )
     assert len(res) == 5
     assert res[0]["role"] == "cover"
-    assert res[0]["url"] in ("https://cdn-cover.example/p/c01.jpg", "https://cdn-shots.example/big/c01_full.jpg")
+    assert res[0]["url"] in (
+        "https://cdn-cover.example/p/c01.jpg",
+        "https://cdn-shots.example/big/c01_full.jpg",
+    )
 
 
 @pytest.mark.asyncio
@@ -952,7 +1218,9 @@ async def test_verify_connected_peer_blocks_dns_rebound_internal_ip(monkeypatch)
         def __init__(self, stream):
             self._stream = stream
 
-        async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        async def connect_tcp(
+            self, host, port, timeout=None, local_address=None, socket_options=None
+        ):
             return self._stream
 
         async def connect_unix_socket(self, path, timeout=None, socket_options=None):
@@ -964,11 +1232,15 @@ async def test_verify_connected_peer_blocks_dns_rebound_internal_ip(monkeypatch)
     # Transport-level check closes private peer stream before any request bytes are written
     monkeypatch.setattr(
         "backend.app.services.url_safety.socket.getaddrinfo",
-        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+        lambda host, port, type=0: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))
+        ],
     )
     monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
     transport = httpx.AsyncHTTPTransport(http2=False, trust_env=False)
-    transport._pool._network_backend = hc._SSRFSafeNetworkBackend(_FakeBackend(priv_stream))
+    transport._pool._network_backend = hc._SSRFSafeNetworkBackend(
+        _FakeBackend(priv_stream)
+    )
     client = hc._build_preview_client(transport=transport)
     monkeypatch.setattr(ap_svc, "get_preview_client", lambda: client)
 
@@ -993,8 +1265,12 @@ async def test_verify_connected_peer_blocks_dns_rebound_internal_ip(monkeypatch)
 
     # Response-level helper also remains covered
     with pytest.raises(ap_svc.PreviewBlockedError):
-        ap_svc._verify_connected_peer(httpx.Response(200, extensions={"network_stream": priv_stream}))
-    ap_svc._verify_connected_peer(httpx.Response(200, extensions={"network_stream": pub_stream}))
+        ap_svc._verify_connected_peer(
+            httpx.Response(200, extensions={"network_stream": priv_stream})
+        )
+    ap_svc._verify_connected_peer(
+        httpx.Response(200, extensions={"network_stream": pub_stream})
+    )
 
 
 @pytest.mark.asyncio
@@ -1005,7 +1281,9 @@ async def test_fetch_bounded_enforces_overall_asyncio_deadline(monkeypatch):
     monkeypatch.setattr(settings, "ADULT_PREVIEW_VIEWER_HOSTS", "viewer-exact.example")
     monkeypatch.setattr(
         "backend.app.services.url_safety.socket.getaddrinfo",
-        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+        lambda host, port, type=0: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))
+        ],
     )
 
     cancelled = False

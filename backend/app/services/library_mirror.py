@@ -11,7 +11,11 @@ from typing import Any, Dict, List, Optional, Sequence
 from sqlalchemy import text
 
 from backend.app.database import engine
-from backend.app.services.arr_client import radarr_client, sonarr_client, whisparr_client
+from backend.app.services.arr_client import (
+    radarr_client,
+    sonarr_client,
+    whisparr_client,
+)
 from backend.app.services.search_scoring import _normalize_title
 
 logger = logging.getLogger("muuvies.library_mirror")
@@ -20,15 +24,66 @@ _SCHEMA_READY = False
 _SYNC_LOCK = asyncio.Lock()
 
 # Release noise words ignored when extracting FTS5 search terms from torrent titles
-_NOISE_TOKENS = frozenset({
-    "2160p", "1080p", "720p", "480p", "4k", "uhd", "fhd", "hd",
-    "remux", "bluray", "bdrip", "brrip", "web", "webdl", "webrip", "hdtv",
-    "x264", "x265", "h264", "h265", "hevc", "avc", "av1", "10bit",
-    "hdr", "hdr10", "hdr10plus", "dovi", "dolby", "vision", "dv",
-    "atmos", "truehd", "dts", "dtshd", "aac", "ac3", "eac3", "ddp5", "dd5", "flac",
-    "proper", "repack", "extended", "unrated", "directors", "cut", "edition",
-    "multi", "dual", "audio", "sub", "subs", "mkv", "mp4", "avi",
-})
+_NOISE_TOKENS = frozenset(
+    {
+        "2160p",
+        "1080p",
+        "720p",
+        "480p",
+        "4k",
+        "uhd",
+        "fhd",
+        "hd",
+        "remux",
+        "bluray",
+        "bdrip",
+        "brrip",
+        "web",
+        "webdl",
+        "webrip",
+        "hdtv",
+        "x264",
+        "x265",
+        "h264",
+        "h265",
+        "hevc",
+        "avc",
+        "av1",
+        "10bit",
+        "hdr",
+        "hdr10",
+        "hdr10plus",
+        "dovi",
+        "dolby",
+        "vision",
+        "dv",
+        "atmos",
+        "truehd",
+        "dts",
+        "dtshd",
+        "aac",
+        "ac3",
+        "eac3",
+        "ddp5",
+        "dd5",
+        "flac",
+        "proper",
+        "repack",
+        "extended",
+        "unrated",
+        "directors",
+        "cut",
+        "edition",
+        "multi",
+        "dual",
+        "audio",
+        "sub",
+        "subs",
+        "mkv",
+        "mp4",
+        "avi",
+    }
+)
 
 
 async def ensure_library_mirror_schema(force: bool = False) -> None:
@@ -57,13 +112,24 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
                 """
             )
         )
-        cols = [r[1] for r in (await conn.execute(text("PRAGMA table_info(library_items)"))).fetchall()]
+        cols = [
+            r[1]
+            for r in (
+                await conn.execute(text("PRAGMA table_info(library_items)"))
+            ).fetchall()
+        ]
         if "file_path" not in cols:
-            await conn.execute(text("ALTER TABLE library_items ADD COLUMN file_path TEXT DEFAULT ''"))
+            await conn.execute(
+                text("ALTER TABLE library_items ADD COLUMN file_path TEXT DEFAULT ''")
+            )
         if "size_bytes" not in cols:
-            await conn.execute(text("ALTER TABLE library_items ADD COLUMN size_bytes BIGINT DEFAULT 0"))
+            await conn.execute(
+                text("ALTER TABLE library_items ADD COLUMN size_bytes BIGINT DEFAULT 0")
+            )
         await conn.execute(
-            text("CREATE INDEX IF NOT EXISTS ix_library_items_service ON library_items (service)")
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_library_items_service ON library_items (service)"
+            )
         )
         await conn.execute(
             text(
@@ -91,7 +157,9 @@ def reset_schema_flag() -> None:
     _SCHEMA_READY = False
 
 
-async def replace_service_library_items(service: str, items: List[Dict[str, Any]]) -> int:
+async def replace_service_library_items(
+    service: str, items: List[Dict[str, Any]]
+) -> int:
     """Replace all mirrored library rows for one *arr service and rebuild the FTS5 index."""
     await ensure_library_mirror_schema()
     svc = service.strip().lower()
@@ -105,23 +173,34 @@ async def replace_service_library_items(service: str, items: List[Dict[str, Any]
         ext_id = it.get("id")
         if ext_id is None:
             ext_id = idx + 1
-        clean_title = str(it.get("clean_title") or re.sub(r"[^a-zA-Z0-9]", "", title.lower()))
-        size_val = it.get("size_bytes") or it.get("sizeOnDisk") or (it.get("statistics") or {}).get("sizeOnDisk") or 0
-        rows.append({
-            "service": svc,
-            "external_id": int(ext_id),
-            "title": title,
-            "clean_title": clean_title,
-            "year": int(it.get("year") or 0),
-            "has_file": 1 if it.get("has_file") else 0,
-            "monitored": 1 if it.get("monitored", True) else 0,
-            "file_path": str(it.get("file_path") or ""),
-            "size_bytes": int(size_val or 0),
-            "updated_at": now,
-        })
+        clean_title = str(
+            it.get("clean_title") or re.sub(r"[^a-zA-Z0-9]", "", title.lower())
+        )
+        size_val = (
+            it.get("size_bytes")
+            or it.get("sizeOnDisk")
+            or (it.get("statistics") or {}).get("sizeOnDisk")
+            or 0
+        )
+        rows.append(
+            {
+                "service": svc,
+                "external_id": int(ext_id),
+                "title": title,
+                "clean_title": clean_title,
+                "year": int(it.get("year") or 0),
+                "has_file": 1 if it.get("has_file") else 0,
+                "monitored": 1 if it.get("monitored", True) else 0,
+                "file_path": str(it.get("file_path") or ""),
+                "size_bytes": int(size_val or 0),
+                "updated_at": now,
+            }
+        )
 
     async with engine.begin() as conn:
-        await conn.execute(text("DELETE FROM library_items WHERE service = :svc"), {"svc": svc})
+        await conn.execute(
+            text("DELETE FROM library_items WHERE service = :svc"), {"svc": svc}
+        )
         if rows:
             await conn.execute(
                 text(
@@ -134,11 +213,15 @@ async def replace_service_library_items(service: str, items: List[Dict[str, Any]
                 ),
                 rows,
             )
-        await conn.execute(text("INSERT INTO library_items_fts(library_items_fts) VALUES('rebuild')"))
+        await conn.execute(
+            text("INSERT INTO library_items_fts(library_items_fts) VALUES('rebuild')")
+        )
     return len(rows)
 
 
-async def update_library_item_file_path(service: str, external_id: int, file_path: str) -> None:
+async def update_library_item_file_path(
+    service: str, external_id: int, file_path: str
+) -> None:
     """Persist an on-demand resolved media file_path back into library_items."""
     await ensure_library_mirror_schema()
     async with engine.begin() as conn:
@@ -147,7 +230,12 @@ async def update_library_item_file_path(service: str, external_id: int, file_pat
                 "UPDATE library_items SET file_path = :fp, has_file = 1, updated_at = :ts "
                 "WHERE service = :svc AND external_id = :ext"
             ),
-            {"fp": file_path, "ts": time.time(), "svc": service.strip().lower(), "ext": int(external_id)},
+            {
+                "fp": file_path,
+                "ts": time.time(),
+                "svc": service.strip().lower(),
+                "ext": int(external_id),
+            },
         )
 
 
@@ -166,7 +254,9 @@ async def sync_library_mirror() -> Dict[str, int]:
             if isinstance(res, tuple):
                 ok, items = res
                 if ok:
-                    counts[svc_name] = await replace_service_library_items(svc_name, items)
+                    counts[svc_name] = await replace_service_library_items(
+                        svc_name, items
+                    )
         return counts
 
 
@@ -205,7 +295,9 @@ async def query_library_fts(
         return []
 
     fts_expr = " OR ".join(f'"{tok}"*' for tok in tokens)
-    allowed_services = ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
+    allowed_services = (
+        ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
+    )
     svc_placeholders = ", ".join(f"'{s}'" for s in allowed_services)
 
     sql = text(
@@ -242,10 +334,14 @@ async def query_library_fts(
     ]
 
 
-async def get_library_overview_from_mirror(vault_unlocked: bool = False) -> Dict[str, Any]:
+async def get_library_overview_from_mirror(
+    vault_unlocked: bool = False,
+) -> Dict[str, Any]:
     """Return Radarr/Sonarr/(Whisparr) items from the local SQLite mirror (<2ms)."""
     await ensure_library_mirror_schema()
-    allowed_services = ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
+    allowed_services = (
+        ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
+    )
     svc_placeholders = ", ".join(f"'{s}'" for s in allowed_services)
 
     async with engine.connect() as conn:
@@ -312,7 +408,9 @@ _SUGGEST_YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
 _SUGGEST_RES_RE = re.compile(r"\b(2160p|4k|uhd|1080p|720p)\b", re.IGNORECASE)
 
 
-def _extract_year_and_res(title: str, explicit_year: Any = None) -> tuple[Optional[int], Optional[str]]:
+def _extract_year_and_res(
+    title: str, explicit_year: Any = None
+) -> tuple[Optional[int], Optional[str]]:
     year: Optional[int] = None
     if isinstance(explicit_year, int) and explicit_year > 1900:
         year = explicit_year
@@ -341,7 +439,9 @@ async def suggest_local_prefix(
     await ensure_library_mirror_schema()
     tokens = [tok for tok in re.findall(r"[a-z0-9]+", norm_q) if tok][:8]
     like_pat = f"%{norm_q}%"
-    allowed_services = ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
+    allowed_services = (
+        ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
+    )
     svc_placeholders = ", ".join(f"'{s}'" for s in allowed_services)
 
     suggestions: List[Dict[str, Any]] = []
@@ -422,7 +522,11 @@ async def suggest_local_prefix(
                     LIMIT :limit
                     """
                 )
-                hist_rows = (await conn.execute(hist_sql, {"like_pat": like_pat, "limit": int(limit * 2)})).fetchall()
+                hist_rows = (
+                    await conn.execute(
+                        hist_sql, {"like_pat": like_pat, "limit": int(limit * 2)}
+                    )
+                ).fetchall()
                 for row in hist_rows:
                     _push(row[0], "history")
                     if len(suggestions) >= limit:
@@ -436,7 +540,9 @@ async def suggest_local_prefix(
 async def get_library_audit_rows(vault_unlocked: bool = False) -> List[Dict[str, Any]]:
     """Return mirrored library rows with file_path and size_bytes for duplicate/heavy-file audit."""
     await ensure_library_mirror_schema()
-    allowed_services = ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
+    allowed_services = (
+        ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
+    )
     svc_placeholders = ", ".join(f"'{s}'" for s in allowed_services)
     try:
         async with engine.connect() as conn:
@@ -480,4 +586,3 @@ async def run_library_sync_loop(interval_seconds: int = 600) -> None:
         except Exception as exc:
             logger.warning("Library mirror sync iteration failed: %s", exc)
         await asyncio.sleep(interval_seconds)
-

@@ -6,7 +6,11 @@ import httpx
 
 from backend.app.config import settings
 from backend.app.services.http_clients import get_search_client, get_telemetry_client
-from backend.app.services.torrent_stream import magnet_info_hash, normalize_info_hash, torrent_info_hash
+from backend.app.services.torrent_stream import (
+    magnet_info_hash,
+    normalize_info_hash,
+    torrent_info_hash,
+)
 from backend.app.services.url_safety import (
     MAX_REDIRECT_HOPS,
     MAX_TORRENT_BYTES,
@@ -27,7 +31,13 @@ class AddResult(tuple):
 
     info_hash: Optional[str]
 
-    def __new__(cls, ok: bool, error: Optional[str], status: int, info_hash: Optional[str] = None):
+    def __new__(
+        cls,
+        ok: bool,
+        error: Optional[str],
+        status: int,
+        info_hash: Optional[str] = None,
+    ):
         obj = super().__new__(cls, (ok, error, status))
         obj.info_hash = info_hash
         return obj
@@ -206,14 +216,19 @@ class QBittorrentClient:
         if cl_raw:
             try:
                 if int(cl_raw) > MAX_TORRENT_BYTES:
-                    logger.warning("Torrent payload exceeds size limit (%s bytes)", cl_raw)
+                    logger.warning(
+                        "Torrent payload exceeds size limit (%s bytes)", cl_raw
+                    )
                     return None
             except ValueError:
                 pass
         buf = bytearray()
         async for chunk in res.aiter_bytes(65536):
             if len(buf) + len(chunk) > MAX_TORRENT_BYTES:
-                logger.warning("Torrent stream exceeded %d-byte limit; aborting read", MAX_TORRENT_BYTES)
+                logger.warning(
+                    "Torrent stream exceeded %d-byte limit; aborting read",
+                    MAX_TORRENT_BYTES,
+                )
                 return None
             buf.extend(chunk)
         return bytes(buf)
@@ -235,10 +250,16 @@ class QBittorrentClient:
         """
         target = (urls or "").strip()
         if not target:
-            fallback = build_magnet_fallback(magnet_url=magnet_url, info_hash=info_hash, title=title)
+            fallback = build_magnet_fallback(
+                magnet_url=magnet_url, info_hash=info_hash, title=title
+            )
             if fallback:
                 return fallback, None, None
-            return None, None, "Prowlarr .torrent download failed (and no magnet/infoHash fallback available)."
+            return (
+                None,
+                None,
+                "Prowlarr .torrent download failed (and no magnet/infoHash fallback available).",
+            )
 
         if has_control_chars(target):
             return None, None, "Invalid control characters in download URL."
@@ -247,13 +268,19 @@ class QBittorrentClient:
             return target, None, None
 
         lower_target = target.lower()
-        if not (lower_target.startswith("http://") or lower_target.startswith("https://")):
+        if not (
+            lower_target.startswith("http://") or lower_target.startswith("https://")
+        ):
             return None, None, "Only http, https, or magnet download URLs are allowed."
 
         started_on_prowlarr = is_prowlarr_origin(target)
-        valid_init, reason = await validate_download_url(target, allow_prowlarr=started_on_prowlarr)
+        valid_init, reason = await validate_download_url(
+            target, allow_prowlarr=started_on_prowlarr
+        )
         if not valid_init:
-            logger.warning("Blocked unsafe download_url %s: %s", _redact_url(target), reason)
+            logger.warning(
+                "Blocked unsafe download_url %s: %s", _redact_url(target), reason
+            )
             return None, None, reason
 
         client = get_search_client()
@@ -282,7 +309,9 @@ class QBittorrentClient:
                                 else b""
                             )
                     else:
-                        res = await client.get(current_url, follow_redirects=False, timeout=dl_timeout)
+                        res = await client.get(
+                            current_url, follow_redirects=False, timeout=dl_timeout
+                        )
                         status_code = res.status_code
                         headers = res.headers
                         if status_code == 200:
@@ -290,13 +319,19 @@ class QBittorrentClient:
                             if cl_raw:
                                 try:
                                     if int(cl_raw) > MAX_TORRENT_BYTES:
-                                        logger.warning("Torrent payload exceeds size limit (%s bytes)", cl_raw)
+                                        logger.warning(
+                                            "Torrent payload exceeds size limit (%s bytes)",
+                                            cl_raw,
+                                        )
                                         break
                                 except ValueError:
                                     pass
                             raw_content = res.content or b""
                             if len(raw_content) > MAX_TORRENT_BYTES:
-                                logger.warning("Torrent payload exceeded %d-byte limit", MAX_TORRENT_BYTES)
+                                logger.warning(
+                                    "Torrent payload exceeded %d-byte limit",
+                                    MAX_TORRENT_BYTES,
+                                )
                                 break
                             body_bytes = raw_content
                         else:
@@ -307,12 +342,16 @@ class QBittorrentClient:
                         if not location:
                             break
                         if has_control_chars(location):
-                            blocked_redirect_reason = "Invalid control characters in redirect target."
+                            blocked_redirect_reason = (
+                                "Invalid control characters in redirect target."
+                            )
                             break
                         if location.lower().startswith("magnet:"):
                             return location, None, None
                         next_url = urljoin(current_url, location)
-                        stay_on_prowlarr = stay_on_prowlarr and is_prowlarr_origin(next_url)
+                        stay_on_prowlarr = stay_on_prowlarr and is_prowlarr_origin(
+                            next_url
+                        )
                         valid_hop, hop_reason = await validate_download_url(
                             next_url,
                             allow_prowlarr=stay_on_prowlarr,
@@ -340,7 +379,11 @@ class QBittorrentClient:
                         break
 
                     if status_code != 200:
-                        logger.warning("Failed to fetch .torrent from %s: HTTP %s", _redact_url(current_url), status_code)
+                        logger.warning(
+                            "Failed to fetch .torrent from %s: HTTP %s",
+                            _redact_url(current_url),
+                            status_code,
+                        )
                         if status_code >= 500:
                             retryable_failure = True
                     break
@@ -360,11 +403,20 @@ class QBittorrentClient:
             if not retryable_failure:
                 break
 
-        fallback = build_magnet_fallback(magnet_url=magnet_url, info_hash=info_hash, title=title)
+        fallback = build_magnet_fallback(
+            magnet_url=magnet_url, info_hash=info_hash, title=title
+        )
         if fallback:
-            logger.info("Using magnet fallback after Prowlarr .torrent failure for %s", title or _redact_url(current_url))
+            logger.info(
+                "Using magnet fallback after Prowlarr .torrent failure for %s",
+                title or _redact_url(current_url),
+            )
             return fallback, None, None
-        return None, None, "Prowlarr .torrent download failed (and no magnet/infoHash fallback available)."
+        return (
+            None,
+            None,
+            "Prowlarr .torrent download failed (and no magnet/infoHash fallback available).",
+        )
 
     async def add_torrent_with_status(
         self,
@@ -389,7 +441,14 @@ class QBittorrentClient:
             title=title,
         )
         if resolve_err or (not magnet_or_url and not torrent_bytes):
-            return AddResult(False, (resolve_err or "Prowlarr .torrent download failed (and no magnet/infoHash fallback available)."), 422)
+            return AddResult(
+                False,
+                (
+                    resolve_err
+                    or "Prowlarr .torrent download failed (and no magnet/infoHash fallback available)."
+                ),
+                422,
+            )
 
         added_hash = (
             (torrent_info_hash(torrent_bytes) if torrent_bytes else None)
@@ -416,7 +475,13 @@ class QBittorrentClient:
                         self._url("/api/v2/torrents/add"),
                         headers=self._headers(),
                         data=base_data,
-                        files={"torrents": ("release.torrent", torrent_bytes, "application/x-bittorrent")},
+                        files={
+                            "torrents": (
+                                "release.torrent",
+                                torrent_bytes,
+                                "application/x-bittorrent",
+                            )
+                        },
                         timeout=6.0,
                     )
                 else:
@@ -433,7 +498,11 @@ class QBittorrentClient:
                     continue
                 if res.status_code == 200 and "Fails" not in res.text:
                     return AddResult(True, None, 200, added_hash)
-                return AddResult(False, f"qBittorrent rejected torrent (HTTP {res.status_code}).", 502)
+                return AddResult(
+                    False,
+                    f"qBittorrent rejected torrent (HTTP {res.status_code}).",
+                    502,
+                )
             except Exception as exc:
                 logger.warning(
                     "qBittorrent /torrents/add failed: %s (%r)",
@@ -483,7 +552,9 @@ class QBittorrentClient:
         )
         return ok
 
-    async def get_queue(self, filter_status: str = "all", force_refresh: bool = False) -> List[Dict[str, Any]]:
+    async def get_queue(
+        self, filter_status: str = "all", force_refresh: bool = False
+    ) -> List[Dict[str, Any]]:
         """Returns active torrent queue items (micro-cached 2s)."""
         from backend.app.services.cache import queue_cache
 
@@ -514,12 +585,19 @@ class QBittorrentClient:
                 break
         return []
 
-    async def _get_json(self, path: str, params: Dict[str, str], timeout: float = 3.0) -> Any:
+    async def _get_json(
+        self, path: str, params: Dict[str, str], timeout: float = 3.0
+    ) -> Any:
         """GET a qBittorrent API path, re-logging in once on 403. Returns parsed JSON or None."""
         client = get_telemetry_client()
         for attempt in range(2):
             try:
-                res = await client.get(self._url(path), headers=self._headers(), params=params, timeout=timeout)
+                res = await client.get(
+                    self._url(path),
+                    headers=self._headers(),
+                    params=params,
+                    timeout=timeout,
+                )
                 if res.status_code == 403 and attempt == 0:
                     await self.login()
                     continue
@@ -531,11 +609,15 @@ class QBittorrentClient:
                 return None
         return None
 
-    async def _post(self, path: str, data: Dict[str, str], timeout: float = 4.0) -> bool:
+    async def _post(
+        self, path: str, data: Dict[str, str], timeout: float = 4.0
+    ) -> bool:
         client = get_search_client()
         for attempt in range(2):
             try:
-                res = await client.post(self._url(path), headers=self._headers(), data=data, timeout=timeout)
+                res = await client.post(
+                    self._url(path), headers=self._headers(), data=data, timeout=timeout
+                )
                 if res.status_code == 403 and attempt == 0:
                     await self.login()
                     continue
@@ -555,11 +637,15 @@ class QBittorrentClient:
         return rows if isinstance(rows, list) else []
 
     async def get_piece_states(self, torrent_hash: str) -> List[int]:
-        rows = await self._get_json("/api/v2/torrents/pieceStates", {"hash": torrent_hash}, timeout=4.0)
+        rows = await self._get_json(
+            "/api/v2/torrents/pieceStates", {"hash": torrent_hash}, timeout=4.0
+        )
         return [int(x) for x in rows] if isinstance(rows, list) else []
 
     async def get_torrent_properties(self, torrent_hash: str) -> Dict[str, Any]:
-        props = await self._get_json("/api/v2/torrents/properties", {"hash": torrent_hash})
+        props = await self._get_json(
+            "/api/v2/torrents/properties", {"hash": torrent_hash}
+        )
         return props if isinstance(props, dict) else {}
 
     async def enable_stream_mode(self, torrent_hash: str) -> Optional[Dict[str, Any]]:
@@ -573,15 +659,23 @@ class QBittorrentClient:
         if info is None:
             return None
         if not info.get("seq_dl"):
-            await self._post("/api/v2/torrents/toggleSequentialDownload", {"hashes": torrent_hash})
+            await self._post(
+                "/api/v2/torrents/toggleSequentialDownload", {"hashes": torrent_hash}
+            )
         if not info.get("f_l_piece_prio"):
-            await self._post("/api/v2/torrents/toggleFirstLastPiecePrio", {"hashes": torrent_hash})
+            await self._post(
+                "/api/v2/torrents/toggleFirstLastPiecePrio", {"hashes": torrent_hash}
+            )
         state = str(info.get("state") or "").lower()
-        if float(info.get("progress") or 0) < 1 and (state.startswith("paused") or state.startswith("stopped")):
+        if float(info.get("progress") or 0) < 1 and (
+            state.startswith("paused") or state.startswith("stopped")
+        ):
             await self.control_torrents("resume", [torrent_hash])
         return await self.get_torrent(torrent_hash) or info
 
-    async def control_torrents(self, action: str, hashes: List[str], delete_files: bool = False) -> bool:
+    async def control_torrents(
+        self, action: str, hashes: List[str], delete_files: bool = False
+    ) -> bool:
         """Performs action: pause, resume, or delete (supports qBittorrent v5 stop/start and v4 pause/resume)."""
         hashes_str = "|".join(hashes)
         client = get_search_client()
@@ -621,4 +715,3 @@ class QBittorrentClient:
 
 
 qb_client = QBittorrentClient()
-

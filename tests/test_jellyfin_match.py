@@ -38,20 +38,52 @@ def jellyfin(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_episode_lookup_requires_same_season_and_episode(jellyfin):
-    jellyfin([
-        {"Id": "e1", "Type": "Episode", "ParentIndexNumber": 2, "IndexNumber": 1, "Path": "/x/a.mkv"},
-        {"Id": "e4", "Type": "Episode", "ParentIndexNumber": 2, "IndexNumber": 4, "Path": "/x/b.mkv"},
-    ])
-    assert await streaming.resolve_jellyfin_id("Dexter Resurrection S02E04 Young Blood 1080p", "fb") == ("e4", True)
-    assert await streaming.resolve_jellyfin_id("Dexter Resurrection S02E09 1080p", "fb") == ("fb", False)
+    jellyfin(
+        [
+            {
+                "Id": "e1",
+                "Type": "Episode",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 1,
+                "Path": "/x/a.mkv",
+            },
+            {
+                "Id": "e4",
+                "Type": "Episode",
+                "ParentIndexNumber": 2,
+                "IndexNumber": 4,
+                "Path": "/x/b.mkv",
+            },
+        ]
+    )
+    assert await streaming.resolve_jellyfin_id(
+        "Dexter Resurrection S02E04 Young Blood 1080p", "fb"
+    ) == ("e4", True)
+    assert await streaming.resolve_jellyfin_id(
+        "Dexter Resurrection S02E09 1080p", "fb"
+    ) == ("fb", False)
 
 
 @pytest.mark.asyncio
 async def test_movie_lookup_checks_year_and_prefers_exact_path(jellyfin):
-    jellyfin([
-        {"Id": "old", "Type": "Movie", "ProductionYear": 1984, "Path": "/m/Dune (1984)/dune.mkv"},
-        {"Id": "new", "Type": "Movie", "ProductionYear": 2021, "Path": "/m/Dune (2021)/dune.2021.mkv"},
-    ])
+    jellyfin(
+        [
+            {
+                "Id": "old",
+                "Type": "Movie",
+                "ProductionYear": 1984,
+                "Path": "/m/Dune (1984)/dune.mkv",
+            },
+            {
+                "Id": "new",
+                "Type": "Movie",
+                "ProductionYear": 2021,
+                "Path": "/m/Dune (2021)/dune.2021.mkv",
+            },
+        ]
+    )
     assert await streaming.resolve_jellyfin_id("Dune 2021 2160p", "fb") == ("new", True)
     assert await streaming.resolve_jellyfin_id("Dune 1999 1080p", "fb") == ("fb", False)
-    assert await streaming.resolve_jellyfin_id("Dune", "fb", file_path="/m/Dune (1984)/dune.mkv") == ("old", True)
+    assert await streaming.resolve_jellyfin_id(
+        "Dune", "fb", file_path="/m/Dune (1984)/dune.mkv"
+    ) == ("old", True)

@@ -9,9 +9,20 @@ from pydantic import BaseModel, Field
 
 from backend.app.ai_assistant import ai_assistant
 from backend.app.routers._access import user_router
-from backend.app.security import check_vault_unlocked, get_current_session, require_admin
-from backend.app.services.arr_client import radarr_client, sonarr_client, whisparr_client
-from backend.app.services.watchdog import clear_watchdog_cache, collect_maintenance_status
+from backend.app.security import (
+    check_vault_unlocked,
+    get_current_session,
+    require_admin,
+)
+from backend.app.services.arr_client import (
+    radarr_client,
+    sonarr_client,
+    whisparr_client,
+)
+from backend.app.services.watchdog import (
+    clear_watchdog_cache,
+    collect_maintenance_status,
+)
 
 router = user_router(prefix="/api/maintenance", tags=["Maintenance & Watchdog"])
 
@@ -41,12 +52,10 @@ def _redact_maintenance_for_non_admin(report: Dict[str, Any]) -> Dict[str, Any]:
     """Strip internal filesystem paths and tracker announce URLs for non-admin callers."""
     redacted = dict(report)
     redacted["stalled_torrents"] = [
-        {**t, "tracker": ""}
-        for t in (report.get("stalled_torrents") or [])
+        {**t, "tracker": ""} for t in (report.get("stalled_torrents") or [])
     ]
     redacted["heavy_files"] = [
-        {**hf, "file_path": ""}
-        for hf in (report.get("heavy_files") or [])
+        {**hf, "file_path": ""} for hf in (report.get("heavy_files") or [])
     ]
     redacted["duplicates"] = [
         {
@@ -84,7 +93,10 @@ async def blacklist_and_research_queue_item(
     vault_unlocked = check_vault_unlocked(session)
     svc = payload.service.strip().lower()
     if svc not in _SERVICE_CLIENTS:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported service; expected radarr, sonarr, or whisparr.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported service; expected radarr, sonarr, or whisparr.",
+        )
     if svc == "whisparr" and not vault_unlocked:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -97,9 +109,16 @@ async def blacklist_and_research_queue_item(
 
     if payload.search_again and media_id is None and not episode_ids:
         queue_items = await client.get_queue()
-        matched = next((q for q in queue_items if int(q.get("id") or 0) == int(payload.queue_id)), None)
+        matched = next(
+            (q for q in queue_items if int(q.get("id") or 0) == int(payload.queue_id)),
+            None,
+        )
         if matched:
-            media_id = matched.get("movieId") if matched.get("movieId") is not None else matched.get("seriesId")
+            media_id = (
+                matched.get("movieId")
+                if matched.get("movieId") is not None
+                else matched.get("seriesId")
+            )
             if matched.get("episodeId") is not None:
                 episode_ids = [int(matched["episodeId"])]
 
@@ -109,7 +128,10 @@ async def blacklist_and_research_queue_item(
         blocklist=payload.blocklist,
     )
     if not deleted_ok:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=del_err or "Failed deleting *arr queue entry.")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=del_err or "Failed deleting *arr queue entry.",
+        )
 
     search_triggered = False
     search_msg: Optional[str] = None
@@ -126,7 +148,8 @@ async def blacklist_and_research_queue_item(
         "queue_id": payload.queue_id,
         "blocklisted": payload.blocklist,
         "search_triggered": search_triggered,
-        "message": search_msg or f"Blocklisted queue #{payload.queue_id} on {svc} and triggered replacement search.",
+        "message": search_msg
+        or f"Blocklisted queue #{payload.queue_id} on {svc} and triggered replacement search.",
     }
 
 
@@ -138,8 +161,12 @@ async def run_ai_maintenance_triage(
     """On-demand AI diagnostic explanation & action plan over current maintenance alerts."""
     vault_unlocked = check_vault_unlocked(session)
     req = payload or AiTriageRequest()
-    report = req.report if req.report is not None else await collect_maintenance_status(
-        vault_unlocked=vault_unlocked,
-        force_refresh=req.refresh,
+    report = (
+        req.report
+        if req.report is not None
+        else await collect_maintenance_status(
+            vault_unlocked=vault_unlocked,
+            force_refresh=req.refresh,
+        )
     )
     return await ai_assistant.diagnose_maintenance_issues(report)

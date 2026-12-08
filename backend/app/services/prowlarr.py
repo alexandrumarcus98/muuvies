@@ -7,16 +7,23 @@ import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from backend.app.config import settings
-from backend.app.services.adult_preview import canonical_preview_indexer, supports_poster_fallback
+from backend.app.services.adult_preview import (
+    canonical_preview_indexer,
+    supports_poster_fallback,
+)
 from backend.app.services.http_clients import get_search_client, get_telemetry_client
 from backend.app.services.qbittorrent import format_bytes
 from backend.app.services.search_scoring import matches_adult_marker
 
 logger = logging.getLogger("muuvies.prowlarr")
 
-_search_meta_var: ContextVar[Optional[Dict[str, Any]]] = ContextVar("prowlarr_search_meta", default=None)
+_search_meta_var: ContextVar[Optional[Dict[str, Any]]] = ContextVar(
+    "prowlarr_search_meta", default=None
+)
 _search_deep_var: ContextVar[bool] = ContextVar("prowlarr_search_deep", default=False)
-_request_failed_var: ContextVar[Optional[List[bool]]] = ContextVar("prowlarr_request_failed", default=None)
+_request_failed_var: ContextVar[Optional[List[bool]]] = ContextVar(
+    "prowlarr_request_failed", default=None
+)
 
 
 def _parse_iso_utc(raw: Any) -> Optional[datetime]:
@@ -43,6 +50,7 @@ def _is_slow_indexer(name: str) -> bool:
     low = name.lower()
     tokens = [tok.strip().lower() for tok in raw.split(",") if tok.strip()]
     return any(tok in low for tok in tokens)
+
 
 CATEGORY_MAP = {
     "Movies": [2000],
@@ -119,7 +127,9 @@ def _extract_standard_top_categories(indexer_obj: Dict[str, Any]) -> Set[int]:
 
 class ProwlarrClient:
     def __init__(self):
-        self._indexer_cache: Optional[Tuple[float, List[Tuple[int, str, Set[int]]]]] = None
+        self._indexer_cache: Optional[Tuple[float, List[Tuple[int, str, Set[int]]]]] = (
+            None
+        )
         self._disabled_cache: Optional[Tuple[float, Set[int]]] = None
         self._indexer_cache_ttl = 120.0
 
@@ -165,13 +175,21 @@ class ProwlarrClient:
         except Exception:
             return False, None, None
 
-    async def _get_enabled_indexers(self, categories: List[int]) -> List[Tuple[int, Set[int]]]:
+    async def _get_enabled_indexers(
+        self, categories: List[int]
+    ) -> List[Tuple[int, Set[int]]]:
         """Return enabled, non-backoff Prowlarr (indexer_id, supported_top_buckets)."""
         now = time.monotonic()
         disabled_ids: Set[int] = set()
-        if self._indexer_cache and (now - self._indexer_cache[0]) < self._indexer_cache_ttl:
+        if (
+            self._indexer_cache
+            and (now - self._indexer_cache[0]) < self._indexer_cache_ttl
+        ):
             entries = self._indexer_cache[1]
-            if self._disabled_cache and (now - self._disabled_cache[0]) < self._indexer_cache_ttl:
+            if (
+                self._disabled_cache
+                and (now - self._disabled_cache[0]) < self._indexer_cache_ttl
+            ):
                 disabled_ids = self._disabled_cache[1]
         else:
             entries = []
@@ -199,10 +217,15 @@ class ProwlarrClient:
                             idx_id = item.get("id")
                             if isinstance(idx_id, int):
                                 buckets = _extract_standard_top_categories(item)
-                                entries.append((idx_id, str(item.get("name") or idx_id), buckets))
+                                entries.append(
+                                    (idx_id, str(item.get("name") or idx_id), buckets)
+                                )
                         if entries:
                             self._indexer_cache = (now, entries)
-                if not isinstance(status_res, Exception) and status_res.status_code == 200:
+                if (
+                    not isinstance(status_res, Exception)
+                    and status_res.status_code == 200
+                ):
                     raw_status = status_res.json()
                     if isinstance(raw_status, list):
                         now_utc = datetime.now(timezone.utc)
@@ -211,13 +234,20 @@ class ProwlarrClient:
                                 continue
                             idx_id = st.get("indexerId")
                             disabled_till = _parse_iso_utc(st.get("disabledTill"))
-                            if isinstance(idx_id, int) and disabled_till is not None and disabled_till > now_utc:
+                            if (
+                                isinstance(idx_id, int)
+                                and disabled_till is not None
+                                and disabled_till > now_utc
+                            ):
                                 disabled_ids.add(idx_id)
                     self._disabled_cache = (now, disabled_ids)
                 elif self._disabled_cache:
                     disabled_ids = self._disabled_cache[1]
             except Exception as exc:
-                logger.debug("Prowlarr indexer list unavailable, falling back to aggregate search: %r", exc)
+                logger.debug(
+                    "Prowlarr indexer list unavailable, falling back to aggregate search: %r",
+                    exc,
+                )
                 if self._indexer_cache:
                     entries = self._indexer_cache[1]
                 if self._disabled_cache:
@@ -232,14 +262,22 @@ class ProwlarrClient:
             if (
                 not buckets
                 or (buckets & wanted)
-                or (include_adult_markers and (matches_adult_marker(name) or canonical_preview_indexer(name) is not None))
+                or (
+                    include_adult_markers
+                    and (
+                        matches_adult_marker(name)
+                        or canonical_preview_indexer(name) is not None
+                    )
+                )
             ):
                 matched.append((idx_id, set(buckets)))
         return matched
 
     async def _get_enabled_indexer_ids(self, categories: List[int]) -> List[int]:
         """Return enabled Prowlarr indexer IDs matching any requested category bucket."""
-        return [idx_id for idx_id, _buckets in await self._get_enabled_indexers(categories)]
+        return [
+            idx_id for idx_id, _buckets in await self._get_enabled_indexers(categories)
+        ]
 
     async def _fetch_search_items(
         self,
@@ -329,7 +367,12 @@ class ProwlarrClient:
             size = item.get("size", 0)
             seeders = item.get("seeders", 0) or 0
             leechers = item.get("leechers", 0) or 0
-            guid = item.get("guid") or item.get("infoHash") or item.get("downloadUrl") or item.get("title", "")
+            guid = (
+                item.get("guid")
+                or item.get("infoHash")
+                or item.get("downloadUrl")
+                or item.get("title", "")
+            )
             info_hash = item.get("infoHash")
 
             indexer_name = item.get("indexer", "Unknown")
@@ -352,9 +395,19 @@ class ProwlarrClient:
             if is_adult:
                 preview_indexer = canonical_preview_indexer(str(indexer_name))
                 if preview_indexer is not None:
-                    info_url = str(item.get("infoUrl") or item.get("info_url") or "").strip() or None
-                    poster_url = str(item.get("posterUrl") or item.get("poster_url") or "").strip() or None
-                    if info_url or (poster_url and supports_poster_fallback(preview_indexer)):
+                    info_url = (
+                        str(item.get("infoUrl") or item.get("info_url") or "").strip()
+                        or None
+                    )
+                    poster_url = (
+                        str(
+                            item.get("posterUrl") or item.get("poster_url") or ""
+                        ).strip()
+                        or None
+                    )
+                    if info_url or (
+                        poster_url and supports_poster_fallback(preview_indexer)
+                    ):
                         normalized["preview_indexer"] = preview_indexer
                         normalized["info_url"] = info_url
                         normalized["poster_url"] = poster_url
@@ -421,7 +474,9 @@ class ProwlarrClient:
         indexer_timings: Dict[str, int] = {}
         failed_indexers: List[str] = []
 
-        async def _bounded_fetch(idx_label: str, is_adult_idx: bool, **kwargs: Any) -> List[Dict[str, Any]]:
+        async def _bounded_fetch(
+            idx_label: str, is_adult_idx: bool, **kwargs: Any
+        ) -> List[Dict[str, Any]]:
             async with sem:
                 started = time.monotonic()
                 flag: List[bool] = []
@@ -432,7 +487,9 @@ class ProwlarrClient:
                     _request_failed_var.reset(tok)
                     elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
                     if vault_unlocked or not is_adult_idx:
-                        indexer_timings[idx_label] = max(indexer_timings.get(idx_label, 0), elapsed_ms)
+                        indexer_timings[idx_label] = max(
+                            indexer_timings.get(idx_label, 0), elapsed_ms
+                        )
                         if flag and idx_label not in failed_indexers:
                             failed_indexers.append(idx_label)
 
@@ -504,8 +561,12 @@ class ProwlarrClient:
         timed_out_indexers: List[str] = []
 
         if task_info:
-            remaining_deadline = max(0.05, deadline - (time.monotonic() - search_started))
-            done, pending = await asyncio.wait(task_info.keys(), timeout=remaining_deadline)
+            remaining_deadline = max(
+                0.05, deadline - (time.monotonic() - search_started)
+            )
+            done, pending = await asyncio.wait(
+                task_info.keys(), timeout=remaining_deadline
+            )
             for task in done:
                 idx_name, is_adult_idx = task_info[task]
                 try:
@@ -513,13 +574,17 @@ class ProwlarrClient:
                     if isinstance(batch, list):
                         merged.extend(batch)
                 except Exception:
-                    if (vault_unlocked or not is_adult_idx) and idx_name not in timed_out_indexers:
+                    if (
+                        vault_unlocked or not is_adult_idx
+                    ) and idx_name not in timed_out_indexers:
                         timed_out_indexers.append(idx_name)
 
             if pending:
                 for task in pending:
                     idx_name, is_adult_idx = task_info[task]
-                    if (vault_unlocked or not is_adult_idx) and idx_name not in timed_out_indexers:
+                    if (
+                        vault_unlocked or not is_adult_idx
+                    ) and idx_name not in timed_out_indexers:
                         timed_out_indexers.append(idx_name)
                     task.cancel()
                 await asyncio.gather(*pending, return_exceptions=True)
@@ -549,20 +614,45 @@ class ProwlarrClient:
     async def get_health_and_indexer_status(self) -> Dict[str, Any]:
         """Fetch Prowlarr indexer definitions, indexerstatus backoff records, and health warnings."""
         if not self.api_key or not self.base_url:
-            return {"reachable": False, "indexers": [], "statuses": [], "health": [], "error": "Not configured"}
+            return {
+                "reachable": False,
+                "indexers": [],
+                "statuses": [],
+                "health": [],
+                "error": "Not configured",
+            }
         client = get_telemetry_client()
         headers = self._get_headers()
         try:
             idx_res, status_res, health_res = await asyncio.gather(
                 client.get(self._url("/api/v1/indexer"), headers=headers, timeout=4.0),
-                client.get(self._url("/api/v1/indexerstatus"), headers=headers, timeout=4.0),
+                client.get(
+                    self._url("/api/v1/indexerstatus"), headers=headers, timeout=4.0
+                ),
                 client.get(self._url("/api/v1/health"), headers=headers, timeout=4.0),
                 return_exceptions=True,
             )
-            indexers = idx_res.json() if not isinstance(idx_res, Exception) and idx_res.status_code == 200 else []
-            statuses = status_res.json() if not isinstance(status_res, Exception) and status_res.status_code == 200 else []
-            health = health_res.json() if not isinstance(health_res, Exception) and health_res.status_code == 200 else []
-            reachable = not isinstance(idx_res, Exception) and getattr(idx_res, "status_code", 0) == 200
+            indexers = (
+                idx_res.json()
+                if not isinstance(idx_res, Exception) and idx_res.status_code == 200
+                else []
+            )
+            statuses = (
+                status_res.json()
+                if not isinstance(status_res, Exception)
+                and status_res.status_code == 200
+                else []
+            )
+            health = (
+                health_res.json()
+                if not isinstance(health_res, Exception)
+                and health_res.status_code == 200
+                else []
+            )
+            reachable = (
+                not isinstance(idx_res, Exception)
+                and getattr(idx_res, "status_code", 0) == 200
+            )
             return {
                 "reachable": reachable,
                 "indexers": indexers if isinstance(indexers, list) else [],
@@ -570,8 +660,13 @@ class ProwlarrClient:
                 "health": health if isinstance(health, list) else [],
             }
         except Exception as exc:
-            return {"reachable": False, "indexers": [], "statuses": [], "health": [], "error": str(exc)}
+            return {
+                "reachable": False,
+                "indexers": [],
+                "statuses": [],
+                "health": [],
+                "error": str(exc),
+            }
 
 
 prowlarr_client = ProwlarrClient()
-

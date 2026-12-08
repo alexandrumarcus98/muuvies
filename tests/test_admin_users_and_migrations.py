@@ -21,10 +21,22 @@ async def test_sqlite_migrations_set_user_version():
 async def test_admin_users_list_and_role_update():
     await init_db()
     async with AsyncSessionLocal() as db:
-        admin = (await db.execute(select(User).where(User.username == settings.ADMIN_USERNAME))).scalars().first()
+        admin = (
+            (
+                await db.execute(
+                    select(User).where(User.username == settings.ADMIN_USERNAME)
+                )
+            )
+            .scalars()
+            .first()
+        )
         assert admin is not None
 
-        std = (await db.execute(select(User).where(User.username == "alice_admin_test"))).scalars().first()
+        std = (
+            (await db.execute(select(User).where(User.username == "alice_admin_test")))
+            .scalars()
+            .first()
+        )
         if not std:
             std = User(
                 username="alice_admin_test",
@@ -39,17 +51,24 @@ async def test_admin_users_list_and_role_update():
             await db.refresh(std)
         std_id = int(std.id)
 
-    admin_tok = create_session_token(settings.ADMIN_USERNAME, role="admin", ver=int(admin.token_version or 1))
+    admin_tok = create_session_token(
+        settings.ADMIN_USERNAME, role="admin", ver=int(admin.token_version or 1)
+    )
     user_tok = create_session_token("alice_admin_test", role="user", ver=1)
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Non-admin must be rejected
-        r_forbid = await client.get("/api/admin/users", headers={"Cookie": f"{settings.COOKIE_NAME}={user_tok}"})
+        r_forbid = await client.get(
+            "/api/admin/users", headers={"Cookie": f"{settings.COOKIE_NAME}={user_tok}"}
+        )
         assert r_forbid.status_code == 403
 
         # Admin lists users
-        r_list = await client.get("/api/admin/users", headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"})
+        r_list = await client.get(
+            "/api/admin/users",
+            headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"},
+        )
         assert r_list.status_code == 200
         users = r_list.json()["users"]
         assert any(u["username"] == "alice_admin_test" for u in users)
@@ -72,4 +91,3 @@ async def test_admin_users_list_and_role_update():
             headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"},
         )
         assert r_self.status_code == 400
-

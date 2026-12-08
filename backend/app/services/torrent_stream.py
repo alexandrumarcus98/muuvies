@@ -20,22 +20,35 @@ PIECE_HAVE = 2
 _HEX40 = re.compile(r"\A[0-9a-fA-F]{40}\Z")
 _B32 = re.compile(r"\A[A-Z2-7]{32}\Z")
 
-VIDEO_EXTENSIONS = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts", ".m2ts", ".wmv", ".mpg", ".mpeg")
+VIDEO_EXTENSIONS = (
+    ".mkv",
+    ".mp4",
+    ".m4v",
+    ".avi",
+    ".mov",
+    ".webm",
+    ".ts",
+    ".m2ts",
+    ".wmv",
+    ".mpg",
+    ".mpeg",
+)
 
 
 # ---------------------------------------------------------------------------
 # Info-hash
 # ---------------------------------------------------------------------------
 
+
 def _bencode_end(data: bytes, i: int) -> int:
     """Return the index just past the bencoded value that starts at ``i``."""
-    c = data[i:i + 1]
+    c = data[i : i + 1]
     if c == b"i":
         j = data.index(b"e", i)
         return j + 1
     if c in (b"l", b"d"):
         i += 1
-        while data[i:i + 1] != b"e":
+        while data[i : i + 1] != b"e":
             i = _bencode_end(data, i)
         return i + 1
     if c.isdigit():
@@ -51,15 +64,15 @@ def torrent_info_hash(data: bytes) -> Optional[str]:
         if not data or data[:1] != b"d":
             return None
         i = 1
-        while data[i:i + 1] != b"e":
+        while data[i : i + 1] != b"e":
             key_end = _bencode_end(data, i)
             colon = data.index(b":", i)
-            key = data[colon + 1:key_end]
+            key = data[colon + 1 : key_end]
             value_end = _bencode_end(data, key_end)
             if key == b"info":
                 return hashlib.sha1(data[key_end:value_end]).hexdigest()
             i = value_end
-    except (ValueError, IndexError):
+    except ValueError, IndexError:
         return None
     return None
 
@@ -97,7 +110,10 @@ def normalize_info_hash(value: Optional[str]) -> Optional[str]:
 # Picking the file to play
 # ---------------------------------------------------------------------------
 
-def pick_stream_file(files: Sequence[Dict[str, Any]]) -> Optional[Tuple[int, Dict[str, Any]]]:
+
+def pick_stream_file(
+    files: Sequence[Dict[str, Any]],
+) -> Optional[Tuple[int, Dict[str, Any]]]:
     """Pick the main video in a torrent's file list (qBittorrent /torrents/files).
 
     Returns (position in torrent order, file entry): the largest non-sample video.
@@ -125,6 +141,7 @@ def file_offset(files: Sequence[Dict[str, Any]], pos: int) -> int:
 # ---------------------------------------------------------------------------
 # Piece maths
 # ---------------------------------------------------------------------------
+
 
 def available_end(
     start: int,
@@ -155,7 +172,9 @@ def available_end(
     return min(end, p * piece_size - offset - 1)
 
 
-def contiguous_fraction(size: int, offset: int, piece_size: int, piece_states: Sequence[int]) -> float:
+def contiguous_fraction(
+    size: int, offset: int, piece_size: int, piece_states: Sequence[int]
+) -> float:
     """Share of the file (0..1) that is playable from the start without a gap."""
     if size <= 0 or piece_size <= 0:
         return 0.0

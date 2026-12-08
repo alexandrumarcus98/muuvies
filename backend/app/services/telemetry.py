@@ -19,7 +19,9 @@ from backend.app.services.arr_client import (
 from backend.app.services.cross_seed import cross_seed_client
 
 
-async def probe_service(name: str, check_coro, url: str, launcher_url: str, protected: bool = False) -> ServiceStatus:
+async def probe_service(
+    name: str, check_coro, url: str, launcher_url: str, protected: bool = False
+) -> ServiceStatus:
     start = time.time()
     try:
         ok, ver, code = await check_coro()
@@ -44,24 +46,58 @@ async def probe_service(name: str, check_coro, url: str, launcher_url: str, prot
         )
 
 
-async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: bool = False) -> TelemetryResponse:
+async def _fetch_live_telemetry(
+    vault_unlocked: bool = False, include_infra: bool = False
+) -> TelemetryResponse:
     """include_infra adds the seedbox host and Jellyfin web URL; only pass it for admins."""
+
     # Service probes
     def _vis_url(raw_url: str) -> str:
         return raw_url if include_infra else ""
 
     tasks = [
-        probe_service("qBittorrent", qb_client.check_health, _vis_url(settings.QBITTORRENT_URL), _vis_url(settings.QBITTORRENT_URL)),
-        probe_service("Prowlarr", prowlarr_client.check_health, _vis_url(settings.PROWLARR_URL), _vis_url(settings.PROWLARR_URL)),
-        probe_service("Radarr", radarr_client.check_health, _vis_url(settings.RADARR_URL), _vis_url(settings.RADARR_URL)),
-        probe_service("Sonarr", sonarr_client.check_health, _vis_url(settings.SONARR_URL), _vis_url(settings.SONARR_URL)),
-        probe_service("cross-seed", cross_seed_client.check_health, _vis_url(settings.CROSS_SEED_URL), _vis_url(settings.CROSS_SEED_URL)),
+        probe_service(
+            "qBittorrent",
+            qb_client.check_health,
+            _vis_url(settings.QBITTORRENT_URL),
+            _vis_url(settings.QBITTORRENT_URL),
+        ),
+        probe_service(
+            "Prowlarr",
+            prowlarr_client.check_health,
+            _vis_url(settings.PROWLARR_URL),
+            _vis_url(settings.PROWLARR_URL),
+        ),
+        probe_service(
+            "Radarr",
+            radarr_client.check_health,
+            _vis_url(settings.RADARR_URL),
+            _vis_url(settings.RADARR_URL),
+        ),
+        probe_service(
+            "Sonarr",
+            sonarr_client.check_health,
+            _vis_url(settings.SONARR_URL),
+            _vis_url(settings.SONARR_URL),
+        ),
+        probe_service(
+            "cross-seed",
+            cross_seed_client.check_health,
+            _vis_url(settings.CROSS_SEED_URL),
+            _vis_url(settings.CROSS_SEED_URL),
+        ),
     ]
 
     # Whisparr probe only if vault unlocked
     if vault_unlocked:
         tasks.append(
-            probe_service("Whisparr", whisparr_client.check_health, _vis_url(settings.WHISPARR_URL), _vis_url(settings.WHISPARR_URL), protected=True)
+            probe_service(
+                "Whisparr",
+                whisparr_client.check_health,
+                _vis_url(settings.WHISPARR_URL),
+                _vis_url(settings.WHISPARR_URL),
+                protected=True,
+            )
         )
 
     # Metrics tasks
@@ -84,7 +120,8 @@ async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: boo
     if not vault_unlocked:
         # Same rule as /api/queue: "adult", "adult-*", or anything containing "xxx".
         active_queue = [
-            t for t in active_queue
+            t
+            for t in active_queue
             if not (
                 (cat := (t.get("category") or "").lower()) == "adult"
                 or cat.startswith("adult-")
@@ -107,10 +144,14 @@ async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: boo
         download_speed_formatted=format_speed(dl_speed),
         upload_speed_formatted=format_speed(up_speed),
         free_disk_space_bytes=free_disk_bytes,
-        free_disk_space_formatted=format_bytes(free_disk_bytes) if free_disk_bytes > 0 else "Seedbox",
+        free_disk_space_formatted=format_bytes(free_disk_bytes)
+        if free_disk_bytes > 0
+        else "Seedbox",
         seedbox_host=settings.SEEDBOX_HOST if include_infra else "",
         jellyfin_web_url=(
-            f"{settings.JELLYFIN_URL.rstrip('/')}/web/#/home" if include_infra and settings.JELLYFIN_URL else ""
+            f"{settings.JELLYFIN_URL.rstrip('/')}/web/#/home"
+            if include_infra and settings.JELLYFIN_URL
+            else ""
         ),
         vault_unlocked=vault_unlocked,
         active_torrents_count=len(active_queue),
@@ -141,4 +182,3 @@ async def get_live_telemetry(
     )
     telemetry_cache.set(cache_key, fresh)
     return fresh
-

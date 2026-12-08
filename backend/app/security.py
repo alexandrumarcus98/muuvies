@@ -95,13 +95,15 @@ def decode_session_token(token: str) -> Optional[dict]:
                 payload["vault_unlocked"] = False
                 payload["vault_exp"] = 0
         return payload
-    except (InvalidToken, Exception):
+    except InvalidToken, Exception:
         return None
 
 
 # Login Rate Limiting (In-Memory Sliding Window with Bounded Key Table)
 class LoginRateLimiter:
-    def __init__(self, max_attempts: int = 5, window_seconds: int = 300, max_keys: int = 4096):
+    def __init__(
+        self, max_attempts: int = 5, window_seconds: int = 300, max_keys: int = 4096
+    ):
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
         self.max_keys = max(1, int(max_keys))
@@ -137,8 +139,14 @@ class LoginRateLimiter:
     def record_failure(self, ip: str):
         now = time.time()
         existing = self.attempts.get(ip)
-        fresh = [t for t in existing if now - t < self.window_seconds] if existing else []
-        if not fresh and ip not in self.attempts and len(self.attempts) >= self.max_keys:
+        fresh = (
+            [t for t in existing if now - t < self.window_seconds] if existing else []
+        )
+        if (
+            not fresh
+            and ip not in self.attempts
+            and len(self.attempts) >= self.max_keys
+        ):
             self._prune_stale(now)
             while len(self.attempts) >= self.max_keys:
                 oldest_key = next(iter(self.attempts), None)
@@ -231,7 +239,9 @@ async def _validate_session_against_db(
     if not username:
         return None
 
-    stmt = select(User.is_active, User.token_version, User.role).where(User.username == username)
+    stmt = select(User.is_active, User.token_version, User.role).where(
+        User.username == username
+    )
     if db is not None:
         row = (await db.execute(stmt)).first()
     else:
@@ -311,8 +321,8 @@ def require_role(required_role: str):
                 detail=f"Access denied: requires '{required_role}' privileges.",
             )
         return session
+
     return _role_checker
 
 
 require_admin = require_role("admin")
-

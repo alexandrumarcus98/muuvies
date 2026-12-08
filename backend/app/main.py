@@ -17,10 +17,21 @@ from backend.app.database import init_db, AsyncSessionLocal, get_db
 from backend.app.middleware.api_guard import APIGuardMiddleware
 from backend.app.models import EncryptedSetting, User
 from backend.app.observability import init_sentry
-from backend.app.security import decode_session_token, decrypt_text, set_user_token_version
+from backend.app.security import (
+    decode_session_token,
+    decrypt_text,
+    set_user_token_version,
+)
 from backend.app.services.cache import run_catalogue_prewarm_loop
-from backend.app.services.http_clients import close_http_clients, get_preview_client, init_http_clients
-from backend.app.services.library_mirror import ensure_library_mirror_schema, run_library_sync_loop
+from backend.app.services.http_clients import (
+    close_http_clients,
+    get_preview_client,
+    init_http_clients,
+)
+from backend.app.services.library_mirror import (
+    ensure_library_mirror_schema,
+    run_library_sync_loop,
+)
 from backend.app.services.streaming import close_sftp_pool
 from backend.app.services.watchdog import run_watchdog_alert_loop
 from backend.app.routers import (
@@ -92,17 +103,34 @@ async def lifespan(app: FastAPI):
 
     # 3. Warn on insecure default secrets in production
     _startup_logger = logging.getLogger("muuvies.startup")
-    if "pytest" not in sys.modules and os.getenv("ENVIRONMENT", "").strip().lower() != "test":
+    if (
+        "pytest" not in sys.modules
+        and os.getenv("ENVIRONMENT", "").strip().lower() != "test"
+    ):
         if settings.SECRET_KEY.startswith("dev-secret-key"):
-            _startup_logger.warning("SECRET_KEY is using the default dev placeholder; set a strong SECRET_KEY in .env.")
+            _startup_logger.warning(
+                "SECRET_KEY is using the default dev placeholder; set a strong SECRET_KEY in .env."
+            )
         if settings.ADMIN_PASSWORD == "admin123":
-            _startup_logger.warning("ADMIN_PASSWORD is still set to default 'admin123'; rotate it in .env.")
+            _startup_logger.warning(
+                "ADMIN_PASSWORD is still set to default 'admin123'; rotate it in .env."
+            )
         if settings.VAULT_PIN == "1234":
-            _startup_logger.warning("VAULT_PIN is still set to default '1234'; rotate it in Settings or .env.")
+            _startup_logger.warning(
+                "VAULT_PIN is still set to default '1234'; rotate it in Settings or .env."
+            )
         if settings.QBITTORRENT_PASSWORD == "adminadmin":
-            _startup_logger.warning("QBITTORRENT_PASSWORD is still set to the default value; rotate it in Settings or .env.")
-        if settings.ALLOW_REGISTRATION and not settings.get_allowed_emails_set() and not (settings.REGISTRATION_INVITE_CODE or "").strip():
-            _startup_logger.warning("ALLOW_REGISTRATION is enabled without ALLOWED_EMAILS or REGISTRATION_INVITE_CODE.")
+            _startup_logger.warning(
+                "QBITTORRENT_PASSWORD is still set to the default value; rotate it in Settings or .env."
+            )
+        if (
+            settings.ALLOW_REGISTRATION
+            and not settings.get_allowed_emails_set()
+            and not (settings.REGISTRATION_INVITE_CODE or "").strip()
+        ):
+            _startup_logger.warning(
+                "ALLOW_REGISTRATION is enabled without ALLOWED_EMAILS or REGISTRATION_INVITE_CODE."
+            )
 
     # 3b. Optional Sentry observability (if SENTRY_DSN configured in .env or EncryptedSetting)
     if _should_enable_sentry():
@@ -117,9 +145,18 @@ async def lifespan(app: FastAPI):
     # 5. Ensure local SQLite FTS5 mirror schema & start background sync/prewarm loops
     await ensure_library_mirror_schema()
     sync_task = asyncio.create_task(run_library_sync_loop(interval_seconds=600))
-    prewarm_task = asyncio.create_task(run_catalogue_prewarm_loop(interval_seconds=3600, top_n=15))
-    is_test_run = "pytest" in sys.modules or os.getenv("ENVIRONMENT", "").strip().lower() == "test"
-    watchdog_task = None if is_test_run else asyncio.create_task(run_watchdog_alert_loop(interval_seconds=1800))
+    prewarm_task = asyncio.create_task(
+        run_catalogue_prewarm_loop(interval_seconds=3600, top_n=15)
+    )
+    is_test_run = (
+        "pytest" in sys.modules
+        or os.getenv("ENVIRONMENT", "").strip().lower() == "test"
+    )
+    watchdog_task = (
+        None
+        if is_test_run
+        else asyncio.create_task(run_watchdog_alert_loop(interval_seconds=1800))
+    )
 
     try:
         yield
@@ -151,12 +188,14 @@ _cors_origins = [
     f"https://media.{settings.DOMAIN}",
 ]
 if settings.DEBUG:
-    _cors_origins.extend([
-        "http://127.0.0.1:8888",
-        "http://localhost:8888",
-        f"http://{settings.DOMAIN}",
-        f"http://media.{settings.DOMAIN}",
-    ])
+    _cors_origins.extend(
+        [
+            "http://127.0.0.1:8888",
+            "http://localhost:8888",
+            f"http://{settings.DOMAIN}",
+            f"http://media.{settings.DOMAIN}",
+        ]
+    )
 
 app.add_middleware(APIGuardMiddleware)
 app.add_middleware(
@@ -237,7 +276,11 @@ async def _has_valid_active_session(request: Request, db: AsyncSession) -> bool:
 async def serve_hero_reel():
     """Serve runtime custom hero reel from DATA_DIR/media when present, else bundled reel."""
     override_file = Path(settings.DATA_DIR) / "media" / "hero-reel.mp4"
-    target = override_file if override_file.is_file() else (static_dir / "media" / "hero-reel.mp4")
+    target = (
+        override_file
+        if override_file.is_file()
+        else (static_dir / "media" / "hero-reel.mp4")
+    )
     if not target.is_file():
         return Response(status_code=status.HTTP_404_NOT_FOUND)
     return FileResponse(
@@ -247,11 +290,17 @@ async def serve_hero_reel():
     )
 
 
-@app.api_route("/media/hero-poster.jpg", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route(
+    "/media/hero-poster.jpg", methods=["GET", "HEAD"], include_in_schema=False
+)
 async def serve_hero_poster():
     """Serve runtime custom hero poster from DATA_DIR/media when present, else bundled poster."""
     override_file = Path(settings.DATA_DIR) / "media" / "hero-poster.jpg"
-    target = override_file if override_file.is_file() else (static_dir / "media" / "hero-poster.jpg")
+    target = (
+        override_file
+        if override_file.is_file()
+        else (static_dir / "media" / "hero-poster.jpg")
+    )
     if not target.is_file():
         return Response(status_code=status.HTTP_404_NOT_FOUND)
     return FileResponse(
@@ -268,11 +317,23 @@ _NO_STORE_HEADERS = {
 }
 
 
-@app.api_route("/login", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/register", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route(
+    "/login",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/register",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
 async def serve_login(request: Request, db: AsyncSession = Depends(get_db)):
     if await _has_valid_active_session(request, db):
-        return RedirectResponse(url="/", status_code=status.HTTP_302_FOUND, headers=_NO_STORE_HEADERS)
+        return RedirectResponse(
+            url="/", status_code=status.HTTP_302_FOUND, headers=_NO_STORE_HEADERS
+        )
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():
         return FileResponse(spa_index, headers=_NO_STORE_HEADERS)
@@ -282,7 +343,12 @@ async def serve_login(request: Request, db: AsyncSession = Depends(get_db)):
     return await serve_index()
 
 
-@app.api_route("/reset-password", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route(
+    "/reset-password",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
 async def serve_reset_password():
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():
@@ -293,12 +359,39 @@ async def serve_reset_password():
     return await serve_index()
 
 
-@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/search", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/downloads", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/maintenance", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/admin", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/settings", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route(
+    "/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False
+)
+@app.api_route(
+    "/search",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/downloads",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/maintenance",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/admin",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/settings",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
 async def serve_index():
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():
@@ -306,4 +399,6 @@ async def serve_index():
     index_file = static_dir / "index.html"
     if index_file.exists():
         return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
-    return HTMLResponse("<h1>Unified Media Search & Seedbox Control Plane API Running</h1>")
+    return HTMLResponse(
+        "<h1>Unified Media Search & Seedbox Control Plane API Running</h1>"
+    )

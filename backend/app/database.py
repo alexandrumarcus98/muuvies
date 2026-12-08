@@ -99,24 +99,56 @@ async def init_db() -> None:
             cols = {row[1] for row in res.fetchall()}
             if cols:
                 if "email" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(128)"))
+                    await conn.execute(
+                        text("ALTER TABLE users ADD COLUMN email VARCHAR(128)")
+                    )
                 if "role" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(32) DEFAULT 'user'"))
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE users ADD COLUMN role VARCHAR(32) DEFAULT 'user'"
+                        )
+                    )
                 if "is_active" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 1"))
+                    await conn.execute(
+                        text("ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 1")
+                    )
                 if "token_version" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1"))
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1"
+                        )
+                    )
                 if "email_verified_at" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN email_verified_at DATETIME"))
-                    await conn.execute(text("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE email_verified_at IS NULL"))
+                    await conn.execute(
+                        text("ALTER TABLE users ADD COLUMN email_verified_at DATETIME")
+                    )
+                    await conn.execute(
+                        text(
+                            "UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE email_verified_at IS NULL"
+                        )
+                    )
                 if "verification_token_hash" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN verification_token_hash VARCHAR(128)"))
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE users ADD COLUMN verification_token_hash VARCHAR(128)"
+                        )
+                    )
                 if "verification_expires_at" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN verification_expires_at DATETIME"))
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE users ADD COLUMN verification_expires_at DATETIME"
+                        )
+                    )
                 if "reset_token_hash" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN reset_token_hash VARCHAR(128)"))
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE users ADD COLUMN reset_token_hash VARCHAR(128)"
+                        )
+                    )
                 if "reset_expires_at" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN reset_expires_at DATETIME"))
+                    await conn.execute(
+                        text("ALTER TABLE users ADD COLUMN reset_expires_at DATETIME")
+                    )
         except Exception:
             pass
         try:
@@ -124,11 +156,21 @@ async def init_db() -> None:
             log_cols = {row[1] for row in res.fetchall()}
             if log_cols:
                 if "duration_ms" not in log_cols:
-                    await conn.execute(text("ALTER TABLE search_logs ADD COLUMN duration_ms INTEGER"))
+                    await conn.execute(
+                        text("ALTER TABLE search_logs ADD COLUMN duration_ms INTEGER")
+                    )
                 if "indexer_timings" not in log_cols:
-                    await conn.execute(text("ALTER TABLE search_logs ADD COLUMN indexer_timings TEXT NOT NULL DEFAULT '{}'"))
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE search_logs ADD COLUMN indexer_timings TEXT NOT NULL DEFAULT '{}'"
+                        )
+                    )
                 if "timed_out_indexers" not in log_cols:
-                    await conn.execute(text("ALTER TABLE search_logs ADD COLUMN timed_out_indexers TEXT NOT NULL DEFAULT '[]'"))
+                    await conn.execute(
+                        text(
+                            "ALTER TABLE search_logs ADD COLUMN timed_out_indexers TEXT NOT NULL DEFAULT '[]'"
+                        )
+                    )
         except Exception:
             pass
         await run_sqlite_migrations(conn)
@@ -142,6 +184,7 @@ async def init_db() -> None:
         admin_email = (settings.ADMIN_EMAIL or "").strip() or f"admin@{settings.DOMAIN}"
         if not user:
             from backend.app.models import utcnow
+
             pw_hash = hash_secret(settings.ADMIN_PASSWORD)
             pin_hash = hash_secret(settings.VAULT_PIN)
             admin = User(
@@ -159,6 +202,7 @@ async def init_db() -> None:
             updated = False
             if getattr(user, "email_verified_at", None) is None:
                 from backend.app.models import utcnow
+
                 user.email_verified_at = utcnow()
                 updated = True
             if not getattr(user, "email", None):
@@ -171,6 +215,7 @@ async def init_db() -> None:
                 user.is_active = True
                 updated = True
             from backend.app.security import verify_secret
+
             if not verify_secret(settings.ADMIN_PASSWORD, user.password_hash):
                 user.password_hash = hash_secret(settings.ADMIN_PASSWORD)
                 updated = True
@@ -179,4 +224,3 @@ async def init_db() -> None:
                 updated = True
             if updated:
                 await session.commit()
-

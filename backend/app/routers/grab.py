@@ -16,7 +16,11 @@ from backend.app.schemas import (
 )
 from backend.app.security import get_current_session, check_vault_unlocked
 from backend.app.services.qbittorrent import qb_client, format_bytes
-from backend.app.services.arr_client import radarr_client, sonarr_client, whisparr_client
+from backend.app.services.arr_client import (
+    radarr_client,
+    sonarr_client,
+    whisparr_client,
+)
 from backend.app.services.cross_seed import cross_seed_client
 from backend.app.services.search_scoring import matches_adult_marker
 from backend.app.services.torrent_stream import normalize_info_hash
@@ -30,7 +34,9 @@ from backend.app.services.url_safety import (
 router = user_router(prefix="/api/grab", tags=["Release Grabbing"])
 
 
-def _is_adult_grab(category: str, indexer: str = "", download_url: Optional[str] = None) -> bool:
+def _is_adult_grab(
+    category: str, indexer: str = "", download_url: Optional[str] = None
+) -> bool:
     """Determine adult status server-side from category, indexer, and download URL."""
     cat_lower = (category or "").strip().lower()
     if "adult" in cat_lower or "xxx" in cat_lower:
@@ -48,20 +54,33 @@ async def _validate_grab_urls(
     info_hash: Optional[str],
 ) -> None:
     if info_hash and has_control_chars(info_hash):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid info_hash.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid info_hash."
+        )
     if magnet_url and not is_valid_magnet_uri(magnet_url):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid magnet_url.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid magnet_url."
+        )
     if download_url:
         raw_dl = download_url.strip()
         if has_control_chars(raw_dl):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid download_url.")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid download_url."
+            )
         if raw_dl.lower().startswith("magnet:"):
             if not is_valid_magnet_uri(raw_dl):
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid magnet download_url.")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid magnet download_url.",
+                )
         else:
-            ok_url, reason = await validate_download_url(raw_dl, allow_prowlarr=is_prowlarr_origin(raw_dl))
+            ok_url, reason = await validate_download_url(
+                raw_dl, allow_prowlarr=is_prowlarr_origin(raw_dl)
+            )
             if not ok_url:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=reason)
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=reason
+                )
 
 
 @router.post("/quick", response_model=GrabResponse)
@@ -75,7 +94,9 @@ async def quick_grab(
     # Server-side category & adult validation (return 404 stealth when Vault locked)
     cat_lower = (payload.category or "").strip().lower()
     if has_control_chars(payload.category or ""):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid category.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid category."
+        )
 
     is_adult = _is_adult_grab(payload.category, payload.indexer, payload.download_url)
     if is_adult and not vault_unlocked:
@@ -84,7 +105,9 @@ async def quick_grab(
             detail="Not Found",
         )
 
-    await _validate_grab_urls(payload.download_url, payload.magnet_url, payload.info_hash)
+    await _validate_grab_urls(
+        payload.download_url, payload.magnet_url, payload.info_hash
+    )
 
     # Normalize qBittorrent category (manual adult grabs go to 'adult-manual' so Whisparr doesn't watch them)
     qb_category = "Movies"
@@ -113,7 +136,9 @@ async def quick_grab(
     added, error_detail, err_status = add_result
     # The hash the player needs for `qb:<hash>`: from the .torrent/magnet when we
     # could read it, else whatever the indexer reported.
-    added_hash = getattr(add_result, "info_hash", None) or normalize_info_hash(payload.info_hash)
+    added_hash = getattr(add_result, "info_hash", None) or normalize_info_hash(
+        payload.info_hash
+    )
     if not added:
         raise HTTPException(
             status_code=err_status,
@@ -164,7 +189,9 @@ async def arr_monitor(
 
     cat_lower = (payload.category or "").strip().lower()
     if has_control_chars(payload.category or ""):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid category.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid category."
+        )
 
     is_adult = _is_adult_grab(payload.category, payload.indexer, payload.download_url)
     if is_adult and not vault_unlocked:
@@ -178,7 +205,9 @@ async def arr_monitor(
             detail="Adult releases are sent directly to qBittorrent; Whisparr monitoring is disabled.",
         )
 
-    await _validate_grab_urls(payload.download_url, payload.magnet_url, payload.info_hash)
+    await _validate_grab_urls(
+        payload.download_url, payload.magnet_url, payload.info_hash
+    )
 
     target_name = "radarr"
     normalized_cat = "Movies"
@@ -239,7 +268,9 @@ async def get_grab_history(
     stmt = select(GrabHistory)
     # Server-side stealth mode filter:
     if not vault_unlocked:
-        stmt = stmt.where(GrabHistory.category != "adult").where(GrabHistory.target != "whisparr")
+        stmt = stmt.where(GrabHistory.category != "adult").where(
+            GrabHistory.target != "whisparr"
+        )
 
     stmt = stmt.order_by(GrabHistory.created_at.desc()).limit(limit)
     res = await db.execute(stmt)
@@ -260,4 +291,3 @@ async def get_grab_history(
         )
         for r in rows
     ]
-

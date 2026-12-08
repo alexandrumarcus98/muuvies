@@ -25,9 +25,16 @@ except ImportError:  # pragma: no cover - optional in bare environments
 from backend.app.config import settings
 from backend.app.database import engine
 from backend.app.security import decrypt_text, encrypt_text
-from backend.app.services.arr_client import radarr_client, sonarr_client, whisparr_client
+from backend.app.services.arr_client import (
+    radarr_client,
+    sonarr_client,
+    whisparr_client,
+)
 from backend.app.services.http_clients import get_telemetry_client
-from backend.app.services.library_mirror import ensure_library_mirror_schema, update_library_item_file_path
+from backend.app.services.library_mirror import (
+    ensure_library_mirror_schema,
+    update_library_item_file_path,
+)
 from backend.app.services.qbittorrent import qb_client
 from backend.app.services.url_safety import has_control_chars
 
@@ -64,7 +71,9 @@ def jellyfin_auth_headers() -> Dict[str, str]:
     return {"Authorization": f'MediaBrowser Token="{key}"'} if key else {}
 
 
-def create_stream_token(payload: Dict[str, Any], ttl_seconds: int = TOKEN_TTL_SECONDS) -> str:
+def create_stream_token(
+    payload: Dict[str, Any], ttl_seconds: int = TOKEN_TTL_SECONDS
+) -> str:
     """Create a 4-hour URL-safe Fernet-encrypted stream token (keeps file_path opaque)."""
     body = {**payload, "kind": "stream", "exp": int(time.time()) + ttl_seconds}
     fernet_tok = encrypt_text(json.dumps(body, separators=(",", ":")))
@@ -132,13 +141,20 @@ def parse_range_header(range_header: Optional[str], total_size: int) -> Tuple[in
         return 0, total_size - 1
     match = re.match(r"bytes=(\d*)-(\d*)$", range_header.strip())
     if not match or (match.group(1) == "" and match.group(2) == ""):
-        raise HTTPException(status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE, detail="Invalid Range header")
+        raise HTTPException(
+            status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
+            detail="Invalid Range header",
+        )
     if match.group(1) == "":
         start = max(0, total_size - int(match.group(2)))
         end = total_size - 1
     else:
         start = int(match.group(1))
-        end = min(int(match.group(2)), total_size - 1) if match.group(2) else total_size - 1
+        end = (
+            min(int(match.group(2)), total_size - 1)
+            if match.group(2)
+            else total_size - 1
+        )
     if start >= total_size or start > end:
         raise HTTPException(
             status_code=status.HTTP_416_RANGE_NOT_SATISFIABLE,
@@ -148,7 +164,9 @@ def parse_range_header(range_header: Optional[str], total_size: int) -> Tuple[in
     return start, end
 
 
-def build_jellyfin_hls_url(media_id: str, base_url: Optional[str] = None, api_key: Optional[str] = None) -> str:
+def build_jellyfin_hls_url(
+    media_id: str, base_url: Optional[str] = None, api_key: Optional[str] = None
+) -> str:
     """Build Jellyfin 4K video-copy / AAC audio-remux HLS master playlist URL."""
     root = (base_url or settings.JELLYFIN_URL).rstrip("/")
     key_q = f"&api_key={quote(api_key)}" if api_key else ""
@@ -172,16 +190,22 @@ def build_proxy_hls_url(token: str, media_id: Optional[str] = None) -> str:
 def rewrite_m3u8_playlist(content: str, token: str, jf_id: str) -> str:
     """Rewrite any absolute Jellyfin /Videos/{jf_id}/ URIs in an m3u8 playlist through our proxy."""
     proxy_prefix = f"/api/stream/hls/{token}/"
-    pattern = re.compile(rf"(?:https?://[^/\s\"']+)?(?:[^\"\s]*)/Videos/{re.escape(str(jf_id))}/")
+    pattern = re.compile(
+        rf"(?:https?://[^/\s\"']+)?(?:[^\"\s]*)/Videos/{re.escape(str(jf_id))}/"
+    )
     return pattern.sub(proxy_prefix, content)
 
 
 def has_media_extension(path_or_name: str) -> bool:
     """Return True if path_or_name ends with a supported video file extension."""
-    return posixpath.splitext((path_or_name or "").strip().lower())[1] in VIDEO_EXTENSIONS
+    return (
+        posixpath.splitext((path_or_name or "").strip().lower())[1] in VIDEO_EXTENSIONS
+    )
 
 
-async def resolve_jellyfin_id(title: str, fallback_id: str, file_path: str = "") -> Tuple[str, bool]:
+async def resolve_jellyfin_id(
+    title: str, fallback_id: str, file_path: str = ""
+) -> Tuple[str, bool]:
     if not settings.JELLYFIN_API_KEY or not settings.JELLYFIN_URL:
         return fallback_id, False
     cleaned = re.split(
@@ -210,7 +234,10 @@ async def resolve_jellyfin_id(title: str, fallback_id: str, file_path: str = "")
             if fp_norm:
                 for it in items:
                     it_path = posixpath.normpath(str(it.get("Path") or ""))
-                    if it.get("Id") and (it_path == fp_norm or (fp_base and posixpath.basename(it_path) == fp_base)):
+                    if it.get("Id") and (
+                        it_path == fp_norm
+                        or (fp_base and posixpath.basename(it_path) == fp_base)
+                    ):
                         return str(it["Id"]), True
             # No exact file match: only accept a search hit that is the same
             # episode (SxxEyy) or, for films, the same year. Taking the first
@@ -221,21 +248,35 @@ async def resolve_jellyfin_id(title: str, fallback_id: str, file_path: str = "")
                 if not it.get("Id"):
                     continue
                 if ep:
-                    if it.get("Type") == "Episode" and it.get("ParentIndexNumber") == int(ep.group(1)) \
-                            and it.get("IndexNumber") == int(ep.group(2)):
+                    if (
+                        it.get("Type") == "Episode"
+                        and it.get("ParentIndexNumber") == int(ep.group(1))
+                        and it.get("IndexNumber") == int(ep.group(2))
+                    ):
                         return str(it["Id"]), True
                     continue
                 if it.get("Type") != "Movie":
                     continue
-                if year and it.get("ProductionYear") and int(it["ProductionYear"]) != int(year.group(1)):
+                if (
+                    year
+                    and it.get("ProductionYear")
+                    and int(it["ProductionYear"]) != int(year.group(1))
+                ):
                     continue
                 return str(it["Id"]), True
     except Exception as exc:
-        logger.warning("Jellyfin item lookup failed for %r: %s (%r)", search_term, type(exc).__name__, exc)
+        logger.warning(
+            "Jellyfin item lookup failed for %r: %s (%r)",
+            search_term,
+            type(exc).__name__,
+            exc,
+        )
     return fallback_id, False
 
 
-async def resolve_media_item(item_id: str, vault_unlocked: bool, title_hint: Optional[str] = None) -> Dict[str, Any]:
+async def resolve_media_item(
+    item_id: str, vault_unlocked: bool, title_hint: Optional[str] = None
+) -> Dict[str, Any]:
     if item_id.startswith("qb:"):
         target_hash = item_id[3:].lower()
         for t in await qb_client.get_queue(filter_status="all"):
@@ -243,51 +284,78 @@ async def resolve_media_item(item_id: str, vault_unlocked: bool, title_hint: Opt
                 cat = (t.get("category") or "").lower()
                 is_adult = cat == "adult" or "xxx" in cat
                 if is_adult and not vault_unlocked:
-                    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found")
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Media item not found",
+                    )
                 return {
                     "id": item_id,
                     "title": t.get("name") or title_hint or target_hash,
                     "is_adult": is_adult,
                     "file_path": t.get("content_path") or "",
                 }
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found"
+        )
 
     await ensure_library_mirror_schema()
     svc, ext_id = item_id.split(":", 1) if ":" in item_id else (None, item_id)
     async with engine.connect() as conn:
         if svc in ("radarr", "sonarr", "whisparr") and ext_id.isdigit():
-            row = (await conn.execute(
-                text(
-                    "SELECT service, external_id, title, COALESCE(file_path, '') "
-                    "FROM library_items WHERE service=:s AND external_id=:e"
-                ),
-                {"s": svc, "e": int(ext_id)},
-            )).fetchone()
+            row = (
+                await conn.execute(
+                    text(
+                        "SELECT service, external_id, title, COALESCE(file_path, '') "
+                        "FROM library_items WHERE service=:s AND external_id=:e"
+                    ),
+                    {"s": svc, "e": int(ext_id)},
+                )
+            ).fetchone()
         elif item_id.isdigit():
-            row = (await conn.execute(
-                text(
-                    "SELECT service, external_id, title, COALESCE(file_path, '') "
-                    "FROM library_items WHERE id=:i OR external_id=:i ORDER BY id ASC LIMIT 1"
-                ),
-                {"i": int(item_id)},
-            )).fetchone()
+            row = (
+                await conn.execute(
+                    text(
+                        "SELECT service, external_id, title, COALESCE(file_path, '') "
+                        "FROM library_items WHERE id=:i OR external_id=:i ORDER BY id ASC LIMIT 1"
+                    ),
+                    {"i": int(item_id)},
+                )
+            ).fetchone()
         else:
-            q_title = (title_hint or (item_id[7:] if item_id.startswith("search:") else item_id)).strip().lower()
+            q_title = (
+                (
+                    title_hint
+                    or (item_id[7:] if item_id.startswith("search:") else item_id)
+                )
+                .strip()
+                .lower()
+            )
             clean_q = re.sub(r"[^a-z0-9]", "", q_title)
-            row = (await conn.execute(
-                text(
-                    "SELECT service, external_id, title, COALESCE(file_path, '') "
-                    "FROM library_items WHERE clean_title=:c OR lower(title)=:t LIMIT 1"
-                ),
-                {"c": clean_q, "t": q_title},
-            )).fetchone()
+            row = (
+                await conn.execute(
+                    text(
+                        "SELECT service, external_id, title, COALESCE(file_path, '') "
+                        "FROM library_items WHERE clean_title=:c OR lower(title)=:t LIMIT 1"
+                    ),
+                    {"c": clean_q, "t": q_title},
+                )
+            ).fetchone()
 
     if not row:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found"
+        )
     is_adult = row[0] == "whisparr"
     if is_adult and not vault_unlocked:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found")
-    return {"id": f"{row[0]}:{row[1]}", "title": row[2], "is_adult": is_adult, "file_path": row[3] or ""}
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Media item not found"
+        )
+    return {
+        "id": f"{row[0]}:{row[1]}",
+        "title": row[2],
+        "is_adult": is_adult,
+        "file_path": row[3] or "",
+    }
 
 
 async def resolve_arr_item_file_path(item_id: str, current_path: str) -> str:
@@ -299,7 +367,11 @@ async def resolve_arr_item_file_path(item_id: str, current_path: str) -> str:
     svc, ext_id = item_id.split(":", 1)
     if not ext_id.isdigit():
         return current_path
-    client_map = {"radarr": radarr_client, "sonarr": sonarr_client, "whisparr": whisparr_client}
+    client_map = {
+        "radarr": radarr_client,
+        "sonarr": sonarr_client,
+        "whisparr": whisparr_client,
+    }
     client = client_map.get(svc)
     if client is None:
         return current_path
@@ -361,7 +433,12 @@ def _allowed_seedbox_prefixes() -> Tuple[str, ...]:
                 prefixes.append(norm_dir)
 
     seedbox_user = (settings.SEEDBOX_USER or "").strip()
-    if seedbox_user and not has_control_chars(seedbox_user) and "/" not in seedbox_user and seedbox_user not in (".", ".."):
+    if (
+        seedbox_user
+        and not has_control_chars(seedbox_user)
+        and "/" not in seedbox_user
+        and seedbox_user not in (".", "..")
+    ):
         for sub in ("media", "torrents", "downloads", "files"):
             prefixes.append(posixpath.normpath(f"/home/{seedbox_user}/{sub}"))
 
@@ -416,7 +493,9 @@ def _get_ssh_credentials() -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
-async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> Tuple[str, int]:
+async def _pick_sftp_video_file(
+    sftp: Any, target_path: str, depth: int = 0
+) -> Tuple[str, int]:
     """Resolve a remote video file or pick the largest non-sample video file inside a folder."""
     attrs = await sftp.stat(target_path)
     if attrs.permissions is not None and stat.S_ISDIR(attrs.permissions):
@@ -427,9 +506,15 @@ async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> 
                 continue
             child_path = posixpath.join(target_path, name)
             child_attrs = entry.attrs
-            if child_attrs.permissions is not None and stat.S_ISDIR(child_attrs.permissions) and depth < 1:
+            if (
+                child_attrs.permissions is not None
+                and stat.S_ISDIR(child_attrs.permissions)
+                and depth < 1
+            ):
                 try:
-                    sub_path, sub_size = await _pick_sftp_video_file(sftp, child_path, depth + 1)
+                    sub_path, sub_size = await _pick_sftp_video_file(
+                        sftp, child_path, depth + 1
+                    )
                     is_sample = 0 if "sample" in name.lower() else 1
                     score = (is_sample, sub_size, sub_path)
                     if best is None or score > best:
@@ -457,7 +542,9 @@ async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> 
 class _SFTPPool:
     """Bounded async SSH/SFTP pool with idle reaping to respect seedbox SSH limits."""
 
-    def __init__(self, max_sessions: Optional[int] = None, idle_seconds: Optional[int] = None) -> None:
+    def __init__(
+        self, max_sessions: Optional[int] = None, idle_seconds: Optional[int] = None
+    ) -> None:
         self._lock = asyncio.Lock()
         self._max_sessions_override = max_sessions
         self._idle_seconds_override = idle_seconds
@@ -468,11 +555,19 @@ class _SFTPPool:
         self._reaper_task: Optional[asyncio.Task[None]] = None
 
     def _max_sessions(self) -> int:
-        raw = self._max_sessions_override if self._max_sessions_override is not None else settings.SEEDBOX_SFTP_MAX_SESSIONS
+        raw = (
+            self._max_sessions_override
+            if self._max_sessions_override is not None
+            else settings.SEEDBOX_SFTP_MAX_SESSIONS
+        )
         return max(1, int(raw))
 
     def _idle_seconds(self) -> float:
-        raw = self._idle_seconds_override if self._idle_seconds_override is not None else settings.SEEDBOX_SFTP_IDLE_SECONDS
+        raw = (
+            self._idle_seconds_override
+            if self._idle_seconds_override is not None
+            else settings.SEEDBOX_SFTP_IDLE_SECONDS
+        )
         return max(0.0, float(raw))
 
     def touch(self) -> None:
@@ -582,7 +677,11 @@ class _SFTPPool:
                 else:
                     kept.append((conn, sftp))
             self._slots = kept
-            if not self._slots and self._reaper_task is not None and not self._reaper_task.done():
+            if (
+                not self._slots
+                and self._reaper_task is not None
+                and not self._reaper_task.done()
+            ):
                 self._reaper_task.cancel()
                 self._reaper_task = None
 

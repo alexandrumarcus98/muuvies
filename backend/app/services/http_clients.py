@@ -20,7 +20,9 @@ _bound_loop: Optional[asyncio.AbstractEventLoop] = None
 def _build_search_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
         http2=True,
-        limits=httpx.Limits(max_connections=50, max_keepalive_connections=20, keepalive_expiry=30.0),
+        limits=httpx.Limits(
+            max_connections=50, max_keepalive_connections=20, keepalive_expiry=30.0
+        ),
         timeout=httpx.Timeout(connect=5.0, read=15.0, write=10.0, pool=5.0),
         follow_redirects=True,
     )
@@ -29,7 +31,9 @@ def _build_search_client() -> httpx.AsyncClient:
 def _build_telemetry_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
         http2=True,
-        limits=httpx.Limits(max_connections=30, max_keepalive_connections=15, keepalive_expiry=30.0),
+        limits=httpx.Limits(
+            max_connections=30, max_keepalive_connections=15, keepalive_expiry=30.0
+        ),
         timeout=httpx.Timeout(1.5),
         follow_redirects=True,
     )
@@ -46,7 +50,9 @@ def _assert_public_peer_stream(stream: Any) -> None:
     except ValueError as exc:
         raise httpcore.ConnectError("Invalid connected peer IP address.") from exc
     if _is_disallowed_ip(peer_ip):
-        raise httpcore.ConnectError("Preview connection resolved to a disallowed internal IP address.")
+        raise httpcore.ConnectError(
+            "Preview connection resolved to a disallowed internal IP address."
+        )
 
 
 class _SSRFSafeNetworkBackend(httpcore.AsyncNetworkBackend):
@@ -94,7 +100,9 @@ def _build_preview_transport(limits: httpx.Limits) -> httpx.AsyncHTTPTransport:
     transport = httpx.AsyncHTTPTransport(http2=True, limits=limits, trust_env=False)
     pool = getattr(transport, "_pool", None)
     inner_backend = getattr(pool, "_network_backend", None)
-    if inner_backend is not None and not isinstance(inner_backend, _SSRFSafeNetworkBackend):
+    if inner_backend is not None and not isinstance(
+        inner_backend, _SSRFSafeNetworkBackend
+    ):
         pool._network_backend = _SSRFSafeNetworkBackend(inner_backend)
     return transport
 
@@ -104,8 +112,12 @@ def _build_preview_client(
     transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> httpx.AsyncClient:
     """Cookie-refusing, non-redirecting pool for Adult Vault preview fetches."""
-    limits = httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0)
-    resolved_transport = transport if transport is not None else _build_preview_transport(limits)
+    limits = httpx.Limits(
+        max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0
+    )
+    resolved_transport = (
+        transport if transport is not None else _build_preview_transport(limits)
+    )
     client = httpx.AsyncClient(
         http2=True,
         limits=limits,
@@ -157,7 +169,9 @@ async def close_http_clients() -> None:
     """Gracefully close pooled HTTP clients on FastAPI shutdown."""
     global _search_client, _telemetry_client, _preview_client, _bound_loop
     loop = _current_running_loop()
-    can_aclose = _bound_loop is None or (_bound_loop is loop and not _bound_loop.is_closed())
+    can_aclose = _bound_loop is None or (
+        _bound_loop is loop and not _bound_loop.is_closed()
+    )
 
     if _search_client is not None and not _search_client.is_closed and can_aclose:
         try:

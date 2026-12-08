@@ -18,7 +18,11 @@ import httpx
 
 from backend.app.config import settings
 from backend.app.services.http_clients import get_preview_client
-from backend.app.services.url_safety import _is_disallowed_ip, has_control_chars, validate_download_url
+from backend.app.services.url_safety import (
+    _is_disallowed_ip,
+    has_control_chars,
+    validate_download_url,
+)
 
 logger = logging.getLogger("muuvies.adult_preview")
 
@@ -41,9 +45,7 @@ def _get_preview_sources() -> Dict[str, Dict[str, Any]]:
             continue
         raw_hosts = cfg.get("hosts") or []
         hosts = frozenset(
-            str(h).strip().rstrip(".").lower()
-            for h in raw_hosts
-            if str(h).strip()
+            str(h).strip().rstrip(".").lower() for h in raw_hosts if str(h).strip()
         )
         sources[canon] = {
             "hosts": hosts,
@@ -57,17 +59,13 @@ def _get_preview_sources() -> Dict[str, Dict[str, Any]]:
 
 def _parse_exact_hosts(raw: Optional[str]) -> frozenset[str]:
     return frozenset(
-        h.strip().rstrip(".").lower()
-        for h in (raw or "").split(",")
-        if h.strip()
+        h.strip().rstrip(".").lower() for h in (raw or "").split(",") if h.strip()
     )
 
 
 def _parse_subdomain_hosts(raw: Optional[str]) -> Tuple[str, ...]:
     return tuple(
-        h.strip().rstrip(".").lower()
-        for h in (raw or "").split(",")
-        if h.strip()
+        h.strip().rstrip(".").lower() for h in (raw or "").split(",") if h.strip()
     )
 
 
@@ -105,6 +103,7 @@ def supports_poster_fallback(indexer: Optional[str]) -> bool:
     if canon is None:
         return False
     return bool(_get_preview_sources().get(canon, {}).get("poster_fallback", False))
+
 
 MAX_PREVIEW_PAGE_BYTES = 2 * 1024 * 1024
 MAX_PREVIEW_IMAGE_BYTES = 2 * 1024 * 1024
@@ -162,7 +161,9 @@ class PreviewUpstreamError(PreviewError):
 
 
 # In-memory caches & limits (never persisted to data/ or SQLite).
-_list_cache: "OrderedDict[Tuple[str, str], Tuple[float, List[Dict[str, str]]]]" = OrderedDict()
+_list_cache: "OrderedDict[Tuple[str, str], Tuple[float, List[Dict[str, str]]]]" = (
+    OrderedDict()
+)
 _viewer_cache: "OrderedDict[str, Tuple[float, str]]" = OrderedDict()
 _image_cache: "OrderedDict[str, Tuple[float, str, bytes]]" = OrderedDict()
 _image_cache_bytes = 0
@@ -294,12 +295,16 @@ def _is_host_in_allowlist(
 
 def is_allowed_image_url(url: str) -> bool:
     """Return True if url is HTTP(S) on an allowlisted image CDN host."""
-    return _is_host_in_allowlist(url, _get_image_exact_hosts(), _get_image_subdomain_hosts())
+    return _is_host_in_allowlist(
+        url, _get_image_exact_hosts(), _get_image_subdomain_hosts()
+    )
 
 
 def is_allowed_viewer_url(url: str) -> bool:
     """Return True if url is HTTP(S) on an allowlisted image-viewer page host."""
-    return _is_host_in_allowlist(url, _get_viewer_exact_hosts(), _get_viewer_subdomain_hosts())
+    return _is_host_in_allowlist(
+        url, _get_viewer_exact_hosts(), _get_viewer_subdomain_hosts()
+    )
 
 
 def sniff_image_mime(data: bytes) -> Optional[str]:
@@ -313,15 +318,38 @@ def sniff_image_mime(data: bytes) -> Optional[str]:
     return None
 
 
-_VOID_HTML_TAGS = frozenset({
-    "area", "base", "br", "col", "embed", "hr", "img", "input",
-    "link", "meta", "param", "source", "track", "wbr",
-})
+_VOID_HTML_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 
 _DIRECT_IMAGE_EXT_RE = re.compile(r"\.(?:jpe?g|png|webp)(?:$|\?)", re.IGNORECASE)
-_HIGH_RES_HINT_RE = re.compile(r"(?:/(?:big|full|orig|original|large|hd|uhd|4k)/|[._-](?:big|full|orig|large)\b)", re.IGNORECASE)
-_THUMB_HINT_RE = re.compile(r"(?:/(?:thumb|thumbs|th|small|mini|tn)/|[._-](?:t|thumb|small|mini)\.(?:jpe?g|png|webp)(?:$|\?))", re.IGNORECASE)
-_DECORATIVE_URL_RE = re.compile(r"(?:/(?:smiles?|emojis?|avatars?|badges?|icons?)/|favicon|sprite|blank\.gif)", re.IGNORECASE)
+_HIGH_RES_HINT_RE = re.compile(
+    r"(?:/(?:big|full|orig|original|large|hd|uhd|4k)/|[._-](?:big|full|orig|large)\b)",
+    re.IGNORECASE,
+)
+_THUMB_HINT_RE = re.compile(
+    r"(?:/(?:thumb|thumbs|th|small|mini|tn)/|[._-](?:t|thumb|small|mini)\.(?:jpe?g|png|webp)(?:$|\?))",
+    re.IGNORECASE,
+)
+_DECORATIVE_URL_RE = re.compile(
+    r"(?:/(?:smiles?|emojis?|avatars?|badges?|icons?)/|favicon|sprite|blank\.gif)",
+    re.IGNORECASE,
+)
 _VIEWER_LOGO_RE = re.compile(r"(?:^|[/_-])logo(?:[._-]|$)", re.IGNORECASE)
 _TEXT_HTTP_URL_RE = re.compile(r"https?://[^\s<>\"'()\[\]{}]+", re.IGNORECASE)
 
@@ -360,12 +388,25 @@ def _extract_img_candidates(attr_map: Dict[str, str]) -> List[str]:
 
     def _push(raw: str) -> None:
         val = (raw or "").strip()
-        if not val or val.lower().startswith("data:") or _DECORATIVE_URL_RE.search(val) or val in seen:
+        if (
+            not val
+            or val.lower().startswith("data:")
+            or _DECORATIVE_URL_RE.search(val)
+            or val in seen
+        ):
             return
         seen.add(val)
         candidates.append(val)
 
-    for key in ("data-full", "data-original", "data-big", "data-image", "data-hires", "data-lazy-src", "data-src"):
+    for key in (
+        "data-full",
+        "data-original",
+        "data-big",
+        "data-image",
+        "data-hires",
+        "data-lazy-src",
+        "data-src",
+    ):
         _push(attr_map.get(key, ""))
     for srcset_key in ("data-srcset", "srcset"):
         _push(_pick_largest_srcset(attr_map.get(srcset_key, "")))
@@ -433,7 +474,9 @@ class _BBCodePostImgParser(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self._post_state = 0  # 0=before first post, 1=inside first post, 2=after first post
+        self._post_state = (
+            0  # 0=before first post, 1=inside first post, 2=after first post
+        )
         self._post_depth = 0
         self._anchor_stack: List[str] = []
         self.first_post_items: List[Tuple[List[str], Optional[str]]] = []
@@ -464,7 +507,11 @@ class _BBCodePostImgParser(HTMLParser):
 
         if tag_l == "var" and "postimg" in classes:
             title_url = attr_map.get("title", "").strip()
-            if title_url and not title_url.lower().startswith("data:") and not _DECORATIVE_URL_RE.search(title_url):
+            if (
+                title_url
+                and not title_url.lower().startswith("data:")
+                and not _DECORATIVE_URL_RE.search(title_url)
+            ):
                 self._record([title_url])
         elif tag_l == "img":
             self._record(_extract_img_candidates(attr_map))
@@ -485,7 +532,9 @@ def parse_bbcode_preview_images(html: str, page_url: str) -> List[Dict[str, str]
     parser.feed(html or "")
     parser.close()
 
-    raw_items = parser.first_post_items if parser._post_state > 0 else parser.fallback_items
+    raw_items = (
+        parser.first_post_items if parser._post_state > 0 else parser.fallback_items
+    )
     big_urls: List[str] = []
     std_urls: List[str] = []
     thumb_urls: List[str] = []
@@ -574,9 +623,13 @@ def parse_gallery_preview_images(
         lowered = chosen.lower()
         orig_lowered = orig_img.lower()
         href_lowered = (raw_href or "").lower()
-        if cover_h and (cover_h in lowered or cover_h in orig_lowered or cover_h in href_lowered):
+        if cover_h and (
+            cover_h in lowered or cover_h in orig_lowered or cover_h in href_lowered
+        ):
             covers.append(chosen)
-        elif shot_h and (shot_h in lowered or shot_h in orig_lowered or shot_h in href_lowered):
+        elif shot_h and (
+            shot_h in lowered or shot_h in orig_lowered or shot_h in href_lowered
+        ):
             shots_primary.append(chosen)
         else:
             shots_other.append(chosen)
@@ -638,7 +691,9 @@ class _ViewerLinkExtractor(HTMLParser):
 
         if self._first_post_only:
             classes = {c.lower() for c in attr_map.get("class", "").split()}
-            if self._post_state == 0 and (classes & {"post_body", "post-body", "postbody"}):
+            if self._post_state == 0 and (
+                classes & {"post_body", "post-body", "postbody"}
+            ):
                 self._post_state = 1
                 self._post_depth = 1
             elif self._post_state == 1 and tag_l not in _VOID_HTML_TAGS:
@@ -650,14 +705,22 @@ class _ViewerLinkExtractor(HTMLParser):
 
         if tag_l == "a" and self._skip_depth == 0:
             href = attr_map.get("href", "").strip()
-            if href and not href.startswith("#") and not href.lower().startswith("javascript:"):
+            if (
+                href
+                and not href.startswith("#")
+                and not href.lower().startswith("javascript:")
+            ):
                 self._record(href)
 
     def handle_endtag(self, tag: str) -> None:
         tag_l = tag.lower()
         if tag_l in ("script", "style") and self._skip_depth > 0:
             self._skip_depth -= 1
-        if self._first_post_only and self._post_state == 1 and tag_l not in _VOID_HTML_TAGS:
+        if (
+            self._first_post_only
+            and self._post_state == 1
+            and tag_l not in _VOID_HTML_TAGS
+        ):
             self._post_depth -= 1
             if self._post_depth <= 0:
                 self._post_state = 2
@@ -717,7 +780,7 @@ def _parse_html_dim(raw: str) -> int:
             return 0
         val = int(val_f)
         return val if val > 0 else 0
-    except (ValueError, OverflowError):
+    except ValueError, OverflowError:
         return 0
 
 
@@ -733,7 +796,7 @@ def _max_srcset_width(raw_srcset: str) -> int:
                 w = int(w_f)
                 if w > best:
                     best = w
-            except (ValueError, OverflowError):
+            except ValueError, OverflowError:
                 pass
     return best
 
@@ -840,7 +903,9 @@ def _verify_connected_peer(res: httpx.Response) -> None:
     net_stream = ext.get("network_stream")
     if net_stream is None:
         return
-    peername = net_stream.get_extra_info("server_addr") or net_stream.get_extra_info("peername")
+    peername = net_stream.get_extra_info("server_addr") or net_stream.get_extra_info(
+        "peername"
+    )
     if not isinstance(peername, (tuple, list)) or not peername:
         return
     addr_str = str(peername[0]).split("%", 1)[0]
@@ -849,7 +914,9 @@ def _verify_connected_peer(res: httpx.Response) -> None:
     except ValueError as exc:
         raise PreviewBlockedError("Invalid connected peer IP address.") from exc
     if _is_disallowed_ip(peer_ip):
-        raise PreviewBlockedError("Preview connection resolved to a disallowed internal IP address.")
+        raise PreviewBlockedError(
+            "Preview connection resolved to a disallowed internal IP address."
+        )
 
 
 async def _read_bounded_stream(res: httpx.Response, max_bytes: int) -> bytes:
@@ -894,9 +961,13 @@ async def _fetch_bounded_with_url(
 
         try:
             async with sem:
-                ok_ssrf, reason = await validate_download_url(current_url, allow_prowlarr=False)
+                ok_ssrf, reason = await validate_download_url(
+                    current_url, allow_prowlarr=False
+                )
                 if not ok_ssrf:
-                    raise PreviewBlockedError(reason or "Preview URL failed SSRF validation.")
+                    raise PreviewBlockedError(
+                        reason or "Preview URL failed SSRF validation."
+                    )
                 async with asyncio.timeout(timeout_seconds + 2.0):
                     async with client.stream(
                         "GET",
@@ -908,15 +979,23 @@ async def _fetch_bounded_with_url(
                         _verify_connected_peer(res)
                         status_code = res.status_code
                         res_headers = res.headers
-                        body = await _read_bounded_stream(res, max_bytes) if status_code == 200 else b""
+                        body = (
+                            await _read_bounded_stream(res, max_bytes)
+                            if status_code == 200
+                            else b""
+                        )
         except PreviewError:
             raise
         except TimeoutError as exc:
             raise PreviewUpstreamError("Preview upstream timed out.") from exc
         except (httpx.HTTPError, OSError) as exc:
             if "disallowed" in str(exc).lower() or "peer address" in str(exc).lower():
-                raise PreviewBlockedError("Preview connection resolved to a disallowed internal IP address.") from exc
-            raise PreviewUpstreamError(f"Preview upstream failed ({type(exc).__name__}).") from exc
+                raise PreviewBlockedError(
+                    "Preview connection resolved to a disallowed internal IP address."
+                ) from exc
+            raise PreviewUpstreamError(
+                f"Preview upstream failed ({type(exc).__name__})."
+            ) from exc
 
         if status_code in (301, 302, 303, 307, 308):
             location = (res_headers.get("location") or "").strip()
@@ -1219,4 +1298,3 @@ async def fetch_preview_image(
         elapsed_ms,
     )
     return data, mime
-

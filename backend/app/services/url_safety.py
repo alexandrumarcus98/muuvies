@@ -13,17 +13,19 @@ from backend.app.config import settings
 MAX_TORRENT_BYTES = 10 * 1024 * 1024  # 10 MiB max .torrent payload
 MAX_REDIRECT_HOPS = 5
 
-_DISALLOWED_HOSTNAMES = frozenset({
-    "localhost",
-    "localhost.localdomain",
-    "seedbox-tunnel",
-    "socks-proxy",
-    "challenge-solver",
-    "media-search",
-    "caddy-proxy",
-    "host.docker.internal",
-    "gateway.docker.internal",
-})
+_DISALLOWED_HOSTNAMES = frozenset(
+    {
+        "localhost",
+        "localhost.localdomain",
+        "seedbox-tunnel",
+        "socks-proxy",
+        "challenge-solver",
+        "media-search",
+        "caddy-proxy",
+        "host.docker.internal",
+        "gateway.docker.internal",
+    }
+)
 
 _DISALLOWED_SUFFIXES = (".local", ".internal", ".localhost", ".arpa", ".lan", ".home")
 
@@ -160,4 +162,3 @@ async def validate_download_url(
             return False, "Download URL resolves to a disallowed internal IP address."
 
     return True, ""
-

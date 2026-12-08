@@ -62,7 +62,9 @@ async def list_users(
     users = (await db.execute(select(User).order_by(User.id.asc()))).scalars().all()
     pk_rows = (
         await db.execute(
-            select(UserPasskey.user_id, func.count(UserPasskey.id)).group_by(UserPasskey.user_id)
+            select(UserPasskey.user_id, func.count(UserPasskey.id)).group_by(
+                UserPasskey.user_id
+            )
         )
     ).all()
     pk_counts = {int(uid): int(cnt) for uid, cnt in pk_rows}
@@ -79,20 +81,29 @@ async def update_user_admin(
     db: AsyncSession = Depends(get_db),
 ):
     """Update a user's role/active state or increment token_version to revoke active sessions."""
-    target = (await db.execute(select(User).where(User.id == user_id))).scalars().first()
+    target = (
+        (await db.execute(select(User).where(User.id == user_id))).scalars().first()
+    )
     if not target:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
 
     actor_username = str(session.get("sub") or "")
     is_self = target.username == actor_username
-    if is_self and ((payload.role is not None and payload.role != "admin") or payload.is_active is False):
+    if is_self and (
+        (payload.role is not None and payload.role != "admin")
+        or payload.is_active is False
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You cannot demote or deactivate your own active admin account.",
         )
 
     next_role = payload.role if payload.role is not None else (target.role or "user")
-    next_active = payload.is_active if payload.is_active is not None else bool(target.is_active)
+    next_active = (
+        payload.is_active if payload.is_active is not None else bool(target.is_active)
+    )
     was_active_admin = bool(target.is_active) and (target.role == "admin")
     will_be_active_admin = bool(next_active) and (next_role == "admin")
     if was_active_admin and not will_be_active_admin:
@@ -115,11 +126,17 @@ async def update_user_admin(
     if payload.role is not None and payload.role != target.role:
         changes.append(f"role={target.role}->{payload.role}")
         target.role = payload.role
-    if payload.is_active is not None and bool(payload.is_active) != bool(target.is_active):
+    if payload.is_active is not None and bool(payload.is_active) != bool(
+        target.is_active
+    ):
         changes.append(f"active={bool(target.is_active)}->{bool(payload.is_active)}")
         target.is_active = bool(payload.is_active)
 
-    if payload.revoke_sessions or (payload.role is not None) or (payload.is_active is False):
+    if (
+        payload.revoke_sessions
+        or (payload.role is not None)
+        or (payload.is_active is False)
+    ):
         target.token_version = int(target.token_version or 1) + 1
         set_user_token_version(target.username, target.token_version)
         changes.append(f"token_version={target.token_version}")
@@ -137,7 +154,8 @@ async def update_user_admin(
         await db.refresh(target)
 
     pk_count = (
-        await db.execute(select(func.count(UserPasskey.id)).where(UserPasskey.user_id == target.id))
+        await db.execute(
+            select(func.count(UserPasskey.id)).where(UserPasskey.user_id == target.id)
+        )
     ).scalar_one()
     return _serialize_user(target, int(pk_count or 0))
-

@@ -46,7 +46,7 @@ def _release(
     indexer_id: int = 1,
     category: str = "Movies",
 ) -> dict:
-    size_bytes = int(size_gb * (1024 ** 3))
+    size_bytes = int(size_gb * (1024**3))
     return {
         "guid": guid,
         "title": title,
@@ -132,7 +132,9 @@ def test_deduplicate_dht_max_public_vs_sum_private_and_source_promotion():
         info_hash=h,
         download_url="https://private-tracker.example/download/999",
     )
-    results = deduplicate_and_score_results("Inception", [pub1, pub2, priv], category="movie")
+    results = deduplicate_and_score_results(
+        "Inception", [pub1, pub2, priv], category="movie"
+    )
     assert len(results) == 1
     merged = results[0]
     # Public trackers take max(100, 140) = 140 instead of 240, then add distinct private 25 -> 165
@@ -180,7 +182,11 @@ def test_wsm_4k_private_bonus_and_avi_remux_penalties():
         "Interstellar", [legacy_avi, heavy_remux, good_4k_private], category="movie"
     )
     assert [r["guid"] for r in scored] == ["good-4k", "remux", "avi"]
-    assert scored[0]["muuvies_score"] > scored[1]["muuvies_score"] > scored[2]["muuvies_score"]
+    assert (
+        scored[0]["muuvies_score"]
+        > scored[1]["muuvies_score"]
+        > scored[2]["muuvies_score"]
+    )
 
 
 def test_dynamic_gaussian_profiles_and_relevance_fallback():
@@ -200,7 +206,9 @@ def test_dynamic_gaussian_profiles_and_relevance_fallback():
         size_gb=3.0,
         info_hash="f" * 40,
     )
-    movie_ranked = deduplicate_and_score_results("Dune Part Two", [movie_3gb, movie_20gb], category="movie")
+    movie_ranked = deduplicate_and_score_results(
+        "Dune Part Two", [movie_3gb, movie_20gb], category="movie"
+    )
     assert movie_ranked[0]["guid"] == "m20"
 
     adult_4gb = _release(
@@ -221,7 +229,9 @@ def test_dynamic_gaussian_profiles_and_relevance_fallback():
         info_hash="2" * 40,
         category="Adult",
     )
-    adult_ranked = deduplicate_and_score_results("sumiko smile 2160p", [adult_25gb, adult_4gb], category="adult")
+    adult_ranked = deduplicate_and_score_results(
+        "sumiko smile 2160p", [adult_25gb, adult_4gb], category="adult"
+    )
     assert adult_ranked[0]["guid"] == "a4"
 
     # Relevance fallback keeps results if strict >= 0.55 token overlap drops everything
@@ -234,7 +244,9 @@ def test_dynamic_gaussian_profiles_and_relevance_fallback():
         info_hash="3" * 40,
         category="TV",
     )
-    tv_ranked = deduplicate_and_score_results("Severance S02E01", [unrelated], category="tv")
+    tv_ranked = deduplicate_and_score_results(
+        "Severance S02E01", [unrelated], category="tv"
+    )
     assert len(tv_ranked) == 1
     assert tv_ranked[0]["guid"] == "fallback"
 
@@ -332,7 +344,9 @@ def test_prowlarr_cache_ttl_fifo_and_vault_isolation():
         _PROWLARR_CACHE.set((f"q{i}", "movie", False), [{"guid": f"g{i}"}])
     assert len(_PROWLARR_CACHE._cache) == MAX_CACHE_ENTRIES
     assert _PROWLARR_CACHE.get(("q0", "movie", False)) is None
-    assert _PROWLARR_CACHE.get((f"q{MAX_CACHE_ENTRIES + 4}", "movie", False)) is not None
+    assert (
+        _PROWLARR_CACHE.get((f"q{MAX_CACHE_ENTRIES + 4}", "movie", False)) is not None
+    )
     _PROWLARR_CACHE.clear()
 
 
@@ -342,7 +356,12 @@ async def test_api_search_deep_mode_staggers_and_fuses():
     _PROWLARR_CACHE.clear()
     calls: list[str] = []
 
-    async def fake_prowlarr_search(query: str, category: str = "All", vault_unlocked: bool = False, limit: int = 100):
+    async def fake_prowlarr_search(
+        query: str,
+        category: str = "All",
+        vault_unlocked: bool = False,
+        limit: int = 100,
+    ):
         calls.append(query)
         h = "9999888877776666555544443333222211110000"
         if "2160p" in query or "4k" in query.lower():
@@ -376,14 +395,25 @@ async def test_api_search_deep_mode_staggers_and_fuses():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
-        with patch("backend.app.services.prowlarr.prowlarr_client.search", new=AsyncMock(side_effect=fake_prowlarr_search)):
+        with patch(
+            "backend.app.services.prowlarr.prowlarr_client.search",
+            new=AsyncMock(side_effect=fake_prowlarr_search),
+        ):
             res = await client.post(
                 "/api/search",
-                json={"query": "Arrival", "category": "Movies", "ai_smart_search": False, "deep": True},
+                json={
+                    "query": "Arrival",
+                    "category": "Movies",
+                    "ai_smart_search": False,
+                    "deep": True,
+                },
             )
             assert res.status_code == 200
             data = res.json()
@@ -408,22 +438,55 @@ async def test_api_search_deep_mode_staggers_and_fuses():
 async def test_local_fts5_suggest_and_vault_isolation():
     await replace_service_library_items(
         "radarr",
-        [{"id": 9001, "title": "Solaris 1972 2160p", "cleanTitle": "solaris", "year": 1972, "hasFile": True}],
+        [
+            {
+                "id": 9001,
+                "title": "Solaris 1972 2160p",
+                "cleanTitle": "solaris",
+                "year": 1972,
+                "hasFile": True,
+            }
+        ],
     )
     await replace_service_library_items(
         "whisparr",
-        [{"id": 9002, "title": "Solaris XXX Uncut 2160p", "cleanTitle": "solaris xxx", "year": 2024, "hasFile": True}],
+        [
+            {
+                "id": 9002,
+                "title": "Solaris XXX Uncut 2160p",
+                "cleanTitle": "solaris xxx",
+                "year": 2024,
+                "hasFile": True,
+            }
+        ],
     )
     async with AsyncSessionLocal() as db:
-        db.add(GrabHistory(title="Solaris History 1080p", category="Movies", target="radarr", info_hash="s1" * 20))
-        db.add(GrabHistory(title="Solaris Vault Clip 2160p", category="Adult", target="whisparr", info_hash="s2" * 20))
+        db.add(
+            GrabHistory(
+                title="Solaris History 1080p",
+                category="Movies",
+                target="radarr",
+                info_hash="s1" * 20,
+            )
+        )
+        db.add(
+            GrabHistory(
+                title="Solaris Vault Clip 2160p",
+                category="Adult",
+                target="whisparr",
+                info_hash="s2" * 20,
+            )
+        )
         await db.commit()
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
 
         # Too short -> []
@@ -439,16 +502,19 @@ async def test_local_fts5_suggest_and_vault_isolation():
         assert "Solaris 1972 2160p" in locked_titles
         assert "Solaris History 1080p" in locked_titles
         assert not any("XXX" in t or "Vault" in t for t in locked_titles)
-        lib_entry = next(it for it in locked_items if it["title"] == "Solaris 1972 2160p")
+        lib_entry = next(
+            it for it in locked_items if it["title"] == "Solaris 1972 2160p"
+        )
         assert lib_entry["source"] == "library"
         assert lib_entry["year"] == 1972
         assert lib_entry["res"] == "2160p"
 
         # Unlock Adult Vault -> whisparr & adult history appear
-        pin_res = await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
+        pin_res = await client.post(
+            "/api/vault/unlock", json={"pin": settings.VAULT_PIN}
+        )
         assert pin_res.status_code == 200
         unlocked_res = await client.get("/api/suggest?q=sola")
         assert unlocked_res.status_code == 200
         unlocked_titles = [it["title"] for it in unlocked_res.json()]
         assert "Solaris XXX Uncut 2160p" in unlocked_titles
-

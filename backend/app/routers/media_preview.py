@@ -32,7 +32,9 @@ async def get_media_preview(
     try:
         enforce_tmdb_rate_limit(session_key)
     except TmdbRateLimitError as exc:
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)
+        ) from exc
 
     response.headers["Cache-Control"] = "private, max-age=300"
     if is_blocked_adult_query(title, category):

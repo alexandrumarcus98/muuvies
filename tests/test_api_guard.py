@@ -71,7 +71,9 @@ def _api_routes():
             candidates = [route]
         for candidate in candidates:
             path = getattr(candidate, "path", "")
-            if hasattr(candidate, "dependant") and (path == "/api" or path.startswith("/api/")):
+            if hasattr(candidate, "dependant") and (
+                path == "/api" or path.startswith("/api/")
+            ):
                 routes.append(candidate)
     return routes
 
@@ -95,7 +97,9 @@ def test_every_api_route_is_allowlisted_or_has_auth_dependency():
         )
 
     stale = set(PUBLIC_API_PATTERNS) - matched_patterns
-    assert not stale, f"Stale PUBLIC_API_PATTERNS entries with no matching route: {[p.pattern for p in stale]}"
+    assert not stale, (
+        f"Stale PUBLIC_API_PATTERNS entries with no matching route: {[p.pattern for p in stale]}"
+    )
 
 
 def test_vault_x_routes_require_vault_unlocked():
@@ -118,7 +122,9 @@ async def test_all_private_api_routes_reject_unauthenticated_requests():
             if is_public_api_path(sample):
                 continue
             expected_status = 404 if is_vault_api_path(sample) else 401
-            for method in sorted(m for m in (route.methods or set()) if m not in ("HEAD", "OPTIONS")):
+            for method in sorted(
+                m for m in (route.methods or set()) if m not in ("HEAD", "OPTIONS")
+            ):
                 res = await client.request(method, sample)
                 assert res.status_code == expected_status, (
                     f"{method} {sample} returned {res.status_code}, expected {expected_status}"
@@ -161,7 +167,9 @@ async def test_vault_routes_preserve_stealth_404_when_unauthenticated():
         ]
         for method, path, kwargs in probes:
             res = await client.request(method, path, **kwargs)
-            assert res.status_code == 404, f"{method} {path} returned {res.status_code}, expected 404"
+            assert res.status_code == 404, (
+                f"{method} {path} returned {res.status_code}, expected 404"
+            )
 
         cors_404 = await client.get("/api/vault/status", headers={"Origin": origin})
         assert cors_404.status_code == 404
@@ -224,7 +232,9 @@ def _build_guard_probe_app() -> FastAPI:
 @pytest.mark.asyncio
 async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
     probe_app = _build_guard_probe_app()
-    valid_user_tok = create_session_token("alice", role="user", vault_unlocked=False, vault_exp=0)
+    valid_user_tok = create_session_token(
+        "alice", role="user", vault_unlocked=False, vault_exp=0
+    )
     expired_vault_tok = create_session_token(
         "alice",
         role="user",
@@ -245,13 +255,20 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
         # Unprotected private route caught by default-deny middleware
         assert (await client.get("/api/forgotten")).status_code == 401
         assert (
-            await client.get("/api/forgotten", headers={"Cookie": f"{settings.COOKIE_NAME}=tampered"})
+            await client.get(
+                "/api/forgotten", headers={"Cookie": f"{settings.COOKIE_NAME}=tampered"}
+            )
         ).status_code == 401
         assert (
-            await client.get("/api/forgotten", headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"})
+            await client.get(
+                "/api/forgotten",
+                headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"},
+            )
         ).status_code == 200
         assert (
-            await client.get("/api/forgotten", headers={"Authorization": f"Bearer {valid_user_tok}"})
+            await client.get(
+                "/api/forgotten", headers={"Authorization": f"Bearer {valid_user_tok}"}
+            )
         ).status_code == 200
 
         # StreamingResponse works transparently through pure ASGI middleware
@@ -274,15 +291,24 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
             },
         )
         assert pre.status_code == 200
-        assert pre.headers.get("access-control-allow-origin") == f"https://media.{settings.DOMAIN}"
+        assert (
+            pre.headers.get("access-control-allow-origin")
+            == f"https://media.{settings.DOMAIN}"
+        )
 
         # /api/vault/x/* always returns 404 stealth without unlocked session (including no session)
         assert (await client.get("/api/vault/x/probe")).status_code == 404
         assert (
-            await client.get("/api/vault/x/probe", headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"})
+            await client.get(
+                "/api/vault/x/probe",
+                headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"},
+            )
         ).status_code == 404
         assert (
-            await client.get("/api/vault/x/probe", headers={"Cookie": f"{settings.COOKIE_NAME}={expired_vault_tok}"})
+            await client.get(
+                "/api/vault/x/probe",
+                headers={"Cookie": f"{settings.COOKIE_NAME}={expired_vault_tok}"},
+            )
         ).status_code == 404
 
         ok_vault = await client.get(
@@ -291,4 +317,3 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
         )
         assert ok_vault.status_code == 200
         assert ok_vault.json() == {"vault": "secret"}
-

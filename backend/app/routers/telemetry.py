@@ -17,4 +17,3 @@ async def get_telemetry_status(
         include_infra=session.get("role") == "admin",
     )
     return telemetry
-

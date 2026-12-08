@@ -32,20 +32,27 @@ async def get_settings_status(
 
     return SettingsResponse(
         ai_provider=settings.AI_PROVIDER,
-        gemini_api_key_configured=bool(settings.GEMINI_API_KEY) or overrides.get("gemini_api_key", False),
+        gemini_api_key_configured=bool(settings.GEMINI_API_KEY)
+        or overrides.get("gemini_api_key", False),
         gemini_model=settings.GEMINI_MODEL,
-        github_token_configured=bool(settings.GITHUB_TOKEN) or overrides.get("github_token", False),
+        github_token_configured=bool(settings.GITHUB_TOKEN)
+        or overrides.get("github_token", False),
         github_model=settings.GITHUB_MODEL,
         seedbox_host=settings.SEEDBOX_HOST,
         seedbox_user=settings.SEEDBOX_USER,
         qbittorrent_configured=bool(settings.QBITTORRENT_URL),
-        prowlarr_configured=bool(settings.PROWLARR_API_KEY) or overrides.get("prowlarr_api_key", False),
-        radarr_configured=bool(settings.RADARR_API_KEY) or overrides.get("radarr_api_key", False),
-        sonarr_configured=bool(settings.SONARR_API_KEY) or overrides.get("sonarr_api_key", False),
-        whisparr_configured=bool(settings.WHISPARR_API_KEY) or overrides.get("whisparr_api_key", False),
+        prowlarr_configured=bool(settings.PROWLARR_API_KEY)
+        or overrides.get("prowlarr_api_key", False),
+        radarr_configured=bool(settings.RADARR_API_KEY)
+        or overrides.get("radarr_api_key", False),
+        sonarr_configured=bool(settings.SONARR_API_KEY)
+        or overrides.get("sonarr_api_key", False),
+        whisparr_configured=bool(settings.WHISPARR_API_KEY)
+        or overrides.get("whisparr_api_key", False),
         cross_seed_configured=bool(settings.CROSS_SEED_URL),
         vault_pin_configured=True,
-        sentry_configured=bool(settings.SENTRY_DSN) or overrides.get("sentry_dsn", False),
+        sentry_configured=bool(settings.SENTRY_DSN)
+        or overrides.get("sentry_dsn", False),
     )
 
 
@@ -130,4 +137,3 @@ async def update_settings(
 
     await db.commit()
     return {"success": True, "updated": updated}
-

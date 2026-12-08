@@ -52,7 +52,9 @@ def _tmdb_auth(key: str) -> Tuple[Dict[str, str], Dict[str, str]]:
     return {"Accept": "application/json"}, {"api_key": token}
 
 
-async def _fetch_director(movie_id: int, headers: Dict[str, str], params: Dict[str, str]) -> str:
+async def _fetch_director(
+    movie_id: int, headers: Dict[str, str], params: Dict[str, str]
+) -> str:
     try:
         client = get_search_client()
         resp = await client.get(
@@ -107,12 +109,14 @@ async def get_public_trending() -> Dict[str, Any]:
 
             results = resp.json().get("results") or []
             candidates = [
-                m for m in results
-                if m.get("title") and m.get("backdrop_path")
+                m for m in results if m.get("title") and m.get("backdrop_path")
             ][:10]
 
             directors = await asyncio.gather(
-                *(_fetch_director(int(m["id"]), headers, base_params) for m in candidates)
+                *(
+                    _fetch_director(int(m["id"]), headers, base_params)
+                    for m in candidates
+                )
             )
 
             items: List[Dict[str, Any]] = []
@@ -162,7 +166,9 @@ async def get_public_backdrop(filename: str) -> Response:
     try:
         client = get_search_client()
         resp = await client.get(f"{_TMDB_IMAGE_BASE}/{filename}", timeout=8.0)
-        if resp.status_code != 200 or not resp.headers.get("content-type", "").startswith("image/"):
+        if resp.status_code != 200 or not resp.headers.get(
+            "content-type", ""
+        ).startswith("image/"):
             raise HTTPException(status_code=404, detail="Not found")
 
         if len(_backdrop_cache) >= _MAX_BACKDROP_CACHE:
@@ -178,4 +184,3 @@ async def get_public_backdrop(filename: str) -> Response:
         raise
     except Exception:
         raise HTTPException(status_code=404, detail="Not found")
-

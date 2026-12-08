@@ -378,4 +378,3 @@ class PlaybackProgressResponse(BaseModel):
     progress_pct: float = 0.0
     completed: bool = False
     updated_at: Optional[datetime] = None
-

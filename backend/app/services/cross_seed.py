@@ -52,7 +52,9 @@ class CrossSeedClient:
         except Exception:
             return False, None, None
 
-    async def trigger_search(self, info_hash: Optional[str] = None, path: Optional[str] = None) -> bool:
+    async def trigger_search(
+        self, info_hash: Optional[str] = None, path: Optional[str] = None
+    ) -> bool:
         """Triggers cross-seed search webhook for newly completed release."""
         if not info_hash and not path:
             return False
@@ -76,4 +78,3 @@ class CrossSeedClient:
 
 
 cross_seed_client = CrossSeedClient()
-

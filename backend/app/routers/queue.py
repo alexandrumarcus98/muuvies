@@ -5,7 +5,11 @@ from fastapi import Depends, HTTPException, status
 
 from backend.app.routers._access import user_router
 from backend.app.schemas import TorrentQueueItem, QueueActionRequest
-from backend.app.security import get_current_session, check_vault_unlocked, require_admin
+from backend.app.security import (
+    get_current_session,
+    check_vault_unlocked,
+    require_admin,
+)
 from backend.app.services.cache import queue_cache, telemetry_cache
 from backend.app.services.qbittorrent import (
     qb_client,
@@ -78,7 +82,11 @@ async def queue_action(
     payload: QueueActionRequest,
     session: dict = Depends(require_admin),
 ):
-    if payload.action == "delete" and payload.delete_files and session.get("role") != "admin":
+    if (
+        payload.action == "delete"
+        and payload.delete_files
+        and session.get("role") != "admin"
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Deleting torrent data files from disk requires administrator privileges.",
@@ -99,9 +107,7 @@ async def queue_action(
 
     visible_torrents = await _get_visible_torrents(session)
     visible_hashes = {
-        str(t.get("hash", "")).lower()
-        for t in visible_torrents
-        if t.get("hash")
+        str(t.get("hash", "")).lower() for t in visible_torrents if t.get("hash")
     }
     if any(h not in visible_hashes for h in hashes):
         raise HTTPException(
@@ -124,4 +130,3 @@ async def queue_action(
     queue_cache.clear()
     telemetry_cache.clear()
     return {"success": True, "action": payload.action, "count": len(hashes)}
-

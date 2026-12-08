@@ -101,7 +101,9 @@ class ArrClient:
     @property
     def base_url(self) -> str:
         if self._settings_prefix:
-            return str(getattr(settings, f"{self._settings_prefix}_URL", "") or "").rstrip("/")
+            return str(
+                getattr(settings, f"{self._settings_prefix}_URL", "") or ""
+            ).rstrip("/")
         return self._static_base_url
 
     @base_url.setter
@@ -127,7 +129,9 @@ class ArrClient:
     @property
     def root_folder(self) -> str:
         if self._settings_prefix:
-            return str(getattr(settings, f"{self._settings_prefix}_ROOT_FOLDER", "") or "")
+            return str(
+                getattr(settings, f"{self._settings_prefix}_ROOT_FOLDER", "") or ""
+            )
         return self._static_root_folder
 
     @root_folder.setter
@@ -182,18 +186,24 @@ class ArrClient:
             pass
         return ""
 
-    async def fetch_library_titles_with_status(self) -> Tuple[bool, List[Dict[str, Any]]]:
+    async def fetch_library_titles_with_status(
+        self,
+    ) -> Tuple[bool, List[Dict[str, Any]]]:
         """Returns (reachable_ok, library_items) without masking offline errors as empty libraries."""
         if not self.api_key or not self.base_url:
             return False, []
         is_sonarr = self.name.lower() == "sonarr"
-        endpoints = ["/api/v3/series"] if is_sonarr else ["/api/v3/movie", "/api/v3/series"]
+        endpoints = (
+            ["/api/v3/series"] if is_sonarr else ["/api/v3/movie", "/api/v3/series"]
+        )
         try:
             client = get_search_client()
             res = None
             used_series = False
             for ep in endpoints:
-                res = await client.get(self._url(ep), headers=self._get_headers(), timeout=5.0)
+                res = await client.get(
+                    self._url(ep), headers=self._get_headers(), timeout=5.0
+                )
                 if res.status_code == 200:
                     used_series = ep.endswith("/series")
                     break
@@ -206,7 +216,10 @@ class ArrClient:
                     series_ids_needed = [
                         it.get("id")
                         for it in items
-                        if int((it.get("statistics") or {}).get("episodeFileCount") or 0) > 0
+                        if int(
+                            (it.get("statistics") or {}).get("episodeFileCount") or 0
+                        )
+                        > 0
                         and it.get("id") is not None
                     ]
                     if series_ids_needed:
@@ -214,7 +227,9 @@ class ArrClient:
 
                         async def _get_ep_path(series_id: Any) -> str:
                             async with sem:
-                                return await self._fetch_series_episode_file_path(client, series_id)
+                                return await self._fetch_series_episode_file_path(
+                                    client, series_id
+                                )
 
                         fetched_paths = await asyncio.gather(
                             *(_get_ep_path(sid) for sid in series_ids_needed),
@@ -230,24 +245,34 @@ class ArrClient:
                     if used_series:
                         stats = it.get("statistics") or {}
                         ep_count = int(stats.get("episodeFileCount") or 0)
-                        file_path = series_path_map.get(it.get("id"), "") if ep_count > 0 else ""
+                        file_path = (
+                            series_path_map.get(it.get("id"), "")
+                            if ep_count > 0
+                            else ""
+                        )
                         has_file = bool(ep_count > 0 or file_path)
-                        size_bytes = int(stats.get("sizeOnDisk") or it.get("sizeOnDisk") or 0)
+                        size_bytes = int(
+                            stats.get("sizeOnDisk") or it.get("sizeOnDisk") or 0
+                        )
                     else:
                         movie_file = it.get("movieFile") or {}
                         file_path = str(movie_file.get("path") or "")
                         has_file = bool(it.get("hasFile") or file_path)
-                        size_bytes = int(it.get("sizeOnDisk") or movie_file.get("size") or 0)
-                    results.append({
-                        "title": it.get("title", ""),
-                        "clean_title": it.get("cleanTitle", ""),
-                        "year": it.get("year", 0),
-                        "id": it.get("id"),
-                        "has_file": has_file,
-                        "monitored": it.get("monitored", True),
-                        "file_path": file_path,
-                        "size_bytes": size_bytes,
-                    })
+                        size_bytes = int(
+                            it.get("sizeOnDisk") or movie_file.get("size") or 0
+                        )
+                    results.append(
+                        {
+                            "title": it.get("title", ""),
+                            "clean_title": it.get("cleanTitle", ""),
+                            "year": it.get("year", 0),
+                            "id": it.get("id"),
+                            "has_file": has_file,
+                            "monitored": it.get("monitored", True),
+                            "file_path": file_path,
+                            "size_bytes": size_bytes,
+                        }
+                    )
                 return True, results
         except Exception:
             pass
@@ -295,7 +320,11 @@ class ArrClient:
 
     async def lookup(self, term: str) -> List[Dict[str, Any]]:
         """Performs metadata lookup for title."""
-        endpoint = "/api/v3/series/lookup" if self.name.lower() == "sonarr" else "/api/v3/movie/lookup"
+        endpoint = (
+            "/api/v3/series/lookup"
+            if self.name.lower() == "sonarr"
+            else "/api/v3/movie/lookup"
+        )
         try:
             client = get_search_client()
             res = await client.get(
@@ -342,7 +371,11 @@ class ArrClient:
 
         expected_year = year or extracted_year
         item = next(
-            (r for r in lookup_results if expected_year and r.get("year") == expected_year),
+            (
+                r
+                for r in lookup_results
+                if expected_year and r.get("year") == expected_year
+            ),
             lookup_results[0],
         )
         # Check if already added
@@ -350,7 +383,10 @@ class ArrClient:
             # Already in library, push release if download_url available
             if download_url:
                 await self.push_release(title, download_url, protocol)
-                return True, f"Already in {self.name}; pushed release to download queue."
+                return (
+                    True,
+                    f"Already in {self.name}; pushed release to download queue.",
+                )
             return True, f"'{title}' is already in {self.name} library."
 
         endpoint = "/api/v3/series" if is_sonarr else "/api/v3/movie"
@@ -363,21 +399,25 @@ class ArrClient:
         }
 
         if is_sonarr:
-            payload.update({
-                "tvdbId": tvdb_id or item.get("tvdbId"),
-                "titleSlug": item.get("titleSlug"),
-                "images": item.get("images", []),
-                "seasons": item.get("seasons", []),
-                "addOptions": {"searchForMissingEpisodes": True},
-            })
+            payload.update(
+                {
+                    "tvdbId": tvdb_id or item.get("tvdbId"),
+                    "titleSlug": item.get("titleSlug"),
+                    "images": item.get("images", []),
+                    "seasons": item.get("seasons", []),
+                    "addOptions": {"searchForMissingEpisodes": True},
+                }
+            )
         else:
-            payload.update({
-                "tmdbId": tmdb_id or item.get("tmdbId"),
-                "year": year or item.get("year"),
-                "titleSlug": item.get("titleSlug"),
-                "images": item.get("images", []),
-                "addOptions": {"searchForMovie": True},
-            })
+            payload.update(
+                {
+                    "tmdbId": tmdb_id or item.get("tmdbId"),
+                    "year": year or item.get("year"),
+                    "titleSlug": item.get("titleSlug"),
+                    "images": item.get("images", []),
+                    "addOptions": {"searchForMovie": True},
+                }
+            )
 
         try:
             client = get_search_client()
@@ -391,7 +431,10 @@ class ArrClient:
                 # Also push specific release if URL provided
                 if download_url:
                     await self.push_release(title, download_url, protocol)
-                return True, f"Successfully added and monitored in {self.name} (Destination: {self.root_folder})"
+                return (
+                    True,
+                    f"Successfully added and monitored in {self.name} (Destination: {self.root_folder})",
+                )
             error_detail = res.text[:200]
             return False, f"Failed adding to {self.name}: {error_detail}"
         except Exception as e:
@@ -416,7 +459,11 @@ class ArrClient:
             )
             if res.status_code == 200:
                 payload = res.json()
-                return list(payload.get("records") or []) if isinstance(payload, dict) else list(payload or [])
+                return (
+                    list(payload.get("records") or [])
+                    if isinstance(payload, dict)
+                    else list(payload or [])
+                )
         except Exception:
             pass
         return []
@@ -458,7 +505,10 @@ class ArrClient:
         svc = self.name.lower()
         if svc == "sonarr":
             if episode_ids:
-                cmd: Dict[str, Any] = {"name": "EpisodeSearch", "episodeIds": [int(e) for e in episode_ids]}
+                cmd: Dict[str, Any] = {
+                    "name": "EpisodeSearch",
+                    "episodeIds": [int(e) for e in episode_ids],
+                }
             elif media_id:
                 cmd = {"name": "SeriesSearch", "seriesId": int(media_id)}
             else:
@@ -482,7 +532,9 @@ class ArrClient:
         except Exception as exc:
             return False, f"{self.name} search command failed: {exc}"
 
-    async def push_release(self, title: str, download_url: str, protocol: str = "torrent") -> bool:
+    async def push_release(
+        self, title: str, download_url: str, protocol: str = "torrent"
+    ) -> bool:
         """Pushes release to *arr /api/v3/release/push to trigger download client and hardlinks."""
         clean_url = (download_url or "").strip()
         if not clean_url or has_control_chars(clean_url):
@@ -490,7 +542,11 @@ class ArrClient:
         if not is_valid_magnet_uri(clean_url):
             ok_url, reason = await validate_download_url(clean_url, allow_prowlarr=True)
             if not ok_url:
-                logger.warning("Blocked unsafe download_url before %s release/push: %s", self.name, reason)
+                logger.warning(
+                    "Blocked unsafe download_url before %s release/push: %s",
+                    self.name,
+                    reason,
+                )
                 return False
         try:
             client = get_search_client()
@@ -513,4 +569,3 @@ class ArrClient:
 radarr_client = ArrClient("Radarr", settings_prefix="RADARR")
 sonarr_client = ArrClient("Sonarr", settings_prefix="SONARR")
 whisparr_client = ArrClient("Whisparr", settings_prefix="WHISPARR")
-

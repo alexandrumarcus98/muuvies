@@ -15,12 +15,21 @@ _RES_2160_RE = re.compile(r"\b(?:2160p|4k|uhd)\b", re.IGNORECASE)
 _RES_1080_RE = re.compile(r"\b(?:1080p|fhd)\b", re.IGNORECASE)
 _RES_720_RE = re.compile(r"\b720p\b", re.IGNORECASE)
 _RES_480_RE = re.compile(r"\b(?:480p|360p|sd|dvdrip|web-?sd)\b", re.IGNORECASE)
-_RES_VR_RE = re.compile(r"\b(?:vr|vr180|180x180|360x180|sbs|oculus|gearvr)\b", re.IGNORECASE)
+_RES_VR_RE = re.compile(
+    r"\b(?:vr|vr180|180x180|360x180|sbs|oculus|gearvr)\b", re.IGNORECASE
+)
 _CODEC_HEVC_RE = re.compile(r"\b(?:hevc|x265|h\.?265)\b", re.IGNORECASE)
 _FORMAT_MP4_RE = re.compile(r"(?:\.mp4\b|\bmp4\b)", re.IGNORECASE)
-_HDR_DV_RE = re.compile(r"\b(?:2160p|4k|uhd|hdr10?\+?|dv|dovi|dolby\s*vision)\b", re.IGNORECASE)
-_GOOD_CODEC_RE = re.compile(r"(?:\.mp4\b|\bmp4\b|\bweb-?dl\b|\bwebdl\b|\baac\b|\be-?ac3\b|\beac-?3\b)", re.IGNORECASE)
-_BAD_CONTAINER_RE = re.compile(r"(?:\.(?:avi|wmv|iso)\b|\b(?:avi|wmv|iso)\b)", re.IGNORECASE)
+_HDR_DV_RE = re.compile(
+    r"\b(?:2160p|4k|uhd|hdr10?\+?|dv|dovi|dolby\s*vision)\b", re.IGNORECASE
+)
+_GOOD_CODEC_RE = re.compile(
+    r"(?:\.mp4\b|\bmp4\b|\bweb-?dl\b|\bwebdl\b|\baac\b|\be-?ac3\b|\beac-?3\b)",
+    re.IGNORECASE,
+)
+_BAD_CONTAINER_RE = re.compile(
+    r"(?:\.(?:avi|wmv|iso)\b|\b(?:avi|wmv|iso)\b)", re.IGNORECASE
+)
 _HEAVY_REMUX_RE = re.compile(r"\b(?:remux|truehd|dts-?hd|dtshd)\b", re.IGNORECASE)
 _RELEASE_NOISE_TAIL_RE = re.compile(
     r"\b(?:2160p|1080p|720p|480p|360p|4k|uhd|fhd|sd|60fps|vr180|sbs|xxx|remux|blu-?ray|bdrip|web-?dl|webrip|hdtv|"
@@ -28,9 +37,22 @@ _RELEASE_NOISE_TAIL_RE = re.compile(
     re.IGNORECASE,
 )
 
-_FILLER_WORDS = frozenset({
-    "the", "a", "an", "of", "and", "in", "on", "at", "to", "for", "with", "by",
-})
+_FILLER_WORDS = frozenset(
+    {
+        "the",
+        "a",
+        "an",
+        "of",
+        "and",
+        "in",
+        "on",
+        "at",
+        "to",
+        "for",
+        "with",
+        "by",
+    }
+)
 
 _BASE_ADULT_MARKER_RE = re.compile(r"(?:whisparr|adult|\bxxx\b)", re.IGNORECASE)
 _BASE_ADULT_SCRUB_RE = re.compile(r"(?:whisparr|\bxxx\b)", re.IGNORECASE)
@@ -75,6 +97,7 @@ def scrub_adult_tokens(value: str) -> str:
     pattern = re.compile("|".join(re.escape(kw) for kw in keywords), re.IGNORECASE)
     return pattern.sub("[Vault]", text)
 
+
 _GAUSSIAN_PROFILES: Dict[Tuple[str, str], Tuple[float, float]] = {
     ("movie", "2160p"): (20.0, 11.0),
     ("movie", "1080p"): (8.0, 4.5),
@@ -104,7 +127,9 @@ def _tokenize(text: str) -> List[str]:
     return [tok for tok in _NON_ALNUM_RE.sub(" ", _to_ascii_lower(text)).split() if tok]
 
 
-def _normalize_category_bucket(category: str, item: Optional[Dict[str, Any]] = None) -> str:
+def _normalize_category_bucket(
+    category: str, item: Optional[Dict[str, Any]] = None
+) -> str:
     cat = (category or "").strip().lower()
     if cat in {"adult", "xxx"}:
         return "adult"
@@ -151,7 +176,9 @@ def matches_format_filter(item: Dict[str, Any], format_filter: str) -> bool:
     title = str(item.get("title") or "").replace("_", " ")
     res_label = str(item.get("res") or "").lower()
     if fmt == "2160p":
-        return bool(_RES_2160_RE.search(title) or "2160p" in res_label or "4k" in res_label)
+        return bool(
+            _RES_2160_RE.search(title) or "2160p" in res_label or "4k" in res_label
+        )
     if fmt == "1080p":
         return bool(_RES_1080_RE.search(title) or "1080p" in res_label)
     if fmt == "720p":
@@ -167,7 +194,9 @@ def matches_format_filter(item: Dict[str, Any], format_filter: str) -> bool:
     return True
 
 
-def _is_private_tracker(indexer_name: str, item: Optional[Dict[str, Any]] = None) -> bool:
+def _is_private_tracker(
+    indexer_name: str, item: Optional[Dict[str, Any]] = None
+) -> bool:
     if item and item.get("is_private") is not None:
         return bool(item["is_private"])
     return (indexer_name or "").strip().lower() in get_private_trackers()
@@ -250,7 +279,12 @@ def _compute_wsm_components(
 ) -> float:
     """Compute calibrated [0.0, 1.0] Weighted Sum Model score."""
     title = str(item.get("title") or "")
-    seeders = max(0, int(merged_seeders if merged_seeders is not None else (item.get("seeders") or 0)))
+    seeders = max(
+        0,
+        int(
+            merged_seeders if merged_seeders is not None else (item.get("seeders") or 0)
+        ),
+    )
     leechers = max(0, int(item.get("leechers") or 0))
     size_bytes = max(0, int(item.get("size") or 0))
     indexer = str(item.get("indexer") or "Unknown")
@@ -267,7 +301,7 @@ def _compute_wsm_components(
         _GAUSSIAN_PROFILES.get((bucket, "1080p"), (8.0, 4.5)),
     )
     if size_bytes > 0:
-        size_gb = size_bytes / (1024 ** 3)
+        size_gb = size_bytes / (1024**3)
         size_score = math.exp(-0.5 * ((size_gb - mu) / sigma) ** 2)
     else:
         size_score = 0.25
@@ -308,7 +342,9 @@ def _compute_wsm_components(
 
 
 def _has_preview_meta(item: Dict[str, Any]) -> bool:
-    return bool(item.get("preview_indexer") and (item.get("info_url") or item.get("poster_url")))
+    return bool(
+        item.get("preview_indexer") and (item.get("info_url") or item.get("poster_url"))
+    )
 
 
 def _copy_preview_meta(target: Dict[str, Any], source: Dict[str, Any]) -> None:
@@ -401,7 +437,9 @@ def deduplicate_and_score_results(
         item_wsm = _compute_wsm_components(item, rel, category)
 
         if key not in buckets:
-            item["sources"] = list(dict.fromkeys([*(item.get("sources") or []), indexer]))
+            item["sources"] = list(
+                dict.fromkeys([*(item.get("sources") or []), indexer])
+            )
             item["best_source"] = str(item.get("best_source") or indexer)
             item["muuvies_score"] = round(item_wsm * 100.0, 1)
             item["quality_score"] = int(round(item["muuvies_score"]))
@@ -430,7 +468,9 @@ def deduplicate_and_score_results(
 
         merged_seeders = m["public_max_seeders"] + sum(m["private_seeders"].values())
         existing["seeders"] = merged_seeders
-        existing["leechers"] = max(int(existing.get("leechers") or 0), int(item.get("leechers") or 0))
+        existing["leechers"] = max(
+            int(existing.get("leechers") or 0), int(item.get("leechers") or 0)
+        )
 
         should_promote = (is_priv and not m["best_is_private"]) or (
             is_priv == m["best_is_private"] and item_wsm > m["best_wsm"]
@@ -443,13 +483,18 @@ def deduplicate_and_score_results(
             _backfill_links(existing, item)
 
         m["rel"] = max(m["rel"], rel)
-        recomputed = _compute_wsm_components(existing, m["rel"], category, merged_seeders=merged_seeders)
+        recomputed = _compute_wsm_components(
+            existing, m["rel"], category, merged_seeders=merged_seeders
+        )
         existing["muuvies_score"] = round(recomputed * 100.0, 1)
         existing["quality_score"] = int(round(existing["muuvies_score"]))
 
     return sorted(
         buckets.values(),
-        key=lambda x: (float(x.get("muuvies_score") or 0.0), int(x.get("seeders") or 0)),
+        key=lambda x: (
+            float(x.get("muuvies_score") or 0.0),
+            int(x.get("seeders") or 0),
+        ),
         reverse=True,
     )
 
@@ -497,7 +542,13 @@ def expand_deep_queries(
 
     for cand in alias_candidates:
         cleaned_alias = _ALIAS_PUNCT_RE.sub(" ", cand)
-        cleaned_alias = re.sub(r"\s+", " ", unicodedata.normalize("NFKD", cleaned_alias).encode("ascii", "ignore").decode("ascii")).strip()
+        cleaned_alias = re.sub(
+            r"\s+",
+            " ",
+            unicodedata.normalize("NFKD", cleaned_alias)
+            .encode("ascii", "ignore")
+            .decode("ascii"),
+        ).strip()
         if len(cleaned_alias) >= 3 and cleaned_alias.lower() != primary.lower():
             variants.append(cleaned_alias)
             break
@@ -511,13 +562,17 @@ def expand_deep_queries(
     elif _RES_2160_RE.search(primary) and "4k" in primary.lower():
         variants.append(_RES_2160_RE.sub("2160p", primary))
     elif cat_bucket in ("movie", "tv", "adult") and not (
-        _RES_1080_RE.search(primary) or _RES_720_RE.search(primary) or _RES_480_RE.search(primary)
+        _RES_1080_RE.search(primary)
+        or _RES_720_RE.search(primary)
+        or _RES_480_RE.search(primary)
     ):
         variants.append(f"{primary} 2160p")
 
     tokens = _tokenize(primary)
     stripped_tokens = [t for t in tokens if t not in _FILLER_WORDS]
-    if stripped_tokens and " ".join(stripped_tokens) not in {v.lower() for v in variants}:
+    if stripped_tokens and " ".join(stripped_tokens) not in {
+        v.lower() for v in variants
+    }:
         variants.append(" ".join(stripped_tokens))
 
     deduped: List[str] = []
@@ -556,10 +611,14 @@ def fuse_deep_search_lists(
             item = dict(raw_item)
             indexer = str(item.get("indexer") or "Unknown")
             is_priv = _is_private_tracker(indexer, item)
-            item_wsm = float(item.get("muuvies_score") or item.get("quality_score") or 50.0)
+            item_wsm = float(
+                item.get("muuvies_score") or item.get("quality_score") or 50.0
+            )
 
             if key not in fused_items:
-                item["sources"] = list(dict.fromkeys([*(item.get("sources") or []), indexer]))
+                item["sources"] = list(
+                    dict.fromkeys([*(item.get("sources") or []), indexer])
+                )
                 item["best_source"] = str(item.get("best_source") or indexer)
                 fused_items[key] = item
                 fallback_index.setdefault(fb_key, key)
@@ -572,11 +631,17 @@ def fuse_deep_search_lists(
                 if src and src not in existing["sources"]:
                     existing["sources"].append(src)
 
-            existing["seeders"] = max(int(existing.get("seeders") or 0), int(item.get("seeders") or 0))
-            existing["leechers"] = max(int(existing.get("leechers") or 0), int(item.get("leechers") or 0))
+            existing["seeders"] = max(
+                int(existing.get("seeders") or 0), int(item.get("seeders") or 0)
+            )
+            existing["leechers"] = max(
+                int(existing.get("leechers") or 0), int(item.get("leechers") or 0)
+            )
 
             prev_priv, prev_wsm = fused_meta[key]
-            if (is_priv and not prev_priv) or (is_priv == prev_priv and item_wsm > prev_wsm):
+            if (is_priv and not prev_priv) or (
+                is_priv == prev_priv and item_wsm > prev_wsm
+            ):
                 _set_promoted_source(existing, item)
                 fused_meta[key] = (is_priv, max(prev_wsm, item_wsm))
             else:
@@ -584,7 +649,11 @@ def fuse_deep_search_lists(
 
     max_possible_rrf = len(non_empty) / (k + 1)
     for key, item in fused_items.items():
-        rrf_norm = min(1.0, rrf_scores[key] / max_possible_rrf) if max_possible_rrf > 0 else 0.0
+        rrf_norm = (
+            min(1.0, rrf_scores[key] / max_possible_rrf)
+            if max_possible_rrf > 0
+            else 0.0
+        )
         wsm_norm = min(1.0, max(0.0, fused_meta[key][1] / 100.0))
         combined = (1.0 - wsm_weight) * rrf_norm + wsm_weight * wsm_norm
         item["muuvies_score"] = round(combined * 100.0, 1)
@@ -592,6 +661,9 @@ def fuse_deep_search_lists(
 
     return sorted(
         fused_items.values(),
-        key=lambda x: (float(x.get("muuvies_score") or 0.0), int(x.get("seeders") or 0)),
+        key=lambda x: (
+            float(x.get("muuvies_score") or 0.0),
+            int(x.get("seeders") or 0),
+        ),
         reverse=True,
     )

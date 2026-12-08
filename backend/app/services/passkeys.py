@@ -112,23 +112,25 @@ def clear_challenge_store() -> None:
 def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
     """Resolve the effective RP ID and allowed origins for the incoming HTTP request."""
     peer_ip = request.client.host if request.client else ""
-    fwd_host = request.headers.get("x-forwarded-host") if is_trusted_proxy_ip(peer_ip) else ""
+    fwd_host = (
+        request.headers.get("x-forwarded-host") if is_trusted_proxy_ip(peer_ip) else ""
+    )
     pub_base = (settings.PUBLIC_BASE_URL or "").strip()
     pub_netloc = ""
     if pub_base:
-        parsed_pub_init = urlparse(pub_base if "://" in pub_base else f"https://{pub_base}")
+        parsed_pub_init = urlparse(
+            pub_base if "://" in pub_base else f"https://{pub_base}"
+        )
         pub_netloc = parsed_pub_init.netloc or ""
 
-    direct_host = (request.headers.get("host") or request.url.netloc or "").split(",")[0].strip()
+    direct_host = (
+        (request.headers.get("host") or request.url.netloc or "").split(",")[0].strip()
+    )
     direct_name = direct_host.split(":")[0].strip().lower()
     if direct_name in {"localhost", "127.0.0.1", "test"}:
         raw_host = direct_host
     else:
-        raw_host = (
-            pub_netloc
-            or (fwd_host or "").split(",")[0].strip()
-            or direct_host
-        )
+        raw_host = pub_netloc or (fwd_host or "").split(",")[0].strip() or direct_host
     host_name = raw_host.split(":")[0].strip().lower()
     rp_id = settings.get_webauthn_rp_id(host_name)
 
@@ -150,7 +152,9 @@ def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
             parsed_origin = urlparse(req_origin)
             orig_host = (parsed_origin.hostname or "").lower()
             if orig_host == rp_id or orig_host.endswith(f".{rp_id}"):
-                if parsed_origin.scheme == "https" or (is_dev_or_test and parsed_origin.scheme == "http"):
+                if parsed_origin.scheme == "https" or (
+                    is_dev_or_test and parsed_origin.scheme == "http"
+                ):
                     _add_origin(f"{parsed_origin.scheme}://{parsed_origin.netloc}")
         except Exception:
             pass
@@ -158,7 +162,9 @@ def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
     pub_base = (settings.PUBLIC_BASE_URL or "").strip()
     if pub_base:
         try:
-            parsed_pub = urlparse(pub_base if "://" in pub_base else f"https://{pub_base}")
+            parsed_pub = urlparse(
+                pub_base if "://" in pub_base else f"https://{pub_base}"
+            )
             pub_host = (parsed_pub.hostname or "").lower()
             if pub_host == rp_id or pub_host.endswith(f".{rp_id}"):
                 _add_origin(f"{parsed_pub.scheme}://{parsed_pub.netloc}")
@@ -223,11 +229,7 @@ def serialize_transports(credential_payload: Dict[str, Any]) -> str:
 
 def extract_credential_id(credential_payload: Dict[str, Any]) -> str:
     """Return normalized credential ID from a WebAuthn client payload."""
-    cred_id = (
-        credential_payload.get("id")
-        or credential_payload.get("rawId")
-        or ""
-    )
+    cred_id = credential_payload.get("id") or credential_payload.get("rawId") or ""
     if not isinstance(cred_id, str) or not cred_id.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -236,7 +238,9 @@ def extract_credential_id(credential_payload: Dict[str, Any]) -> str:
     return cred_id.strip().rstrip("=")
 
 
-def _to_descriptors(passkeys: Iterable[UserPasskey]) -> List[PublicKeyCredentialDescriptor]:
+def _to_descriptors(
+    passkeys: Iterable[UserPasskey],
+) -> List[PublicKeyCredentialDescriptor]:
     descriptors: List[PublicKeyCredentialDescriptor] = []
     for pk in passkeys:
         try:
@@ -301,7 +305,9 @@ def verify_registration_payload(
             require_user_verification=False,
         )
     except (WebAuthnException, ValueError, TypeError) as exc:
-        raise PasskeyVerificationError(str(exc) or "Invalid passkey registration response.") from exc
+        raise PasskeyVerificationError(
+            str(exc) or "Invalid passkey registration response."
+        ) from exc
 
     return {
         "credential_id": bytes_to_base64url(verified.credential_id),
@@ -321,7 +327,9 @@ def build_authentication_options(
 ) -> Tuple[str, Dict[str, Any]]:
     """Build WebAuthn authentication options for discoverable login or scoped Vault unlock."""
     rp_id, _ = resolve_rp_and_origins(request)
-    descriptors = _to_descriptors(allow_passkeys) if allow_passkeys is not None else None
+    descriptors = (
+        _to_descriptors(allow_passkeys) if allow_passkeys is not None else None
+    )
     options = generate_authentication_options(
         rp_id=rp_id,
         allow_credentials=descriptors or None,
@@ -363,7 +371,9 @@ def verify_authentication_payload(
             require_user_verification=require_user_verification,
         )
     except (WebAuthnException, ValueError, TypeError) as exc:
-        raise PasskeyVerificationError(str(exc) or "Passkey verification failed.") from exc
+        raise PasskeyVerificationError(
+            str(exc) or "Passkey verification failed."
+        ) from exc
 
     return int(verified.new_sign_count or 0)
 

@@ -122,9 +122,10 @@ class APIGuardMiddleware:
             return
 
         if decode_session_token(token) is None:
-            resp = JSONResponse({"detail": "Session expired or invalid"}, status_code=401)
+            resp = JSONResponse(
+                {"detail": "Session expired or invalid"}, status_code=401
+            )
             await resp(scope, receive, send)
             return
 
         await self.app(scope, receive, send)
-

@@ -39,16 +39,30 @@ def _map_preview_error(exc: Exception) -> HTTPException:
     if isinstance(exc, (PreviewNotFoundError, PreviewBlockedError)):
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     if isinstance(exc, PreviewRateLimitError):
-        return HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc))
+        return HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)
+        )
     if isinstance(exc, PreviewTooLargeError):
-        return HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="Preview image exceeds 2 MB limit")
+        return HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Preview image exceeds 2 MB limit",
+        )
     if isinstance(exc, PreviewUnsupportedMediaError):
-        return HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="Unsupported image format")
+        return HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Unsupported image format",
+        )
     if isinstance(exc, PreviewInvalidImageError):
-        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Image too small")
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Image too small"
+        )
     if isinstance(exc, PreviewUpstreamError):
-        return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Preview source unavailable")
-    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Preview source unavailable")
+        return HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail="Preview source unavailable"
+        )
+    return HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY, detail="Preview source unavailable"
+    )
 
 
 @router.get("/img/{img_token}")
@@ -130,5 +144,6 @@ async def get_adult_preview_images(
         for img in images
     ]
     res_body = AdultPreviewResponse(images=out_images, source=indexer)
-    return JSONResponse(content=res_body.model_dump(mode="json"), headers=_PREVIEW_HEADERS)
-
+    return JSONResponse(
+        content=res_body.model_dump(mode="json"), headers=_PREVIEW_HEADERS
+    )

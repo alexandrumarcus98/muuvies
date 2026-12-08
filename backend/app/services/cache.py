@@ -83,7 +83,9 @@ class SearchMemoryCache:
                 if fresh_data is not None:
                     self.set(key, fresh_data)
             except Exception as exc:
-                logger.debug("Background SWR cache refresh failed for key %s: %s", key, exc)
+                logger.debug(
+                    "Background SWR cache refresh failed for key %s: %s", key, exc
+                )
             finally:
                 self._refreshing_keys.discard(key)
 
@@ -113,9 +115,15 @@ _PROWLARR_CACHE = SearchMemoryCache(
     stale_ttl_seconds=CACHE_TTL_SECONDS,
     max_entries=MAX_CACHE_ENTRIES,
 )
-search_cache = SearchMemoryCache(fresh_ttl_seconds=300, stale_ttl_seconds=1800, max_entries=500)
-curator_cache = SearchMemoryCache(fresh_ttl_seconds=1800, stale_ttl_seconds=1800, max_entries=500)
-telemetry_cache = SearchMemoryCache(fresh_ttl_seconds=4, stale_ttl_seconds=12, max_entries=16)
+search_cache = SearchMemoryCache(
+    fresh_ttl_seconds=300, stale_ttl_seconds=1800, max_entries=500
+)
+curator_cache = SearchMemoryCache(
+    fresh_ttl_seconds=1800, stale_ttl_seconds=1800, max_entries=500
+)
+telemetry_cache = SearchMemoryCache(
+    fresh_ttl_seconds=4, stale_ttl_seconds=12, max_entries=16
+)
 queue_cache = SearchMemoryCache(fresh_ttl_seconds=2, stale_ttl_seconds=4, max_entries=8)
 
 # Autocomplete preloaded catalogue
@@ -209,7 +217,9 @@ async def prewarm_popular_catalogue(limit: int = 15) -> int:
     return warmed
 
 
-async def run_catalogue_prewarm_loop(interval_seconds: int = 3600, top_n: int = 15) -> None:
+async def run_catalogue_prewarm_loop(
+    interval_seconds: int = 3600, top_n: int = 15
+) -> None:
     """Hourly background pre-warmer for top 15 POPULAR_MEDIA_CATALOGUE entries."""
     # Give startup sync a few seconds before initial prewarm
     await asyncio.sleep(5)
@@ -217,7 +227,9 @@ async def run_catalogue_prewarm_loop(interval_seconds: int = 3600, top_n: int = 
         try:
             warmed = await prewarm_popular_catalogue(limit=top_n)
             if warmed:
-                logger.info("Pre-warmed %d top catalogue entries in search cache", warmed)
+                logger.info(
+                    "Pre-warmed %d top catalogue entries in search cache", warmed
+                )
         except asyncio.CancelledError:
             raise
         except Exception as exc:

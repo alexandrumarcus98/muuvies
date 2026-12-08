@@ -37,7 +37,9 @@ router = public_router(prefix="/api/vault", tags=["Adult Vault"])
 _user_router = user_router(tags=["Adult Vault"])
 
 
-def _issue_vault_unlocked_response(response: Response, session: dict) -> VaultStatusResponse:
+def _issue_vault_unlocked_response(
+    response: Response, session: dict
+) -> VaultStatusResponse:
     """Issue a refreshed HttpOnly session cookie with Vault unlocked for configured timeout."""
     now = int(time.time())
     vault_exp = now + (settings.VAULT_TIMEOUT_MINUTES * 60)
@@ -77,7 +79,11 @@ async def _require_stealth_vault_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
     username = (session.get("sub") or "").strip()
-    user = (await db.execute(select(User).where(User.username == username))).scalars().first()
+    user = (
+        (await db.execute(select(User).where(User.username == username)))
+        .scalars()
+        .first()
+    )
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
@@ -118,7 +124,9 @@ async def unlock_vault(
     pin_valid = False
     if user and user.vault_pin_hash:
         pin_valid = verify_secret(payload.pin, user.vault_pin_hash)
-    elif (user and user.role == "admin") or (not user and session.get("role") == "admin"):
+    elif (user and user.role == "admin") or (
+        not user and session.get("role") == "admin"
+    ):
         if settings.VAULT_PIN and hmac.compare_digest(payload.pin, settings.VAULT_PIN):
             pin_valid = True
 
@@ -151,8 +159,10 @@ async def vault_unlock_passkey_options(
         )
 
     passkeys = (
-        await db.execute(select(UserPasskey).where(UserPasskey.user_id == user.id))
-    ).scalars().all()
+        (await db.execute(select(UserPasskey).where(UserPasskey.user_id == user.id)))
+        .scalars()
+        .all()
+    )
     if not passkeys:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -190,13 +200,17 @@ async def vault_unlock_passkey_verify(
 
     cred_id = extract_credential_id(payload.credential)
     passkey = (
-        await db.execute(
-            select(UserPasskey).where(
-                UserPasskey.credential_id == cred_id,
-                UserPasskey.user_id == user.id,
+        (
+            await db.execute(
+                select(UserPasskey).where(
+                    UserPasskey.credential_id == cred_id,
+                    UserPasskey.user_id == user.id,
+                )
             )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
     if not passkey:
         try:
             consume_challenge(
@@ -290,4 +304,3 @@ async def vault_status(session: dict = Depends(get_current_session)):
 
 
 router.include_router(_user_router)
-

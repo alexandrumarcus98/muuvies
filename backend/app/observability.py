@@ -14,14 +14,16 @@ from backend.app.services.adult_preview import get_preview_privacy_hosts
 
 logger = logging.getLogger("muuvies.observability")
 
-_SENSITIVE_HEADERS = frozenset({
-    "cookie",
-    "set-cookie",
-    "authorization",
-    "x-api-key",
-    "x-vault-pin",
-    "x-csrftoken",
-})
+_SENSITIVE_HEADERS = frozenset(
+    {
+        "cookie",
+        "set-cookie",
+        "authorization",
+        "x-api-key",
+        "x-vault-pin",
+        "x-csrftoken",
+    }
+)
 
 _SENSITIVE_FIELD_FRAGMENTS = (
     "api_key",
@@ -69,7 +71,9 @@ def _scrub_mapping(obj: Any) -> Any:
         cleaned: Dict[str, Any] = {}
         for k, v in obj.items():
             key_lower = str(k).lower()
-            if key_lower in _SENSITIVE_HEADERS or any(frag in key_lower for frag in _SENSITIVE_FIELD_FRAGMENTS):
+            if key_lower in _SENSITIVE_HEADERS or any(
+                frag in key_lower for frag in _SENSITIVE_FIELD_FRAGMENTS
+            ):
                 cleaned[k] = "[Filtered]"
             else:
                 cleaned[k] = _scrub_mapping(v)
@@ -79,7 +83,9 @@ def _scrub_mapping(obj: Any) -> Any:
     return obj
 
 
-def scrub_sentry_event(event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+def scrub_sentry_event(
+    event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None
+) -> Optional[Dict[str, Any]]:
     """Strip PII, session cookies, decrypted secrets, and drop Adult Vault events."""
     req = event.get("request")
     if isinstance(req, dict):
@@ -162,7 +168,10 @@ def init_sentry(dsn: Optional[str]) -> bool:
             FastApiIntegration(),
         ],
     }
-    if "send_default_pii" in DEFAULT_OPTIONS and "data_collection" not in DEFAULT_OPTIONS:
+    if (
+        "send_default_pii" in DEFAULT_OPTIONS
+        and "data_collection" not in DEFAULT_OPTIONS
+    ):
         init_kwargs["send_default_pii"] = False
     if "before_send_transaction" in DEFAULT_OPTIONS:
         init_kwargs["before_send_transaction"] = scrub_sentry_transaction
@@ -172,4 +181,3 @@ def init_sentry(dsn: Optional[str]) -> bool:
     sentry_sdk.init(**init_kwargs)
     logger.info("Sentry observability initialized (traces_sample_rate=0.2)")
     return True
-

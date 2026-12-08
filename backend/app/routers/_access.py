@@ -63,4 +63,3 @@ def vault_router(
         tags=_tags_list(tags),
         dependencies=[Depends(get_current_session), Depends(require_vault_unlocked)],
     )
-
