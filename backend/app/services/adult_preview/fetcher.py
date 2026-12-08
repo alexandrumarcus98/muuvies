@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
 import time
 from collections.abc import Callable
 from urllib.parse import urljoin
@@ -275,7 +276,7 @@ async def resolve_preview_images(
     if canon_indexer is not None:
         is_bbcode = src_cfg.get("parser") == "bbcode"
     else:
-        is_bbcode = ("post_body" in html_text) or ("postImg" in html_text)
+        is_bbcode = bool(re.search(r"post[-_]?body|postimg", html_text, re.IGNORECASE))
     if is_bbcode:
         images = parse_bbcode_preview_images(html_text, clean_info)
     else:
@@ -306,6 +307,9 @@ async def resolve_preview_images(
                 seen_urls.add(img_url)
                 role = "cover" if not images else "shot"
                 images.append({"url": img_url, "role": role})
+
+    if not images and allow_poster_fallback and clean_poster:
+        images = [{"url": clean_poster, "role": "cover"}]
 
     _set_cached_list(cache_key, images)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0

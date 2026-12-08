@@ -1260,10 +1260,17 @@ async def test_auto_trackers_resolves_unconfigured_bbcode_and_poster_fallback(mo
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.host == "unlisted-tracker.org":
+            if request.url.path == "/topic/hyphen":
+                return httpx.Response(
+                    200,
+                    text="<div class='post-body'><var class='postimg' title='https://unlisted-cdn.org/p/1.jpg'></var></div>",
+                )
             return httpx.Response(
                 200,
                 text="<div class='post_body'><var class='postImg' title='https://unlisted-cdn.org/p/1.jpg'></var></div>",
             )
+        if request.url.host == "login-wall-tracker.org":
+            return httpx.Response(200, text="<div class='post_body'>Log in to see images</div>")
         return httpx.Response(502)
 
     mocked_client = hc._build_preview_client(transport=httpx.MockTransport(handler))
@@ -1285,5 +1292,33 @@ async def test_auto_trackers_resolves_unconfigured_bbcode_and_poster_fallback(mo
             session_key="auto-tracker-test",
         )
         assert [i["url"] for i in fallback_imgs] == ["https://unlisted-cdn.org/poster/42.jpg"]
+
+        # Lowercase post-body / postimg BBCode forms work for unconfigured trackers
+        hyphen_imgs = await ap_svc.resolve_preview_images(
+            indexer="HyphenBBCodeTracker",
+            info_url="https://unlisted-tracker.org/topic/hyphen",
+            session_key="auto-tracker-test",
+        )
+        assert [i["url"] for i in hyphen_imgs] == ["https://unlisted-cdn.org/p/1.jpg"]
+
+        # Empty HTTP 200 login-wall BBCode page falls back to poster_url
+        login_wall_imgs = await ap_svc.resolve_preview_images(
+            indexer="LoginWallTracker",
+            info_url="https://login-wall-tracker.org/topic/99",
+            poster_url="https://unlisted-cdn.org/poster/99.jpg",
+            session_key="auto-tracker-test",
+        )
+        assert [i["url"] for i in login_wall_imgs] == ["https://unlisted-cdn.org/poster/99.jpg"]
+
+        # Same-origin navigation links on unconfigured tracker pages do not crowd out external viewers
+        nav_html = (
+            "".join(
+                f"<a href='https://unlisted-tracker.org/nav/{i}'><img src='https://unlisted-tracker.org/icon/{i}.gif'></a>"
+                for i in range(6)
+            )
+            + "<a href='https://external-viewer.org/v/77'><img src='https://external-viewer.org/t/77.jpg'></a>"
+        )
+        viewer_urls = ap_svc.extract_viewer_page_urls(nav_html, "https://unlisted-tracker.org/topic/1")
+        assert viewer_urls == ["https://external-viewer.org/v/77"]
     finally:
         await mocked_client.aclose()
