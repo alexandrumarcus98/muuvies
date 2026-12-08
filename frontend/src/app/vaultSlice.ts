@@ -8,6 +8,11 @@ import {
   serializeAuthenticationCredential,
   serializeRegistrationCredential,
 } from '@/lib/passkeys';
+import {
+  parseWithSchema,
+  passkeyOptionsResponseSchema,
+  vaultStatusResponseSchema,
+} from '@/lib/schemas';
 import type { VaultStatusResponse } from '@/types/api';
 
 interface VaultState {
@@ -56,7 +61,12 @@ export const syncVaultStatusThunk = createAsyncThunk<EpochVaultResult, AbortSign
   async (signal, { getState }) => {
     const epoch = readSessionEpoch(getState);
     try {
-      const status = await apiFetch<VaultStatusResponse>('/api/vault/status', { signal });
+      const raw = await apiFetch<unknown>('/api/vault/status', { signal });
+      const status: VaultStatusResponse = parseWithSchema(
+        vaultStatusResponseSchema,
+        raw,
+        'Unexpected Vault status response.',
+      );
       return { status, epoch };
     } catch {
       return { status: null, epoch };
@@ -71,11 +81,18 @@ export const unlockVaultPinThunk = createAsyncThunk<
 >('vault/unlockPin', async (pin, { getState, rejectWithValue }) => {
   const epoch = readSessionEpoch(getState);
   try {
-    const unlockRes = await apiFetch<VaultStatusResponse>('/api/vault/unlock', {
+    const rawUnlock = await apiFetch<unknown>('/api/vault/unlock', {
       method: 'POST',
       body: JSON.stringify({ pin }),
     });
-    const status = await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => unlockRes);
+    const unlockRes: VaultStatusResponse = parseWithSchema(
+      vaultStatusResponseSchema,
+      rawUnlock,
+      'Unexpected Vault unlock response.',
+    );
+    const status: VaultStatusResponse = await apiFetch<unknown>('/api/vault/status')
+      .then((raw) => parseWithSchema(vaultStatusResponseSchema, raw, 'Unexpected Vault status response.'))
+      .catch(() => unlockRes);
     return { status, epoch };
   } catch (err) {
     return rejectWithValue(
@@ -91,9 +108,13 @@ export const unlockVaultPasskeyThunk = createAsyncThunk<
 >('vault/unlockPasskey', async (_, { getState, rejectWithValue }) => {
   const epoch = readSessionEpoch(getState);
   try {
-    const start = await apiFetch<{ challenge_id: string; options: Record<string, unknown> }>(
-      '/api/vault/unlock/passkey/options',
-      { method: 'POST' },
+    const rawStart = await apiFetch<unknown>('/api/vault/unlock/passkey/options', {
+      method: 'POST',
+    });
+    const start = parseWithSchema(
+      passkeyOptionsResponseSchema,
+      rawStart,
+      'Unexpected passkey unlock options response.',
     );
     const credential = (await navigator.credentials.get({
       publicKey: prepareRequestOptions(start.options),
@@ -101,14 +122,21 @@ export const unlockVaultPasskeyThunk = createAsyncThunk<
     if (!credential) {
       return rejectWithValue('Passkey prompt was cancelled.');
     }
-    const verifyRes = await apiFetch<VaultStatusResponse>('/api/vault/unlock/passkey/verify', {
+    const rawVerify = await apiFetch<unknown>('/api/vault/unlock/passkey/verify', {
       method: 'POST',
       body: JSON.stringify({
         challenge_id: start.challenge_id,
         credential: serializeAuthenticationCredential(credential),
       }),
     });
-    const status = await apiFetch<VaultStatusResponse>('/api/vault/status').catch(() => verifyRes);
+    const verifyRes: VaultStatusResponse = parseWithSchema(
+      vaultStatusResponseSchema,
+      rawVerify,
+      'Unexpected passkey unlock verification response.',
+    );
+    const status: VaultStatusResponse = await apiFetch<unknown>('/api/vault/status')
+      .then((raw) => parseWithSchema(vaultStatusResponseSchema, raw, 'Unexpected Vault status response.'))
+      .catch(() => verifyRes);
     return { status, epoch };
   } catch (err) {
     return rejectWithValue(
@@ -136,9 +164,13 @@ export const registerPasskeyThunk = createAsyncThunk<
   { rejectValue: string }
 >('vault/registerPasskey', async (deviceName, { rejectWithValue }) => {
   try {
-    const start = await apiFetch<{ challenge_id: string; options: Record<string, unknown> }>(
-      '/api/auth/passkeys/register/options',
-      { method: 'POST' },
+    const rawStart = await apiFetch<unknown>('/api/auth/passkeys/register/options', {
+      method: 'POST',
+    });
+    const start = parseWithSchema(
+      passkeyOptionsResponseSchema,
+      rawStart,
+      'Unexpected passkey registration options response.',
     );
     const credential = (await navigator.credentials.create({
       publicKey: prepareCreationOptions(start.options),

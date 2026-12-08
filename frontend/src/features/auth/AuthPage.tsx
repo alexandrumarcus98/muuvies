@@ -1,4 +1,6 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { ApiError, apiFetch } from '@/lib/api';
 import {
   isPasskeySupported,
@@ -6,6 +8,17 @@ import {
   prepareRequestOptions,
   serializeAuthenticationCredential,
 } from '@/lib/passkeys';
+import {
+  authActionResponseSchema,
+  createRegisterFormSchema,
+  forgotFormSchema,
+  loginFormSchema,
+  parseWithSchema,
+  passkeyOptionsResponseSchema,
+  resendVerificationFormSchema,
+  resetFormSchema,
+  type ResendVerificationFormValues,
+} from '@/lib/schemas';
 import type { AuthActionResponse, ThemeMode } from '@/types/api';
 import { MoonIcon, SunIcon } from '@/components/ui';
 import '@/styles/auth.scss';
@@ -20,9 +33,12 @@ interface AuthPageProps {
   onAuthenticated: () => Promise<void>;
 }
 
-interface PasskeyLoginOptionsResponse {
-  challenge_id: string;
-  options: Record<string, unknown>;
+interface AuthMainValues {
+  username: string;
+  email: string;
+  password: string;
+  confirmPassword: string;
+  inviteCode: string;
 }
 
 function getSafeNextUrl(): string {
@@ -63,8 +79,12 @@ async function postJsonWithStatus(
 
   let data: AuthActionResponse | null;
   try {
-    data = (await resp.json()) as AuthActionResponse;
-  } catch {
+    const raw: unknown = await resp.json();
+    data = parseWithSchema(authActionResponseSchema, raw, 'Unexpected server response.');
+  } catch (err) {
+    if (resp.ok && err instanceof Error) {
+      throw err;
+    }
     data = null;
   }
 
@@ -81,12 +101,6 @@ export default function AuthPage({
   const initialParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const [mode, setMode] = useState<AuthMode>(() => getInitialMode(allowRegistration));
   const [resetToken, setResetToken] = useState<string>(() => initialParams.get('token') || '');
-
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [inviteCode, setInviteCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
@@ -107,10 +121,46 @@ export default function AuthPage({
   const [showResend, setShowResend] = useState<boolean>(
     () => initialParams.get('verify_error') === '1',
   );
-  const [resendEmail, setResendEmail] = useState('');
   const [resendLoading, setResendLoading] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
 
+  const mainSchema = useMemo(() => {
+    if (mode === 'register') return createRegisterFormSchema(inviteRequired);
+    if (mode === 'forgot') return forgotFormSchema;
+    if (mode === 'reset') return resetFormSchema;
+    return loginFormSchema;
+  }, [mode, inviteRequired]);
+
+  const {
+    register,
+    handleSubmit,
+    clearErrors,
+    setValue,
+    watch,
+    formState: { errors },
+  } = useForm<AuthMainValues>({
+    resolver: zodResolver(mainSchema as unknown as Parameters<typeof zodResolver>[0]) as unknown as Resolver<AuthMainValues>,
+    defaultValues: {
+      username: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+      inviteCode: '',
+    },
+  });
+
+  const {
+    register: registerResend,
+    handleSubmit: handleResendFormSubmit,
+    setValue: setResendValue,
+    clearErrors: clearResendErrors,
+    formState: { errors: resendErrors },
+  } = useForm<ResendVerificationFormValues>({
+    resolver: zodResolver(resendVerificationFormSchema),
+    defaultValues: { email: '' },
+  });
+
+  const inviteCodeValue = watch('inviteCode');
   const passkeySupported = isPasskeySupported();
   const hostLabel = typeof window !== 'undefined' && window.location.hostname ? window.location.hostname : 'Session';
 
@@ -123,6 +173,8 @@ export default function AuthPage({
   const switchMode = (nextMode: AuthMode, keepStatus = false) => {
     if (nextMode === 'register' && !allowRegistration) return;
     setMode(nextMode);
+    clearErrors();
+    clearResendErrors();
     setError('');
     setVerifiedBanner(false);
     setVerificationSentEmail('');
@@ -136,32 +188,34 @@ export default function AuthPage({
     window.location.assign(getSafeNextUrl());
   };
 
-  const handleResendVerification = async (e: FormEvent) => {
-    e.preventDefault();
-    const targetEmail = (resendEmail || verificationSentEmail).trim();
-    if (!targetEmail || !targetEmail.includes('@')) {
-      setError('Please enter the email address associated with your account.');
-      return;
-    }
+  const handleResendVerification = handleResendFormSubmit(async ({ email }) => {
     if (resendLoading) return;
+    const targetEmail = (email || verificationSentEmail).trim();
 
     setResendLoading(true);
     setStatusMessage('');
     try {
-      const res = await apiFetch<AuthActionResponse>('/api/auth/resend-verification', {
+      const raw = await apiFetch<unknown>('/api/auth/resend-verification', {
         method: 'POST',
         body: JSON.stringify({ email: targetEmail }),
       });
+      const res = parseWithSchema(
+        authActionResponseSchema,
+        raw,
+        'Unexpected resend verification response.',
+      );
       setError('');
       setStatusMessage(res.message || 'Verification email sent. Please check your inbox.');
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : 'Could not resend verification email right now.',
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Could not resend verification email right now.',
       );
     } finally {
       setResendLoading(false);
     }
-  };
+  });
 
   const handlePasskeyLogin = async () => {
     if (!passkeySupported || passkeyLoading || loading) return;
@@ -172,9 +226,14 @@ export default function AuthPage({
     setStatusMessage('');
 
     try {
-      const optData = await apiFetch<PasskeyLoginOptionsResponse>('/api/auth/passkeys/login/options', {
+      const rawOpt = await apiFetch<unknown>('/api/auth/passkeys/login/options', {
         method: 'POST',
       });
+      const optData = parseWithSchema(
+        passkeyOptionsResponseSchema,
+        rawOpt,
+        'Unexpected passkey options response.',
+      );
 
       const credential = await navigator.credentials.get({
         publicKey: prepareRequestOptions(optData.options),
@@ -205,6 +264,8 @@ export default function AuthPage({
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
+      } else if (err instanceof Error && err.message.startsWith('Unexpected ')) {
+        setError(err.message);
       } else {
         setError(normalizeWebAuthnError(err));
       }
@@ -213,8 +274,7 @@ export default function AuthPage({
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const onSubmit = handleSubmit(async (values) => {
     if (loading) return;
 
     setLoading(true);
@@ -226,11 +286,16 @@ export default function AuthPage({
 
     try {
       if (mode === 'forgot') {
-        const trimmedEmail = email.trim();
-        const res = await apiFetch<AuthActionResponse>('/api/auth/forgot-password', {
+        const trimmedEmail = values.email.trim();
+        const raw = await apiFetch<unknown>('/api/auth/forgot-password', {
           method: 'POST',
           body: JSON.stringify({ email: trimmedEmail }),
         });
+        const res = parseWithSchema(
+          authActionResponseSchema,
+          raw,
+          'Unexpected password reset response.',
+        );
         setStatusMessage(
           res.message || 'If an account matches that email, a password reset link has been sent.',
         );
@@ -242,20 +307,17 @@ export default function AuthPage({
           setError('Password reset link is missing or invalid.');
           return;
         }
-        if (password.length < 8) {
-          setError('Password must be at least 8 characters long.');
-          return;
-        }
-        if (confirmPassword && password !== confirmPassword) {
-          setError('Passwords do not match.');
-          return;
-        }
-        const res = await apiFetch<AuthActionResponse>('/api/auth/reset-password', {
+        const raw = await apiFetch<unknown>('/api/auth/reset-password', {
           method: 'POST',
-          body: JSON.stringify({ token: resetToken, new_password: password }),
+          body: JSON.stringify({ token: resetToken, new_password: values.password }),
         });
-        setPassword('');
-        setConfirmPassword('');
+        const res = parseWithSchema(
+          authActionResponseSchema,
+          raw,
+          'Unexpected password reset response.',
+        );
+        setValue('password', '');
+        setValue('confirmPassword', '');
         setResetToken('');
         setStatusMessage(res.message || 'Password reset successfully. Please sign in.');
         switchMode('login', true);
@@ -266,21 +328,26 @@ export default function AuthPage({
       }
 
       if (mode === 'register') {
-        const payload: Record<string, string> = {
-          username: username.trim(),
-          password,
-          email: email.trim(),
-          invite_code: inviteCode.trim(),
+        const payload = {
+          username: values.username.trim(),
+          password: values.password,
+          email: values.email.trim(),
+          invite_code: (values.inviteCode || '').trim(),
         };
-        const res = await apiFetch<AuthActionResponse>('/api/auth/register', {
+        const raw = await apiFetch<unknown>('/api/auth/register', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
+        const res = parseWithSchema(
+          authActionResponseSchema,
+          raw,
+          'Unexpected registration response.',
+        );
         if (res.status === 'verification_sent') {
           const sentTo = res.email || payload.email;
           setVerificationSentEmail(sentTo);
-          setResendEmail(sentTo);
-          setPassword('');
+          setResendValue('email', sentTo);
+          setValue('password', '');
           return;
         }
         await completeSignIn();
@@ -289,8 +356,8 @@ export default function AuthPage({
 
       // mode === 'login'
       const { ok, status, data } = await postJsonWithStatus('/api/auth/login', {
-        username: username.trim(),
-        password,
+        username: values.username.trim(),
+        password: values.password,
       });
 
       if (ok) {
@@ -300,7 +367,10 @@ export default function AuthPage({
 
       if (status === 403 && data?.code === 'EMAIL_UNVERIFIED') {
         setShowResend(true);
-        setResendEmail(username.includes('@') ? username.trim() : email.trim());
+        const fallbackEmail = values.username.includes('@')
+          ? values.username.trim()
+          : values.email.trim();
+        if (fallbackEmail) setResendValue('email', fallbackEmail);
         setError('Email not verified. Check your inbox or resend the verification email.');
         return;
       }
@@ -308,14 +378,24 @@ export default function AuthPage({
       setError(data?.detail || 'Authentication failed. Please check your credentials.');
     } catch (err) {
       setError(
-        err instanceof ApiError
+        err instanceof ApiError || err instanceof Error
           ? err.message
           : 'Network error connecting to authentication service.',
       );
     } finally {
       setLoading(false);
     }
-  };
+  });
+
+  const fieldError =
+    errors.username?.message ||
+    errors.email?.message ||
+    errors.password?.message ||
+    errors.confirmPassword?.message ||
+    errors.inviteCode?.message ||
+    resendErrors.email?.message ||
+    '';
+  const displayError = error || fieldError;
 
   const heading =
     mode === 'register'
@@ -418,13 +498,13 @@ export default function AuthPage({
             </div>
           )}
 
-          {error && (
+          {displayError && (
             <div className="bp-alert" role="alert">
-              {error}
+              {displayError}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="auth-form">
+          <form onSubmit={onSubmit} className="auth-form" noValidate>
             {(mode === 'login' || mode === 'register') && (
               <div className="auth-field">
                 <label htmlFor="auth-username" className="bp-kicker">
@@ -434,10 +514,8 @@ export default function AuthPage({
                   id="auth-username"
                   type="text"
                   className="bp-input auth-input"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
                   autoComplete="username"
-                  required
+                  {...register('username')}
                 />
               </div>
             )}
@@ -451,10 +529,8 @@ export default function AuthPage({
                   id="auth-email"
                   type="email"
                   className="bp-input auth-input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
-                  required
+                  {...register('email')}
                 />
               </div>
             )}
@@ -477,11 +553,8 @@ export default function AuthPage({
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
                   className="bp-input auth-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  minLength={mode === 'reset' ? 8 : undefined}
-                  required
+                  {...register('password')}
                 />
               </div>
             )}
@@ -495,16 +568,13 @@ export default function AuthPage({
                   id="auth-confirm-password"
                   type={showPassword ? 'text' : 'password'}
                   className="bp-input auth-input"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
                   autoComplete="new-password"
-                  minLength={8}
-                  required
+                  {...register('confirmPassword')}
                 />
               </div>
             )}
 
-            {mode === 'register' && (inviteRequired || inviteCode.length > 0) && (
+            {mode === 'register' && (inviteRequired || inviteCodeValue.length > 0) && (
               <div className="auth-field">
                 <label htmlFor="auth-invite" className="bp-kicker">
                   Invite code{inviteRequired ? '' : ' (optional)'}
@@ -513,9 +583,7 @@ export default function AuthPage({
                   id="auth-invite"
                   type="text"
                   className="bp-input auth-input"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  required={inviteRequired}
+                  {...register('inviteCode')}
                 />
               </div>
             )}
@@ -563,7 +631,7 @@ export default function AuthPage({
           </div>
 
           {(showResend || Boolean(verificationSentEmail)) && (
-            <form onSubmit={handleResendVerification} className="auth-resend">
+            <form onSubmit={handleResendVerification} className="auth-resend" noValidate>
               <label htmlFor="auth-resend-email" className="bp-kicker">
                 Resend verification email
               </label>
@@ -572,9 +640,7 @@ export default function AuthPage({
                 type="email"
                 className="bp-input auth-input"
                 placeholder="you@example.com"
-                value={resendEmail}
-                onChange={(e) => setResendEmail(e.target.value)}
-                required
+                {...registerResend('email')}
               />
               <button
                 type="submit"
