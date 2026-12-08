@@ -276,14 +276,48 @@ def _is_host_in_allowlist(
     return any(host == base or host.endswith(f".{base}") for base in subdomain_hosts)
 
 
+_NON_PUBLIC_HOST_SUFFIXES = (
+    ".localhost",
+    ".local",
+    ".internal",
+    ".lan",
+    ".home",
+    ".arpa",
+    ".test",
+    ".invalid",
+)
+
+
+def _is_public_auto_host(url: str, *, exclude_source_hosts: bool = False) -> bool:
+    """Return True for non-local, multi-label public hostnames when auto-public-images is enabled."""
+    host = _extract_safe_http_host(url)
+    if not host or host == "localhost" or "." not in host:
+        return False
+    if any(host.endswith(suffix) for suffix in _NON_PUBLIC_HOST_SUFFIXES):
+        return False
+    if exclude_source_hosts:
+        for cfg in _get_preview_sources().values():
+            if host in (cfg.get("hosts") or frozenset()):
+                return False
+    return True
+
+
 def is_allowed_image_url(url: str) -> bool:
-    """Return True if url is HTTP(S) on an allowlisted image CDN host."""
-    return _is_host_in_allowlist(url, _get_image_exact_hosts(), _get_image_subdomain_hosts())
+    """Return True if url is HTTP(S) on an allowlisted (or auto-public) image CDN host."""
+    if _is_host_in_allowlist(url, _get_image_exact_hosts(), _get_image_subdomain_hosts()):
+        return True
+    if bool(settings.ADULT_PREVIEW_AUTO_PUBLIC_IMAGES):
+        return _is_public_auto_host(url)
+    return False
 
 
 def is_allowed_viewer_url(url: str) -> bool:
-    """Return True if url is HTTP(S) on an allowlisted image-viewer page host."""
-    return _is_host_in_allowlist(url, _get_viewer_exact_hosts(), _get_viewer_subdomain_hosts())
+    """Return True if url is HTTP(S) on an allowlisted (or auto-public) image-viewer page host."""
+    if _is_host_in_allowlist(url, _get_viewer_exact_hosts(), _get_viewer_subdomain_hosts()):
+        return True
+    if bool(settings.ADULT_PREVIEW_AUTO_PUBLIC_IMAGES):
+        return _is_public_auto_host(url, exclude_source_hosts=True)
+    return False
 
 
 def sniff_image_mime(data: bytes) -> str | None:
