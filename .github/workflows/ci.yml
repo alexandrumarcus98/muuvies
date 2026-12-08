@@ -80,7 +80,7 @@ jobs:
           SECRET_KEY: ci-test-secret-key-not-for-production
           ADMIN_PASSWORD: ci-test-admin-password
           VAULT_PIN: "1234"
-        run: uv run pytest tests/ -v
+        run: uv run pytest tests/ -n auto --cov=backend/app --cov-report=term-missing --cov-fail-under=80
 
       - name: Validate Docker Compose config
         run: docker compose config --quiet
