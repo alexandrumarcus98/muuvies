@@ -1239,3 +1239,51 @@ async def test_auto_public_images_resolves_unlisted_viewer_and_cdn_end_to_end(mo
         assert "https://unlisted-cdn.org/full/abc.jpg" in urls
     finally:
         await mocked_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_auto_trackers_resolves_unconfigured_bbcode_and_poster_fallback(monkeypatch):
+    from backend.app.services import http_clients as hc
+
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_PUBLIC_IMAGES", True)
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_TRACKERS", True)
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+
+    # canonical_preview_indexer must remain strict so normal movie/TV indexers are never treated as adult.
+    assert ap_svc.canonical_preview_indexer("1337x") is None
+    assert ap_svc.is_allowed_page_url("https://unlisted-tracker.org/topic/1", "SomeUnlistedTracker") is True
+    assert ap_svc.is_allowed_page_url("http://127.0.0.1/topic/1", "SomeUnlistedTracker") is False
+    assert ap_svc.supports_poster_fallback("SomeUnlistedTracker") is True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "unlisted-tracker.org":
+            return httpx.Response(
+                200,
+                text="<div class='post_body'><var class='postImg' title='https://unlisted-cdn.org/p/1.jpg'></var></div>",
+            )
+        return httpx.Response(502)
+
+    mocked_client = hc._build_preview_client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(ap_svc, "get_preview_client", lambda: mocked_client)
+
+    try:
+        imgs = await ap_svc.resolve_preview_images(
+            indexer="SomeUnlistedTracker",
+            info_url="https://unlisted-tracker.org/topic/1",
+            session_key="auto-tracker-test",
+        )
+        assert [i["url"] for i in imgs] == ["https://unlisted-cdn.org/p/1.jpg"]
+
+        # Private tracker whose info_url fails -> falls back to poster_url automatically
+        fallback_imgs = await ap_svc.resolve_preview_images(
+            indexer="PrivateAdultTracker",
+            info_url="https://private-adult-tracker.org/details/42",
+            poster_url="https://unlisted-cdn.org/poster/42.jpg",
+            session_key="auto-tracker-test",
+        )
+        assert [i["url"] for i in fallback_imgs] == ["https://unlisted-cdn.org/poster/42.jpg"]
+    finally:
+        await mocked_client.aclose()

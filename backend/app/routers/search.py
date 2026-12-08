@@ -28,9 +28,9 @@ from backend.app.schemas import (
 from backend.app.security import check_vault_unlocked, get_current_session
 from backend.app.services import media_db
 from backend.app.services.adult_preview import (
-    canonical_preview_indexer,
     is_allowed_image_url,
     is_allowed_page_url,
+    resolve_effective_preview_indexer,
     supports_poster_fallback,
 )
 from backend.app.services.cache import (
@@ -112,7 +112,7 @@ def _mint_preview_token_for_row(row: dict[str, Any], session: dict) -> str | Non
     """Mint a per-response Fernet preview token without mutating cached result dicts."""
     if not check_vault_unlocked(session) or not is_adult_item(row):
         return None
-    preview_indexer = canonical_preview_indexer(str(row.get("preview_indexer") or row.get("indexer") or ""))
+    preview_indexer = resolve_effective_preview_indexer(str(row.get("preview_indexer") or row.get("indexer") or ""))
     if preview_indexer is None:
         return None
     raw_info = str(row.get("info_url") or "").strip()

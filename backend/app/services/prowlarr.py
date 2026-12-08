@@ -9,6 +9,7 @@ from typing import Any, cast
 from backend.app.config import settings
 from backend.app.services.adult_preview import (
     canonical_preview_indexer,
+    resolve_effective_preview_indexer,
     supports_poster_fallback,
 )
 from backend.app.services.http_clients import get_search_client, get_telemetry_client
@@ -358,7 +359,7 @@ class ProwlarrClient:
                 "is_adult": is_adult,
             }
             if is_adult:
-                preview_indexer = canonical_preview_indexer(str(indexer_name))
+                preview_indexer = resolve_effective_preview_indexer(str(indexer_name))
                 if preview_indexer is not None:
                     info_url = str(item.get("infoUrl") or item.get("info_url") or "").strip() or None
                     poster_url = str(item.get("posterUrl") or item.get("poster_url") or "").strip() or None

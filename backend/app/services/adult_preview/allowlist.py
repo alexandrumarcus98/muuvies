@@ -83,12 +83,31 @@ def get_preview_privacy_hosts() -> tuple[str, ...]:
     return tuple(dict.fromkeys(h for h in hosts if h))
 
 
-def supports_poster_fallback(indexer: str | None) -> bool:
-    """Return True if the canonical preview indexer allows falling back to poster_url."""
+def is_auto_preview_indexer(indexer: str | None) -> bool:
+    """Return True if auto-tracker previews are enabled and indexer isn't explicitly configured."""
+    return (
+        bool(settings.ADULT_PREVIEW_AUTO_TRACKERS)
+        and bool((indexer or "").strip())
+        and canonical_preview_indexer(indexer) is None
+    )
+
+
+def resolve_effective_preview_indexer(indexer: str | None) -> str | None:
+    """Return canonical configured indexer name, or raw name when ADULT_PREVIEW_AUTO_TRACKERS is on."""
     canon = canonical_preview_indexer(indexer)
-    if canon is None:
-        return False
-    return bool(_get_preview_sources().get(canon, {}).get("poster_fallback", False))
+    if canon is not None:
+        return canon
+    if is_auto_preview_indexer(indexer):
+        return (indexer or "").strip()
+    return None
+
+
+def supports_poster_fallback(indexer: str | None) -> bool:
+    """Return True if the preview indexer allows falling back to poster_url."""
+    canon = canonical_preview_indexer(indexer)
+    if canon is not None:
+        return bool(_get_preview_sources().get(canon, {}).get("poster_fallback", False))
+    return is_auto_preview_indexer(indexer)
 
 
 MAX_PREVIEW_PAGE_BYTES = 2 * 1024 * 1024
@@ -249,15 +268,17 @@ def _extract_safe_http_host(url: str) -> str | None:
 
 
 def is_allowed_page_url(url: str, indexer: str) -> bool:
-    """Return True if url is HTTP(S) on the strict page host allowlist for indexer."""
+    """Return True if url is HTTP(S) on the page host allowlist (or auto-tracker public host)."""
     canon = canonical_preview_indexer(indexer)
-    if canon is None:
-        return False
-    host = _extract_safe_http_host(url)
-    if not host:
-        return False
-    allowed_hosts = _get_preview_sources().get(canon, {}).get("hosts") or frozenset()
-    return host in allowed_hosts
+    if canon is not None:
+        host = _extract_safe_http_host(url)
+        if not host:
+            return False
+        allowed_hosts = _get_preview_sources().get(canon, {}).get("hosts") or frozenset()
+        return host in allowed_hosts
+    if is_auto_preview_indexer(indexer):
+        return _is_public_auto_host(url)
+    return False
 
 
 def _is_host_in_allowlist(
