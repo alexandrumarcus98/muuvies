@@ -279,7 +279,7 @@ async def _fetch_deep_search_lists(
     logger = logging.getLogger("muuvies.search")
     collected: list[tuple[str, list[dict[str, Any]]]] = []
     for q, res in zip(queries, raw_lists, strict=True):
-        if isinstance(res, Exception):
+        if isinstance(res, BaseException):
             logger.warning("Deep search sub-query '%s' failed: %s", q, res)
             continue
         collected.append((q, list(res or [])))
@@ -401,13 +401,14 @@ async def get_search_suggestions(
     seen_titles = set()
 
     for item in POPULAR_MEDIA_CATALOGUE:
-        t = item["title"]
+        t = str(item["title"])
+        raw_yr = item.get("year")
         if q_clean in t.lower() and t.lower() not in seen_titles:
             matches.append(
                 SearchSuggestionItem(
                     title=t,
-                    category=item["category"],
-                    year=item.get("year"),
+                    category=str(item["category"]),
+                    year=raw_yr if isinstance(raw_yr, int) else None,
                     source="trending",
                 )
             )

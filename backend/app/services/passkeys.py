@@ -103,7 +103,7 @@ def consume_challenge(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Passkey challenge does not belong to the active user.",
         )
-    return entry["challenge"]
+    return bytes(entry["challenge"])
 
 
 def clear_challenge_store() -> None:

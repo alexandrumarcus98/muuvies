@@ -97,7 +97,7 @@ def _build_preview_transport(limits: httpx.Limits) -> httpx.AsyncHTTPTransport:
     transport = httpx.AsyncHTTPTransport(http2=True, limits=limits, trust_env=False)
     pool = getattr(transport, "_pool", None)
     inner_backend = getattr(pool, "_network_backend", None)
-    if inner_backend is not None and not isinstance(inner_backend, _SSRFSafeNetworkBackend):
+    if pool is not None and inner_backend is not None and not isinstance(inner_backend, _SSRFSafeNetworkBackend):
         pool._network_backend = _SSRFSafeNetworkBackend(inner_backend)
     return transport
 

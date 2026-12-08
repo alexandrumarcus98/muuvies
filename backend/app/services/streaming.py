@@ -700,6 +700,8 @@ async def open_sftp_range_stream(
     async def _iter_sftp() -> AsyncIterator[bytes]:
         remote_fh = None
         try:
+            if sftp is None:
+                raise RuntimeError("SFTP session unavailable")
             remote_fh = await sftp.open(file_path, "rb")
             if start > 0:
                 await remote_fh.seek(start)

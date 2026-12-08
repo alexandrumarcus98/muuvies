@@ -348,8 +348,10 @@ class MultiProviderReleaseAssistant:
         sorted_by_score = sorted(
             enriched,
             key=lambda x: (
-                float(x.get("muuvies_score") if x.get("muuvies_score") is not None else x.get("quality_score", 0)),
-                x.get("seeders", 0),
+                float(
+                    (x.get("muuvies_score") if x.get("muuvies_score") is not None else x.get("quality_score", 0)) or 0
+                ),
+                int(x.get("seeders") or 0),
             ),
             reverse=True,
         )

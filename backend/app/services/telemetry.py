@@ -1,5 +1,6 @@
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 
 from backend.app.config import settings
 from backend.app.schemas import ServiceStatus, TelemetryResponse
@@ -18,7 +19,13 @@ from backend.app.services.qbittorrent import (
 )
 
 
-async def probe_service(name: str, check_coro, url: str, launcher_url: str, protected: bool = False) -> ServiceStatus:
+async def probe_service(
+    name: str,
+    check_coro: Callable[[], Awaitable[tuple[bool, str | None, int | None]]],
+    url: str,
+    launcher_url: str,
+    protected: bool = False,
+) -> ServiceStatus:
     start = time.time()
     try:
         ok, ver, code = await check_coro()
@@ -95,21 +102,18 @@ async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: boo
             )
         )
 
-    # Metrics tasks
-    metrics_tasks = [
-        qb_client.get_transfer_info(),
-        qb_client.get_disk_free_space(),
-        qb_client.get_queue(filter_status="active"),
-    ]
-
-    service_results, metrics_results = await asyncio.gather(
+    service_results, (transfer_info, free_disk_bytes, active_queue) = await asyncio.gather(
         asyncio.gather(*tasks),
-        asyncio.gather(*metrics_tasks),
+        asyncio.gather(
+            qb_client.get_transfer_info(),
+            qb_client.get_disk_free_space(),
+            qb_client.get_queue(filter_status="active"),
+        ),
     )
 
-    transfer_info = metrics_results[0] or {}
-    free_disk_bytes = metrics_results[1] or 0
-    active_queue = metrics_results[2] or []
+    transfer_info = transfer_info or {"dl_info_speed": 0, "up_info_speed": 0}
+    free_disk_bytes = free_disk_bytes or 0
+    active_queue = active_queue or []
 
     # Filter out adult torrents from count if vault locked
     if not vault_unlocked:
@@ -160,7 +164,7 @@ async def get_live_telemetry(
                 include_infra=include_infra,
             ),
         )
-        if cached is not None and status in ("hit_fresh", "hit_stale"):
+        if isinstance(cached, TelemetryResponse) and status in ("hit_fresh", "hit_stale"):
             return cached
 
     fresh = await _fetch_live_telemetry(

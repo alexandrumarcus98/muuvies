@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 from backend.app.config import settings
 
@@ -54,9 +54,9 @@ def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool
     )
 
 
-def _effective_port(parsed) -> int:
+def _effective_port(parsed: ParseResult) -> int:
     if parsed.port is not None:
-        return parsed.port
+        return int(parsed.port)
     return 443 if (parsed.scheme or "").lower() == "https" else 80
 
 

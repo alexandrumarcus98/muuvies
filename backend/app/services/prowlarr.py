@@ -4,7 +4,7 @@ import re
 import time
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from backend.app.config import settings
 from backend.app.services.adult_preview import (
@@ -14,6 +14,7 @@ from backend.app.services.adult_preview import (
 from backend.app.services.http_clients import get_search_client, get_telemetry_client
 from backend.app.services.qbittorrent import format_bytes
 from backend.app.services.search_scoring import matches_adult_marker
+from backend.app.services.upstream_types import ProwlarrHealthStatusPayload
 
 logger = logging.getLogger("muuvies.prowlarr")
 
@@ -122,7 +123,7 @@ def _extract_standard_top_categories(indexer_obj: dict[str, Any]) -> set[int]:
 
 
 class ProwlarrClient:
-    def __init__(self):
+    def __init__(self) -> None:
         self._indexer_cache: tuple[float, list[tuple[int, str, set[int]]]] | None = None
         self._disabled_cache: tuple[float, set[int]] | None = None
         self._indexer_cache_ttl = 120.0
@@ -194,7 +195,7 @@ class ProwlarrClient:
                     ),
                     return_exceptions=True,
                 )
-                if not isinstance(idx_res, Exception) and idx_res.status_code == 200:
+                if not isinstance(idx_res, BaseException) and idx_res.status_code == 200:
                     raw = idx_res.json()
                     if isinstance(raw, list):
                         for item in raw:
@@ -206,7 +207,7 @@ class ProwlarrClient:
                                 entries.append((idx_id, str(item.get("name") or idx_id), buckets))
                         if entries:
                             self._indexer_cache = (now, entries)
-                if not isinstance(status_res, Exception) and status_res.status_code == 200:
+                if not isinstance(status_res, BaseException) and status_res.status_code == 200:
                     raw_status = status_res.json()
                     if isinstance(raw_status, list):
                         now_utc = datetime.now(UTC)
@@ -549,7 +550,7 @@ class ProwlarrClient:
 
         return self._sanitize_items(merged, vault_unlocked=vault_unlocked)
 
-    async def get_health_and_indexer_status(self) -> dict[str, Any]:
+    async def get_health_and_indexer_status(self) -> ProwlarrHealthStatusPayload:
         """Fetch Prowlarr indexer definitions, indexerstatus backoff records, and health warnings."""
         if not self.api_key or not self.base_url:
             return {
@@ -568,20 +569,23 @@ class ProwlarrClient:
                 client.get(self._url("/api/v1/health"), headers=headers, timeout=4.0),
                 return_exceptions=True,
             )
-            indexers = idx_res.json() if not isinstance(idx_res, Exception) and idx_res.status_code == 200 else []
+            indexers = idx_res.json() if not isinstance(idx_res, BaseException) and idx_res.status_code == 200 else []
             statuses = (
-                status_res.json() if not isinstance(status_res, Exception) and status_res.status_code == 200 else []
+                status_res.json() if not isinstance(status_res, BaseException) and status_res.status_code == 200 else []
             )
             health = (
-                health_res.json() if not isinstance(health_res, Exception) and health_res.status_code == 200 else []
+                health_res.json() if not isinstance(health_res, BaseException) and health_res.status_code == 200 else []
             )
-            reachable = not isinstance(idx_res, Exception) and getattr(idx_res, "status_code", 0) == 200
-            return {
-                "reachable": reachable,
-                "indexers": indexers if isinstance(indexers, list) else [],
-                "statuses": statuses if isinstance(statuses, list) else [],
-                "health": health if isinstance(health, list) else [],
-            }
+            reachable = not isinstance(idx_res, BaseException) and idx_res.status_code == 200
+            return cast(
+                ProwlarrHealthStatusPayload,
+                {
+                    "reachable": reachable,
+                    "indexers": indexers if isinstance(indexers, list) else [],
+                    "statuses": statuses if isinstance(statuses, list) else [],
+                    "health": health if isinstance(health, list) else [],
+                },
+            )
         except Exception as exc:
             return {
                 "reachable": False,

@@ -397,7 +397,7 @@ async def get_stream_manifest(
         "downloading": downloading,
         "streaming_mode": bool(qb_window and qb_window["streaming"]),
         "download_progress": round(qb_window["progress"] * 100.0, 1) if qb_window else None,
-        "playable_progress": round(qb_window["playable"] * 100.0, 1) if downloading else None,
+        "playable_progress": round(qb_window["playable"] * 100.0, 1) if qb_window and downloading else None,
     }
 
 
@@ -431,7 +431,7 @@ async def get_playback_progress(
             return PlaybackProgressResponse(item_id=clean_id)
         return _serialize_progress(row)
 
-    rows: list[PlaybackProgress] = (
+    rows = list(
         (
             await db.execute(
                 select(PlaybackProgress)
