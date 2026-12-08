@@ -1,20 +1,25 @@
-import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+from alembic.config import Config
 from sqlalchemy import event as _sa_event
-from sqlalchemy import select, text
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
 
+from alembic import command
 from backend.app.config import settings
-from backend.app.models import Base, User
+from backend.app.models import User
 
 logger = logging.getLogger(__name__)
+
+BASELINE_REVISION = "70687e894ef0"
+_ALEMBIC_INI_PATH = Path(__file__).resolve().parents[2] / "alembic.ini"
 
 # Ensure data folder exists
 data_path = Path(settings.DATA_DIR)
@@ -57,92 +62,26 @@ async def get_db() -> AsyncGenerator[AsyncSession]:
             await session.close()
 
 
-def _read_pending_sqlite_migrations(current_version: int) -> list[tuple[int, str]]:
-    """Read SQL migration files newer than ``current_version`` off the event loop."""
-    migrations_dir = Path(__file__).resolve().parent / "migrations"
-    if not migrations_dir.is_dir():
-        return []
-    candidates: list[tuple[int, Path]] = []
-    for path in sorted(migrations_dir.glob("[0-9]*_*.sql")):
-        prefix = path.name.split("_", 1)[0]
-        if prefix.isdigit():
-            version = int(prefix)
-            if version > current_version:
-                candidates.append((version, path))
-    candidates.sort(key=lambda item: item[0])
-    return [(version, sql_path.read_text(encoding="utf-8")) for version, sql_path in candidates]
+def _apply_alembic_migrations(sync_conn) -> None:
+    """Stamp legacy databases on first run, then upgrade schema to Alembic head."""
+    cfg = Config(str(_ALEMBIC_INI_PATH))
+    cfg.attributes["connection"] = sync_conn
+    cfg.attributes["configure_logger"] = False
 
-
-async def run_sqlite_migrations(conn) -> None:
-    """Apply numbered SQL migrations in backend/app/migrations/ tracked via PRAGMA user_version."""
-    if "sqlite" not in settings.DATABASE_URL.lower():
-        return
-
-    res = await conn.execute(text("PRAGMA user_version"))
-    current_version = int(res.scalar() or 0)
-    pending = await asyncio.to_thread(_read_pending_sqlite_migrations, current_version)
-
-    for version, raw_sql in pending:
-        for stmt in raw_sql.split(";"):
-            cleaned = "\n".join(line for line in stmt.splitlines() if not line.strip().startswith("--")).strip()
-            if cleaned:
-                await conn.execute(text(cleaned))
-        await conn.execute(text(f"PRAGMA user_version = {version}"))
+    inspector = sa_inspect(sync_conn)
+    has_alembic = inspector.has_table("alembic_version")
+    has_existing_tables = inspector.has_table("users")
+    if not has_alembic and has_existing_tables:
+        command.stamp(cfg, BASELINE_REVISION)
+    command.upgrade(cfg, "head")
 
 
 async def init_db() -> None:
     # Import security helpers here to avoid circular dependencies
-    from sqlalchemy import text
-
     from backend.app.security import hash_secret
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-        # Auto-migrate SQLite users table if missing new columns
-        try:
-            res = await conn.execute(text("PRAGMA table_info(users)"))
-            cols = {row[1] for row in res.fetchall()}
-            if cols:
-                if "email" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(128)"))
-                if "role" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(32) DEFAULT 'user'"))
-                if "is_active" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 1"))
-                if "token_version" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1"))
-                if "email_verified_at" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN email_verified_at DATETIME"))
-                    await conn.execute(
-                        text("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE email_verified_at IS NULL")
-                    )
-                if "verification_token_hash" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN verification_token_hash VARCHAR(128)"))
-                if "verification_expires_at" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN verification_expires_at DATETIME"))
-                if "reset_token_hash" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN reset_token_hash VARCHAR(128)"))
-                if "reset_expires_at" not in cols:
-                    await conn.execute(text("ALTER TABLE users ADD COLUMN reset_expires_at DATETIME"))
-        except Exception as exc:
-            logger.debug("Legacy users table column check skipped: %s", exc)
-        try:
-            res = await conn.execute(text("PRAGMA table_info(search_logs)"))
-            log_cols = {row[1] for row in res.fetchall()}
-            if log_cols:
-                if "duration_ms" not in log_cols:
-                    await conn.execute(text("ALTER TABLE search_logs ADD COLUMN duration_ms INTEGER"))
-                if "indexer_timings" not in log_cols:
-                    await conn.execute(
-                        text("ALTER TABLE search_logs ADD COLUMN indexer_timings TEXT NOT NULL DEFAULT '{}'")
-                    )
-                if "timed_out_indexers" not in log_cols:
-                    await conn.execute(
-                        text("ALTER TABLE search_logs ADD COLUMN timed_out_indexers TEXT NOT NULL DEFAULT '[]'")
-                    )
-        except Exception as exc:
-            logger.debug("Legacy search_logs column check skipped: %s", exc)
-        await run_sqlite_migrations(conn)
+        await conn.run_sync(_apply_alembic_migrations)
 
     # Ensure admin user has role and email
     async with AsyncSessionLocal() as session:

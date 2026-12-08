@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.165.0",
     "uvicorn[standard]>=0.30.0",
     "sqlalchemy[asyncio]>=2.1.9",
+    "alembic>=1.14.0",
     "greenlet>=3.5.6",
     "aiosqlite>=0.22.1",
     "google-genai>=1.0.0",

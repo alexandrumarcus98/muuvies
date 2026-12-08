@@ -37,6 +37,8 @@ RUN --mount=type=cache,id=uv,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-project
 
 # Application code & data mount point
+COPY alembic.ini ./
+COPY alembic/ /app/alembic/
 COPY backend/ /app/backend/
 COPY --from=frontend-builder /build/backend/static/app /app/backend/static/app
 
