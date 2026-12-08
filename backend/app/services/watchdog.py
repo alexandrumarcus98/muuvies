@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import html
 import logging
 import os
 import time
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from backend.app.config import settings
-from backend.app.services.arr_client import radarr_client, sonarr_client, whisparr_client
+from backend.app.services.arr_client import (
+    radarr_client,
+    sonarr_client,
+    whisparr_client,
+)
 from backend.app.services.cache import SearchMemoryCache
 from backend.app.services.email_service import send_email
 from backend.app.services.library_mirror import get_library_audit_rows
@@ -26,15 +31,15 @@ from backend.app.services.search_scoring import (
 logger = logging.getLogger("muuvies.watchdog")
 
 STALLED_THRESHOLD_SECONDS = 6 * 3600
-HEAVY_FILE_THRESHOLD_BYTES = 45 * (1024 ** 3)
-LOW_DISK_THRESHOLD_BYTES = 50 * (1024 ** 3)
+HEAVY_FILE_THRESHOLD_BYTES = 45 * (1024**3)
+LOW_DISK_THRESHOLD_BYTES = 50 * (1024**3)
 ALERT_COOLDOWN_SECONDS = 6 * 3600
 
 _STALLED_STATES = frozenset({"stalleddl", "metadl", "error", "missingfiles"})
 _SEEDING_STATES = frozenset({"uploading", "stalledup", "queuedup", "forcedup", "checkingup"})
 
 _WATCHDOG_CACHE = SearchMemoryCache(fresh_ttl_seconds=120, stale_ttl_seconds=120, max_entries=16)
-_SENT_ALERT_TIMESTAMPS: Dict[str, float] = {}
+_SENT_ALERT_TIMESTAMPS: dict[str, float] = {}
 
 
 def clear_watchdog_cache() -> None:
@@ -47,7 +52,7 @@ def clear_watchdog_alert_state() -> None:
     _SENT_ALERT_TIMESTAMPS.clear()
 
 
-def _is_adult_torrent(torrent: Dict[str, Any]) -> bool:
+def _is_adult_torrent(torrent: dict[str, Any]) -> bool:
     cat = str(torrent.get("category") or "").lower()
     tracker = str(torrent.get("tracker") or "")
     return "adult" in cat or "xxx" in cat or matches_adult_marker(tracker)
@@ -55,22 +60,48 @@ def _is_adult_torrent(torrent: Dict[str, Any]) -> bool:
 
 def _classify_indexer_issue(message: str) -> str:
     msg = (message or "").lower()
-    if any(tok in msg for tok in ("401", "403", "unauthorized", "forbidden", "cookie", "login", "captcha", "invalid api")):
+    if any(
+        tok in msg
+        for tok in (
+            "401",
+            "403",
+            "unauthorized",
+            "forbidden",
+            "cookie",
+            "login",
+            "captcha",
+            "invalid api",
+        )
+    ):
         return "auth_expired"
     if any(tok in msg for tok in ("429", "rate limit", "too many requests", "throttl")):
         return "rate_limited"
-    if any(tok in msg for tok in ("timeout", "timed out", "unreachable", "connect", "refused", "reset by peer", "name or service", "502", "503", "504")):
+    if any(
+        tok in msg
+        for tok in (
+            "timeout",
+            "timed out",
+            "unreachable",
+            "connect",
+            "refused",
+            "reset by peer",
+            "name or service",
+            "502",
+            "503",
+            "504",
+        )
+    ):
         return "offline"
     return "warning"
 
 
 def _inspect_stalled_torrents(
-    torrents: List[Dict[str, Any]],
+    torrents: list[dict[str, Any]],
     vault_unlocked: bool,
-    now: Optional[float] = None,
-) -> List[Dict[str, Any]]:
+    now: float | None = None,
+) -> list[dict[str, Any]]:
     ts_now = now if now is not None else time.time()
-    stalled: List[Dict[str, Any]] = []
+    stalled: list[dict[str, Any]] = []
     for t in torrents:
         if not vault_unlocked and _is_adult_torrent(t):
             continue
@@ -87,23 +118,25 @@ def _inspect_stalled_torrents(
             continue
 
         size_bytes = int(t.get("size") or 0)
-        stalled.append({
-            "hash": str(t.get("hash") or ""),
-            "name": str(t.get("name") or "Unknown"),
-            "state": state,
-            "progress_pct": round(progress * 100.0, 1),
-            "num_seeds": num_seeds,
-            "size_bytes": size_bytes,
-            "size_formatted": format_bytes(size_bytes),
-            "stalled_hours": round((ts_now - ref_ts) / 3600.0, 1),
-            "category": str(t.get("category") or ""),
-            "tracker": str(t.get("tracker") or ""),
-        })
+        stalled.append(
+            {
+                "hash": str(t.get("hash") or ""),
+                "name": str(t.get("name") or "Unknown"),
+                "state": state,
+                "progress_pct": round(progress * 100.0, 1),
+                "num_seeds": num_seeds,
+                "size_bytes": size_bytes,
+                "size_formatted": format_bytes(size_bytes),
+                "stalled_hours": round((ts_now - ref_ts) / 3600.0, 1),
+                "category": str(t.get("category") or ""),
+                "tracker": str(t.get("tracker") or ""),
+            }
+        )
     return stalled
 
 
-def _extract_arr_status_messages(record: Dict[str, Any]) -> List[str]:
-    messages: List[str] = []
+def _extract_arr_status_messages(record: dict[str, Any]) -> list[str]:
+    messages: list[str] = []
     for entry in record.get("statusMessages") or []:
         if not isinstance(entry, dict):
             continue
@@ -119,9 +152,9 @@ def _extract_arr_status_messages(record: Dict[str, Any]) -> List[str]:
 
 def _inspect_arr_queue(
     service: str,
-    records: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    warnings: List[Dict[str, Any]] = []
+    records: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    warnings: list[dict[str, Any]] = []
     svc = service.strip().lower()
     for rec in records:
         if not isinstance(rec, dict):
@@ -133,43 +166,47 @@ def _inspect_arr_queue(
             continue
         size_bytes = int(rec.get("size") or 0)
         media_id = rec.get("movieId") if rec.get("movieId") is not None else rec.get("seriesId")
-        warnings.append({
-            "service": svc,
-            "queue_id": int(rec.get("id") or 0),
-            "title": str(rec.get("title") or "Unknown Queue Item"),
-            "tracked_status": tracked_status or "warning",
-            "tracked_state": tracked_state,
-            "messages": msgs or [f"{svc.title()} reported download {tracked_status or 'warning'}"],
-            "media_id": int(media_id) if media_id is not None else None,
-            "episode_id": int(rec["episodeId"]) if rec.get("episodeId") is not None else None,
-            "download_id": str(rec.get("downloadId") or ""),
-            "size_bytes": size_bytes,
-            "size_formatted": format_bytes(size_bytes),
-        })
+        warnings.append(
+            {
+                "service": svc,
+                "queue_id": int(rec.get("id") or 0),
+                "title": str(rec.get("title") or "Unknown Queue Item"),
+                "tracked_status": tracked_status or "warning",
+                "tracked_state": tracked_state,
+                "messages": msgs or [f"{svc.title()} reported download {tracked_status or 'warning'}"],
+                "media_id": int(media_id) if media_id is not None else None,
+                "episode_id": int(rec["episodeId"]) if rec.get("episodeId") is not None else None,
+                "download_id": str(rec.get("downloadId") or ""),
+                "size_bytes": size_bytes,
+                "size_formatted": format_bytes(size_bytes),
+            }
+        )
     return warnings
 
 
-def _is_adult_indexer_def(idx_def: Dict[str, Any]) -> bool:
+def _is_adult_indexer_def(idx_def: dict[str, Any]) -> bool:
     name = str(idx_def.get("name") or "")
     if matches_adult_marker(name):
         return True
-    caps = ((idx_def.get("capabilities") or {}).get("categories") or [])
+    caps = (idx_def.get("capabilities") or {}).get("categories") or []
     cat_ids = {int(c.get("id") or 0) for c in caps if isinstance(c, dict)}
     return bool(cat_ids) and all(6000 <= cid < 7000 for cid in cat_ids)
 
 
 def _inspect_indexer_health(
-    prowlarr_payload: Dict[str, Any],
+    prowlarr_payload: dict[str, Any],
     vault_unlocked: bool,
-) -> List[Dict[str, Any]]:
-    issues: List[Dict[str, Any]] = []
+) -> list[dict[str, Any]]:
+    issues: list[dict[str, Any]] = []
     if not prowlarr_payload.get("reachable", True) and prowlarr_payload.get("error"):
-        issues.append({
-            "indexer": "Prowlarr",
-            "kind": _classify_indexer_issue(str(prowlarr_payload["error"])),
-            "message": str(prowlarr_payload["error"]),
-            "disabled_till": None,
-        })
+        issues.append(
+            {
+                "indexer": "Prowlarr",
+                "kind": _classify_indexer_issue(str(prowlarr_payload["error"])),
+                "message": str(prowlarr_payload["error"]),
+                "disabled_till": None,
+            }
+        )
         return issues
 
     idx_map = {
@@ -191,12 +228,14 @@ def _inspect_indexer_health(
         name = str((idx_def or {}).get("name") or f"Indexer #{idx_id}")
         msg = str(st.get("mostRecentFailure") or st.get("disabledTill") or "Indexer temporarily failing")
         seen_indexers.add(name.lower())
-        issues.append({
-            "indexer": name,
-            "kind": _classify_indexer_issue(msg),
-            "message": msg[:240],
-            "disabled_till": st.get("disabledTill"),
-        })
+        issues.append(
+            {
+                "indexer": name,
+                "kind": _classify_indexer_issue(msg),
+                "message": msg[:240],
+                "disabled_till": st.get("disabledTill"),
+            }
+        )
 
     for h in prowlarr_payload.get("health") or []:
         if not isinstance(h, dict):
@@ -212,16 +251,18 @@ def _inspect_indexer_health(
         src = str(h.get("source") or "Prowlarr").strip()
         if src.lower() in seen_indexers:
             continue
-        issues.append({
-            "indexer": src,
-            "kind": _classify_indexer_issue(msg),
-            "message": msg[:240],
-            "disabled_till": None,
-        })
+        issues.append(
+            {
+                "indexer": src,
+                "kind": _classify_indexer_issue(msg),
+                "message": msg[:240],
+                "disabled_till": None,
+            }
+        )
     return issues
 
 
-def _build_seeding_index(torrents: List[Dict[str, Any]]) -> Tuple[set[str], set[str]]:
+def _build_seeding_index(torrents: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
     """Index normalized torrent titles (when pathless) and exact content paths for seeding torrents."""
     seeding_titles: set[str] = set()
     seeding_paths: set[str] = set()
@@ -253,46 +294,41 @@ def _build_seeding_index(torrents: List[Dict[str, Any]]) -> Tuple[set[str], set[
 
 
 def _assess_file_seeding(
-    item: Dict[str, Any],
+    item: dict[str, Any],
     seeding_titles: set[str],
     seeding_paths: set[str],
-) -> Tuple[bool, int, bool]:
+) -> tuple[bool, int, bool]:
     """Return (is_seeding, hardlink_count, safe_to_delete) for one mirrored library entry."""
     norm_title = _normalize_title(str(item.get("title") or ""))
     fp = str(item.get("file_path") or "").strip()
     fp_lower = fp.lower()
     base = os.path.basename(fp_lower) if fp_lower else ""
 
-    path_match = bool(
-        (fp_lower and fp_lower in seeding_paths)
-        or (base and base in seeding_paths)
-    )
+    path_match = bool((fp_lower and fp_lower in seeding_paths) or (base and base in seeding_paths))
     title_match = bool(norm_title and norm_title in seeding_titles)
     qbit_match = path_match or title_match
 
     hardlink_count = 2 if qbit_match else 1
     if fp and os.path.exists(fp):
-        try:
+        with contextlib.suppress(OSError):
             hardlink_count = max(hardlink_count, int(os.stat(fp).st_nlink))
-        except OSError:
-            pass
 
     is_seeding = qbit_match
     return is_seeding, hardlink_count, (not is_seeding)
 
 
 def _audit_library_duplicates_and_heavy_files(
-    library_rows: List[Dict[str, Any]],
-    torrents: List[Dict[str, Any]],
+    library_rows: list[dict[str, Any]],
+    torrents: list[dict[str, Any]],
     vault_unlocked: bool = False,
     include_untracked_torrents: bool = True,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], float, float]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], float, float]:
     seeding_titles, seeding_paths = _build_seeding_index(torrents)
-    groups: Dict[Tuple[str, int], List[Dict[str, Any]]] = defaultdict(list)
+    groups: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     matched_library_paths: set[str] = set()
     matched_library_titles: set[str] = set()
 
-    enriched_rows: List[Dict[str, Any]] = []
+    enriched_rows: list[dict[str, Any]] = []
     for row in library_rows:
         is_seeding, hardlink_count, safe_to_delete = _assess_file_seeding(row, seeding_titles, seeding_paths)
         size_bytes = int(row.get("size_bytes") or 0)
@@ -307,7 +343,7 @@ def _audit_library_duplicates_and_heavy_files(
             "is_seeding": is_seeding,
             "hardlink_count": hardlink_count,
             "safe_to_delete": safe_to_delete,
-            "size_gb": round(size_bytes / (1024 ** 3), 2) if size_bytes > 0 else 0.0,
+            "size_gb": round(size_bytes / (1024**3), 2) if size_bytes > 0 else 0.0,
             "size_formatted": format_bytes(size_bytes) if size_bytes > 0 else "0 B",
         }
         enriched_rows.append(entry)
@@ -316,26 +352,32 @@ def _audit_library_duplicates_and_heavy_files(
             matched_library_titles.add(norm)
             groups[(norm, int(row.get("year") or 0))].append(entry)
 
-    duplicates: List[Dict[str, Any]] = []
-    reclaimable_candidates: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    duplicates: list[dict[str, Any]] = []
+    reclaimable_candidates: dict[tuple[str, int], dict[str, Any]] = {}
 
     for (norm_title, year), items in groups.items():
         if len(items) < 2:
             continue
-        ordered = sorted(items, key=lambda x: (bool(x.get("has_file")), x.get("size_bytes", 0)), reverse=True)
+        ordered = sorted(
+            items,
+            key=lambda x: (bool(x.get("has_file")), x.get("size_bytes", 0)),
+            reverse=True,
+        )
         for idx, entry in enumerate(ordered):
             entry_copy = {**entry, "keep_recommended": idx == 0}
             ordered[idx] = entry_copy
             if idx > 0 and entry_copy["size_bytes"] > 0:
                 reclaimable_candidates[(entry_copy["service"], entry_copy["external_id"])] = entry_copy
-        duplicates.append({
-            "normalized_title": norm_title,
-            "year": year or None,
-            "count": len(ordered),
-            "items": ordered,
-        })
+        duplicates.append(
+            {
+                "normalized_title": norm_title,
+                "year": year or None,
+                "count": len(ordered),
+                "items": ordered,
+            }
+        )
 
-    heavy_files: List[Dict[str, Any]] = []
+    heavy_files: list[dict[str, Any]] = []
     for entry in enriched_rows:
         if entry["size_bytes"] > HEAVY_FILE_THRESHOLD_BYTES:
             heavy_files.append(entry)
@@ -343,12 +385,8 @@ def _audit_library_duplicates_and_heavy_files(
 
     heavy_files.sort(key=lambda x: x["size_bytes"], reverse=True)
 
-    reclaimable_bytes = sum(
-        c["size_bytes"] for c in reclaimable_candidates.values() if c["safe_to_delete"]
-    )
-    seeding_locked_bytes = sum(
-        c["size_bytes"] for c in reclaimable_candidates.values() if not c["safe_to_delete"]
-    )
+    reclaimable_bytes = sum(c["size_bytes"] for c in reclaimable_candidates.values() if c["safe_to_delete"])
+    seeding_locked_bytes = sum(c["size_bytes"] for c in reclaimable_candidates.values() if not c["safe_to_delete"])
 
     # Also account for completed qBittorrent torrents not tracked by any *arr library item.
     # Skip if the library lookup failed so known library files aren't miscounted as untracked.
@@ -356,7 +394,7 @@ def _audit_library_duplicates_and_heavy_files(
         private_trackers = get_private_trackers()
         # Deduplicate shared payloads (e.g. cross-seeded hashes pointing to one content_path):
         # if any torrent sharing the payload is seeding or private, the payload is seeding-locked.
-        untracked_payloads: Dict[str, Tuple[int, bool]] = {}
+        untracked_payloads: dict[str, tuple[int, bool]] = {}
         for idx, t in enumerate(torrents):
             if not vault_unlocked and _is_adult_torrent(t):
                 continue
@@ -376,7 +414,13 @@ def _audit_library_duplicates_and_heavy_files(
             norm_name = _normalize_title(str(t.get("name") or ""))
             dir_prefix = f"{content_path}/" if has_dedicated_content_path else ""
             is_tracked = (
-                (has_dedicated_content_path and (content_path in matched_library_paths or any(lp.startswith(dir_prefix) for lp in matched_library_paths)))
+                (
+                    has_dedicated_content_path
+                    and (
+                        content_path in matched_library_paths
+                        or any(lp.startswith(dir_prefix) for lp in matched_library_paths)
+                    )
+                )
                 or (base_path and base_path in matched_library_paths)
                 or (norm_name and norm_name in matched_library_titles)
             )
@@ -394,7 +438,10 @@ def _audit_library_duplicates_and_heavy_files(
                 else (str(t.get("hash") or "").strip() or norm_name or str(idx))
             )
             prev_size, prev_locked = untracked_payloads.get(payload_key, (0, False))
-            untracked_payloads[payload_key] = (max(prev_size, size_bytes), prev_locked or is_locked)
+            untracked_payloads[payload_key] = (
+                max(prev_size, size_bytes),
+                prev_locked or is_locked,
+            )
 
         for payload_size, payload_locked in untracked_payloads.values():
             if payload_locked:
@@ -405,15 +452,15 @@ def _audit_library_duplicates_and_heavy_files(
     return (
         duplicates,
         heavy_files,
-        round(reclaimable_bytes / (1024 ** 3), 2),
-        round(seeding_locked_bytes / (1024 ** 3), 2),
+        round(reclaimable_bytes / (1024**3), 2),
+        round(seeding_locked_bytes / (1024**3), 2),
     )
 
 
 async def collect_maintenance_status(
     vault_unlocked: bool = False,
     force_refresh: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Run all deterministic health, queue, Prowlarr, and hardlink-aware duplicate checks (120s TTL)."""
     cache_key = bool(vault_unlocked)
     if not force_refresh:
@@ -438,12 +485,14 @@ async def collect_maintenance_status(
 
     torrents = results[0] if isinstance(results[0], list) else []
     disk_free_bytes = int(results[1]) if isinstance(results[1], (int, float)) else 0
-    prowlarr_payload = results[2] if isinstance(results[2], dict) else {"reachable": False, "error": "Prowlarr probe error"}
+    prowlarr_payload = (
+        results[2] if isinstance(results[2], dict) else {"reachable": False, "error": "Prowlarr probe error"}
+    )
     library_lookup_ok = isinstance(results[3], list)
     library_rows = results[3] if library_lookup_ok else []
 
-    arr_warnings: List[Dict[str, Any]] = []
-    for svc_name, q_res in zip(arr_names, results[4:]):
+    arr_warnings: list[dict[str, Any]] = []
+    for svc_name, q_res in zip(arr_names, results[4:], strict=True):
         if isinstance(q_res, list):
             arr_warnings.extend(_inspect_arr_queue(svc_name, q_res))
 
@@ -458,11 +507,7 @@ async def collect_maintenance_status(
 
     low_disk = 0 < disk_free_bytes < LOW_DISK_THRESHOLD_BYTES
     issue_count = (
-        len(stalled_torrents)
-        + len(arr_warnings)
-        + len(indexer_issues)
-        + len(duplicates)
-        + (1 if low_disk else 0)
+        len(stalled_torrents) + len(arr_warnings) + len(indexer_issues) + len(duplicates) + (1 if low_disk else 0)
     )
 
     payload = {
@@ -484,9 +529,9 @@ async def collect_maintenance_status(
     return payload
 
 
-def _collect_pending_alerts(status_payload: Dict[str, Any], ts_now: float) -> List[Tuple[str, str]]:
+def _collect_pending_alerts(status_payload: dict[str, Any], ts_now: float) -> list[tuple[str, str]]:
     """Collect (alert_key, description) pairs whose 6-hour cooldown has expired."""
-    candidates: List[Tuple[str, str]] = []
+    candidates: list[tuple[str, str]] = []
     for idx_issue in status_payload.get("indexer_issues") or []:
         kind = str(idx_issue.get("kind") or "").lower()
         if kind not in {"auth_expired", "offline", "down"}:
@@ -499,10 +544,13 @@ def _collect_pending_alerts(status_payload: Dict[str, Any], ts_now: float) -> Li
     if status_payload.get("low_disk_space"):
         free_fmt = str(status_payload.get("disk_free_formatted") or "Unknown")
         candidates.append(
-            ("system:low_disk_space", f"Seedbox free disk space is low ({free_fmt} remaining).")
+            (
+                "system:low_disk_space",
+                f"Seedbox free disk space is low ({free_fmt} remaining).",
+            )
         )
 
-    pending: List[Tuple[str, str]] = []
+    pending: list[tuple[str, str]] = []
     for key, desc in candidates:
         last_sent = _SENT_ALERT_TIMESTAMPS.get(key)
         if last_sent is None or (ts_now - last_sent) >= ALERT_COOLDOWN_SECONDS:
@@ -510,7 +558,7 @@ def _collect_pending_alerts(status_payload: Dict[str, Any], ts_now: float) -> Li
     return pending
 
 
-async def check_and_send_watchdog_alerts(now: Optional[float] = None) -> int:
+async def check_and_send_watchdog_alerts(now: float | None = None) -> int:
     """Run non-vault maintenance checks and send deduplicated email alerts (6h cooldown)."""
     recipients = sorted(settings.get_allowed_emails_set())
     if not recipients:
@@ -524,12 +572,12 @@ async def check_and_send_watchdog_alerts(now: Optional[float] = None) -> int:
 
     items_html = "".join(f"<li style='margin:6px 0;'>{html.escape(line)}</li>" for _, line in pending)
     html_body = (
-        "<div style=\"font-family:Inter,system-ui,sans-serif;max-width:540px;margin:0 auto;padding:24px;\">"
-        "<h2 style=\"margin:0 0 12px;font-size:18px;color:#09090b;\">Muuvies Watchdog Alert</h2>"
-        "<p style=\"margin:0 0 12px;font-size:14px;color:#52525b;\">"
+        '<div style="font-family:Inter,system-ui,sans-serif;max-width:540px;margin:0 auto;padding:24px;">'
+        '<h2 style="margin:0 0 12px;font-size:18px;color:#09090b;">Muuvies Watchdog Alert</h2>'
+        '<p style="margin:0 0 12px;font-size:14px;color:#52525b;">'
         "The following infrastructure issues were detected on your media node:</p>"
-        f"<ul style=\"margin:0 0 16px;padding-left:18px;font-size:13px;color:#27272a;\">{items_html}</ul>"
-        "<p style=\"margin:0;font-size:12px;color:#71717a;\">"
+        f'<ul style="margin:0 0 16px;padding-left:18px;font-size:13px;color:#27272a;">{items_html}</ul>'
+        '<p style="margin:0;font-size:12px;color:#71717a;">'
         "Alerts are deduplicated with a 6-hour cooldown per condition.</p></div>"
     )
     text_body = "Muuvies Watchdog Alert\n\n" + "\n".join(f"- {line}" for _, line in pending) + "\n"

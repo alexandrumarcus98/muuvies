@@ -92,11 +92,36 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
                 200,
                 json={
                     "backdrops": [
-                        {"file_path": "/frame02.jpg", "vote_average": 5.5, "vote_count": 20, "width": 1920},
-                        {"file_path": "/frame03.jpg", "vote_average": 5.4, "vote_count": 10, "width": 1920},
-                        {"file_path": "/frame04.jpg", "vote_average": 5.3, "vote_count": 8, "width": 1920},
-                        {"file_path": "/frame05.jpg", "vote_average": 5.2, "vote_count": 5, "width": 1920},
-                        {"file_path": "/frame06.jpg", "vote_average": 5.1, "vote_count": 2, "width": 1920},
+                        {
+                            "file_path": "/frame02.jpg",
+                            "vote_average": 5.5,
+                            "vote_count": 20,
+                            "width": 1920,
+                        },
+                        {
+                            "file_path": "/frame03.jpg",
+                            "vote_average": 5.4,
+                            "vote_count": 10,
+                            "width": 1920,
+                        },
+                        {
+                            "file_path": "/frame04.jpg",
+                            "vote_average": 5.3,
+                            "vote_count": 8,
+                            "width": 1920,
+                        },
+                        {
+                            "file_path": "/frame05.jpg",
+                            "vote_average": 5.2,
+                            "vote_count": 5,
+                            "width": 1920,
+                        },
+                        {
+                            "file_path": "/frame06.jpg",
+                            "vote_average": 5.1,
+                            "vote_count": 2,
+                            "width": 1920,
+                        },
                     ]
                 },
             )
@@ -119,7 +144,10 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
             assert (
                 await client.post(
                     "/api/auth/login",
-                    json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+                    json={
+                        "username": settings.ADMIN_USERNAME,
+                        "password": settings.ADMIN_PASSWORD,
+                    },
                 )
             ).status_code == 200
 
@@ -141,7 +169,10 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
             # 3. Valid movie query resolves metadata + 5 frames and caches positively
             res1 = await client.get(
                 "/api/media/preview",
-                params={"title": "Dune.Part.Two.2024.2160p.BluRay.x265", "category": "Movies"},
+                params={
+                    "title": "Dune.Part.Two.2024.2160p.BluRay.x265",
+                    "category": "Movies",
+                },
             )
             assert res1.status_code == 200
             body1 = res1.json()
@@ -153,13 +184,22 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
             assert prev["year"] == "2024"
             assert prev["rating"] == 8.2
             assert prev["poster"] == "poster123.jpg"
-            assert prev["frames"] == ["frame01.jpg", "frame02.jpg", "frame03.jpg", "frame04.jpg", "frame05.jpg"]
+            assert prev["frames"] == [
+                "frame01.jpg",
+                "frame02.jpg",
+                "frame03.jpg",
+                "frame04.jpg",
+                "frame05.jpg",
+            ]
             assert len(calls) == 2
 
             # Different release string of same movie -> cache hit, 0 new TMDB calls
             res2 = await client.get(
                 "/api/media/preview",
-                params={"title": "Dune.Part.Two.2024.1080p.WEB-DL", "category": "Movies"},
+                params={
+                    "title": "Dune.Part.Two.2024.1080p.WEB-DL",
+                    "category": "Movies",
+                },
             )
             assert res2.status_code == 200
             assert res2.json() == body1

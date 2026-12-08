@@ -7,8 +7,9 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from backend.app.config import settings
-from backend.app.database import init_db
+from backend.app.database import AsyncSessionLocal, init_db
 from backend.app.main import app
+from backend.app.models import GrabHistory
 from backend.app.routers.search import (
     _PROWLARR_CACHE,
     CACHE_TTL_SECONDS,
@@ -20,8 +21,6 @@ from backend.app.routers.search import (
     expand_deep_queries,
     fuse_deep_search_lists,
 )
-from backend.app.database import AsyncSessionLocal
-from backend.app.models import GrabHistory
 from backend.app.services.cache import search_cache
 from backend.app.services.library_mirror import replace_service_library_items
 
@@ -46,7 +45,7 @@ def _release(
     indexer_id: int = 1,
     category: str = "Movies",
 ) -> dict:
-    size_bytes = int(size_gb * (1024 ** 3))
+    size_bytes = int(size_gb * (1024**3))
     return {
         "guid": guid,
         "title": title,
@@ -176,9 +175,7 @@ def test_wsm_4k_private_bonus_and_avi_remux_penalties():
         info_hash="d" * 40,
         download_url="https://knaben.org/dl/3",
     )
-    scored = deduplicate_and_score_results(
-        "Interstellar", [legacy_avi, heavy_remux, good_4k_private], category="movie"
-    )
+    scored = deduplicate_and_score_results("Interstellar", [legacy_avi, heavy_remux, good_4k_private], category="movie")
     assert [r["guid"] for r in scored] == ["good-4k", "remux", "avi"]
     assert scored[0]["muuvies_score"] > scored[1]["muuvies_score"] > scored[2]["muuvies_score"]
 
@@ -342,7 +339,12 @@ async def test_api_search_deep_mode_staggers_and_fuses():
     _PROWLARR_CACHE.clear()
     calls: list[str] = []
 
-    async def fake_prowlarr_search(query: str, category: str = "All", vault_unlocked: bool = False, limit: int = 100):
+    async def fake_prowlarr_search(
+        query: str,
+        category: str = "All",
+        vault_unlocked: bool = False,
+        limit: int = 100,
+    ):
         calls.append(query)
         h = "9999888877776666555544443333222211110000"
         if "2160p" in query or "4k" in query.lower():
@@ -376,14 +378,25 @@ async def test_api_search_deep_mode_staggers_and_fuses():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
-        with patch("backend.app.services.prowlarr.prowlarr_client.search", new=AsyncMock(side_effect=fake_prowlarr_search)):
+        with patch(
+            "backend.app.services.prowlarr.prowlarr_client.search",
+            new=AsyncMock(side_effect=fake_prowlarr_search),
+        ):
             res = await client.post(
                 "/api/search",
-                json={"query": "Arrival", "category": "Movies", "ai_smart_search": False, "deep": True},
+                json={
+                    "query": "Arrival",
+                    "category": "Movies",
+                    "ai_smart_search": False,
+                    "deep": True,
+                },
             )
             assert res.status_code == 200
             data = res.json()
@@ -397,9 +410,7 @@ async def test_api_search_deep_mode_staggers_and_fuses():
 
             # Re-sorting uses cached Prowlarr lists without firing new upstream calls
             calls_before = len(calls)
-            res_sorted = await client.get(
-                "/api/search?q=Arrival&category=Movies&deep=true&sort_by=seeders"
-            )
+            res_sorted = await client.get("/api/search?q=Arrival&category=Movies&deep=true&sort_by=seeders")
             assert res_sorted.status_code == 200
             assert len(calls) == calls_before
 
@@ -408,22 +419,55 @@ async def test_api_search_deep_mode_staggers_and_fuses():
 async def test_local_fts5_suggest_and_vault_isolation():
     await replace_service_library_items(
         "radarr",
-        [{"id": 9001, "title": "Solaris 1972 2160p", "cleanTitle": "solaris", "year": 1972, "hasFile": True}],
+        [
+            {
+                "id": 9001,
+                "title": "Solaris 1972 2160p",
+                "cleanTitle": "solaris",
+                "year": 1972,
+                "hasFile": True,
+            }
+        ],
     )
     await replace_service_library_items(
         "whisparr",
-        [{"id": 9002, "title": "Solaris XXX Uncut 2160p", "cleanTitle": "solaris xxx", "year": 2024, "hasFile": True}],
+        [
+            {
+                "id": 9002,
+                "title": "Solaris XXX Uncut 2160p",
+                "cleanTitle": "solaris xxx",
+                "year": 2024,
+                "hasFile": True,
+            }
+        ],
     )
     async with AsyncSessionLocal() as db:
-        db.add(GrabHistory(title="Solaris History 1080p", category="Movies", target="radarr", info_hash="s1" * 20))
-        db.add(GrabHistory(title="Solaris Vault Clip 2160p", category="Adult", target="whisparr", info_hash="s2" * 20))
+        db.add(
+            GrabHistory(
+                title="Solaris History 1080p",
+                category="Movies",
+                target="radarr",
+                info_hash="s1" * 20,
+            )
+        )
+        db.add(
+            GrabHistory(
+                title="Solaris Vault Clip 2160p",
+                category="Adult",
+                target="whisparr",
+                info_hash="s2" * 20,
+            )
+        )
         await db.commit()
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
 
         # Too short -> []
@@ -451,4 +495,3 @@ async def test_local_fts5_suggest_and_vault_isolation():
         assert unlocked_res.status_code == 200
         unlocked_titles = [it["title"] for it in unlocked_res.json()]
         assert "Solaris XXX Uncut 2160p" in unlocked_titles
-

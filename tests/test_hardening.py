@@ -1,13 +1,13 @@
-"""Comprehensive regression tests for SSRF, session revocation, rate limiting, SFTP/streaming, Vault privacy, and RBAC."""
+"""Regression tests for SSRF, session revocation, rate limiting, SFTP/streaming, Vault privacy, and RBAC."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -21,8 +21,6 @@ from backend.app.config import settings
 from backend.app.database import AsyncSessionLocal, init_db
 from backend.app.main import app
 from backend.app.models import EncryptedSetting, User, utcnow
-from backend.app.routers import grab as grab_router
-from backend.app.routers import queue as queue_router
 from backend.app.routers.stream import _public_base_url
 from backend.app.security import (
     LoginRateLimiter,
@@ -37,9 +35,9 @@ from backend.app.services.passkeys import resolve_rp_and_origins
 from backend.app.services.prowlarr import prowlarr_client
 from backend.app.services.qbittorrent import QBittorrentClient, qb_client
 from backend.app.services.streaming import (
-    _SFTPPool,
     _get_ssh_credentials,
     _resolve_seedbox_sftp_path,
+    _SFTPPool,
     create_stream_token,
     resolve_local_media_path,
     verify_stream_token,
@@ -78,7 +76,10 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
@@ -97,13 +98,21 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
         for bad_url in blocked_urls:
             res_q = await client.post(
                 "/api/grab/quick",
-                json={"title": "SSRF Probe", "download_url": bad_url, "category": "Movies"},
+                json={
+                    "title": "SSRF Probe",
+                    "download_url": bad_url,
+                    "category": "Movies",
+                },
             )
             assert res_q.status_code == 400, f"Expected 400 for {bad_url}, got {res_q.status_code}"
 
             res_a = await client.post(
                 "/api/grab/arr",
-                json={"title": "SSRF Probe", "download_url": bad_url, "category": "Movies"},
+                json={
+                    "title": "SSRF Probe",
+                    "download_url": bad_url,
+                    "category": "Movies",
+                },
             )
             assert res_a.status_code == 400, f"Expected 400 for {bad_url}, got {res_a.status_code}"
 
@@ -127,8 +136,14 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
     monkeypatch.setattr(
         url_safety,
         "validate_download_url",
-        AsyncMock(side_effect=[(True, ""), (False, "Download URL points to a disallowed internal host.")]),
+        AsyncMock(
+            side_effect=[
+                (True, ""),
+                (False, "Download URL points to a disallowed internal host."),
+            ]
+        ),
     )
+
     def _ext_to_prowlarr_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(302, headers={"Location": "http://seedbox-tunnel:9696/api/v1/indexer"})
 
@@ -139,7 +154,10 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
 
     # Oversized .torrent stream is aborted via MAX_TORRENT_BYTES
     monkeypatch.setattr(url_safety, "validate_download_url", AsyncMock(return_value=(True, "")))
-    monkeypatch.setattr("backend.app.services.qbittorrent.validate_download_url", AsyncMock(return_value=(True, "")))
+    monkeypatch.setattr(
+        "backend.app.services.qbittorrent.validate_download_url",
+        AsyncMock(return_value=(True, "")),
+    )
     monkeypatch.setattr("backend.app.services.qbittorrent.MAX_TORRENT_BYTES", 32)
 
     def _oversized_handler(request: httpx.Request) -> httpx.Response:
@@ -223,7 +241,10 @@ def test_rate_limiter_ip_trust_and_memory_bound():
     # Trusted Docker bridge proxy (172.18.0.2) honors X-Real-IP or rightmost untrusted XFF hop
     caddy_req = _make_request(
         client_host="172.18.0.2",
-        headers={"X-Real-IP": "198.51.100.42", "X-Forwarded-For": "9.9.9.9, 198.51.100.42"},
+        headers={
+            "X-Real-IP": "198.51.100.42",
+            "X-Forwarded-For": "9.9.9.9, 198.51.100.42",
+        },
     )
     assert get_client_ip(caddy_req) == "198.51.100.42"
 
@@ -262,7 +283,10 @@ async def test_streaming_sftp_fail_closed_and_encrypted_tokens(tmp_path: Path, m
     assert _resolve_seedbox_sftp_path("/home/seedboxuser/.ssh/id_ed25519") is None
     assert _resolve_seedbox_sftp_path("/home/seedboxuser/.env") is None
     assert _resolve_seedbox_sftp_path("/home/seedboxuser/media/.hidden.mp4") is None
-    assert _resolve_seedbox_sftp_path("/home/seedboxuser/media/Movies/film.mkv") == "/home/seedboxuser/media/Movies/film.mkv"
+    assert (
+        _resolve_seedbox_sftp_path("/home/seedboxuser/media/Movies/film.mkv")
+        == "/home/seedboxuser/media/Movies/film.mkv"
+    )
     assert _resolve_seedbox_sftp_path("/home/seedboxuser/torrents/film.mkv") == "/home/seedboxuser/torrents/film.mkv"
 
     # 3. _get_ssh_credentials & _SFTPPool fail closed without known_hosts
@@ -270,15 +294,12 @@ async def test_streaming_sftp_fail_closed_and_encrypted_tokens(tmp_path: Path, m
     ssh_dir.mkdir()
     (ssh_dir / "id_ed25519").write_text("PRIVATE KEY", encoding="utf-8")
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "no_home")
-    with patch("backend.app.services.streaming.Path") as mock_path:
-        # Directly test missing known_hosts via temporary home
-        pass
     fake_home = tmp_path / "home_test"
     (fake_home / ".ssh").mkdir(parents=True)
     (fake_home / ".ssh" / "id_ed25519").write_text("PRIVATE KEY", encoding="utf-8")
     monkeypatch.setattr(Path, "home", lambda: fake_home)
     # Only if /home/appuser/.ssh doesn't exist in test env; verify no known_hosts returns None
-    if not Path("/home/appuser/.ssh/known_hosts").is_file():
+    if not await asyncio.to_thread(Path("/home/appuser/.ssh/known_hosts").is_file):
         assert _get_ssh_credentials() == (None, None)
         pool = _SFTPPool()
         assert await pool.acquire() is None
@@ -313,8 +334,10 @@ def test_proxy_header_spoofing_protection(monkeypatch):
     )
     assert _public_base_url(spoofed_req) == "https://media.example.com"
 
-    rp_id, origins = resolve_rp_and_origins(spoofed_req)
-    assert rp_id == "evil.attacker.com" or rp_id == "media.example.com"  # verify evil.attacker.com not trusted when PUBLIC_BASE_URL set
+    rp_id, _origins = resolve_rp_and_origins(spoofed_req)
+    assert (
+        rp_id == "evil.attacker.com" or rp_id == "media.example.com"
+    )  # verify evil.attacker.com not trusted when PUBLIC_BASE_URL set
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://media.example.com")
     assert _public_base_url(spoofed_req) == "https://media.example.com"
     rp_id2, origins2 = resolve_rp_and_origins(spoofed_req)
@@ -334,7 +357,10 @@ async def test_vault_pin_persistence_and_dynamic_service_settings(monkeypatch):
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
@@ -379,7 +405,15 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
     monkeypatch.setattr(settings, "ADULT_INDEXER_KEYWORDS", "vault-forum,vault-gallery")
     await replace_service_library_items(
         "whisparr",
-        [{"id": 901, "title": "Safe Movie Secret Vault", "clean_title": "safemoviesecretvault", "year": 2026, "has_file": True}],
+        [
+            {
+                "id": 901,
+                "title": "Safe Movie Secret Vault",
+                "clean_title": "safemoviesecretvault",
+                "year": 2026,
+                "has_file": True,
+            }
+        ],
     )
 
     transport = ASGITransport(app=app)
@@ -387,7 +421,10 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
         # 1. Admin unlocks Vault, runs ai-pick with category="All" containing custom adult-keyword candidates
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
 
@@ -402,7 +439,11 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
                 "ratings": [],
             }, "MockLLM"
 
-        monkeypatch.setattr(ai_assistant, "_dispatch_llm_providers", AsyncMock(side_effect=_fake_dispatch))
+        monkeypatch.setattr(
+            ai_assistant,
+            "_dispatch_llm_providers",
+            AsyncMock(side_effect=_fake_dispatch),
+        )
 
         pick_res = await client.post(
             "/api/search/ai-pick",
@@ -473,16 +514,42 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
             return {"summary": "OK", "recommended_actions": ["Check"]}, "MockLLM"
 
         monkeypatch.setattr(ai_assistant, "_dispatch_llm_providers", AsyncMock(side_effect=_fake_diag))
-        await ai_assistant.diagnose_maintenance_issues({
-            "issue_count": 3,
-            "stalled_torrents": [{"name": "SecretAdultTorrent", "tracker": "https://vault-gallery.example/a", "state": "stalledDL", "stalled_hours": 8.0}],
-            "arr_warnings": [{"service": "whisparr", "title": "HiddenScene", "messages": ["Vault-Forum failed"]}],
-            "indexer_issues": [{"indexer": "Vault-Forum", "kind": "auth_expired", "message": "Vault-Gallery cookie expired"}],
-            "duplicates": [],
-            "heavy_files": [],
-        })
+        await ai_assistant.diagnose_maintenance_issues(
+            {
+                "issue_count": 3,
+                "stalled_torrents": [
+                    {
+                        "name": "SecretAdultTorrent",
+                        "tracker": "https://vault-gallery.example/a",
+                        "state": "stalledDL",
+                        "stalled_hours": 8.0,
+                    }
+                ],
+                "arr_warnings": [
+                    {
+                        "service": "whisparr",
+                        "title": "HiddenScene",
+                        "messages": ["Vault-Forum failed"],
+                    }
+                ],
+                "indexer_issues": [
+                    {
+                        "indexer": "Vault-Forum",
+                        "kind": "auth_expired",
+                        "message": "Vault-Gallery cookie expired",
+                    }
+                ],
+                "duplicates": [],
+                "heavy_files": [],
+            }
+        )
         assert diag_captured
-        for forbidden in ("SecretAdultTorrent", "HiddenScene", "Vault-Forum", "Vault-Gallery"):
+        for forbidden in (
+            "SecretAdultTorrent",
+            "HiddenScene",
+            "Vault-Forum",
+            "Vault-Gallery",
+        ):
             assert forbidden not in diag_captured[0]
 
         # 2. Server-side grab validation blocks adult indexers masquerading as Movies when locked (404)
@@ -514,7 +581,11 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
         uid = uuid.uuid4().hex[:6]
         reg = await std_client.post(
             "/api/auth/register",
-            json={"username": f"rbac_{uid}", "email": f"rbac_{uid}@example.com", "password": "StrongPassword99!"},
+            json={
+                "username": f"rbac_{uid}",
+                "email": f"rbac_{uid}@example.com",
+                "password": "StrongPassword99!",
+            },
         )
         assert reg.status_code == 200
         assert reg.json()["role"] == "user"
@@ -532,18 +603,60 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
 
         # Non-admin /api/maintenance/status redacts file_path and tracker URLs
         with (
-            patch.object(watchdog.qb_client, "get_queue", AsyncMock(return_value=[{
-                "hash": valid_hash, "name": "Slow", "state": "stalledDL", "progress": 0.1,
-                "num_seeds": 0, "size": 1000, "last_activity": int(time.time() - 30000),
-                "category": "Movies", "tracker": "https://private.tracker/announce?passkey=secret",
-            }])),
-            patch.object(watchdog.qb_client, "get_disk_free_space", AsyncMock(return_value=500 * 1024**3)),
-            patch.object(watchdog.prowlarr_client, "get_health_and_indexer_status", AsyncMock(return_value={"reachable": True, "indexers": [], "statuses": [], "health": []})),
-            patch.object(watchdog, "get_library_audit_rows", AsyncMock(return_value=[{
-                "service": "radarr", "external_id": 1, "title": "Heavy Movie", "clean_title": "heavymovie",
-                "year": 2024, "has_file": True, "file_path": "/home/secret/media/Movies/Heavy.mkv",
-                "size_bytes": 60 * 1024**3,
-            }])),
+            patch.object(
+                watchdog.qb_client,
+                "get_queue",
+                AsyncMock(
+                    return_value=[
+                        {
+                            "hash": valid_hash,
+                            "name": "Slow",
+                            "state": "stalledDL",
+                            "progress": 0.1,
+                            "num_seeds": 0,
+                            "size": 1000,
+                            "last_activity": int(time.time() - 30000),
+                            "category": "Movies",
+                            "tracker": "https://private.tracker/announce?passkey=secret",
+                        }
+                    ]
+                ),
+            ),
+            patch.object(
+                watchdog.qb_client,
+                "get_disk_free_space",
+                AsyncMock(return_value=500 * 1024**3),
+            ),
+            patch.object(
+                watchdog.prowlarr_client,
+                "get_health_and_indexer_status",
+                AsyncMock(
+                    return_value={
+                        "reachable": True,
+                        "indexers": [],
+                        "statuses": [],
+                        "health": [],
+                    }
+                ),
+            ),
+            patch.object(
+                watchdog,
+                "get_library_audit_rows",
+                AsyncMock(
+                    return_value=[
+                        {
+                            "service": "radarr",
+                            "external_id": 1,
+                            "title": "Heavy Movie",
+                            "clean_title": "heavymovie",
+                            "year": 2024,
+                            "has_file": True,
+                            "file_path": "/home/secret/media/Movies/Heavy.mkv",
+                            "size_bytes": 60 * 1024**3,
+                        }
+                    ]
+                ),
+            ),
             patch.object(watchdog.radarr_client, "get_queue", AsyncMock(return_value=[])),
             patch.object(watchdog.sonarr_client, "get_queue", AsyncMock(return_value=[])),
         ):

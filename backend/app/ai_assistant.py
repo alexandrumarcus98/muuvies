@@ -4,11 +4,12 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import sentry_sdk
 from google import genai
-from google.genai import errors as genai_errors, types
+from google.genai import errors as genai_errors
+from google.genai import types
 
 from backend.app.config import settings
 from backend.app.schemas import QualityBadge, SmartRankingSummary
@@ -19,19 +20,37 @@ from backend.app.services.search_scoring import matches_adult_marker, scrub_adul
 logger = logging.getLogger("muuvies.ai_assistant")
 
 REPUTABLE_GROUPS = {
-    "framestor", "playbd", "flux", "ntb", "cmrg", "don", "ctrlhd",
-    "kogi", "tigole", "qxr", "epsilon", "d-z0n", "kings", "monkee",
-    "decibeel", "bhd", "hdb", "chd", "wiki", "tayto", "hifi",
+    "framestor",
+    "playbd",
+    "flux",
+    "ntb",
+    "cmrg",
+    "don",
+    "ctrlhd",
+    "kogi",
+    "tigole",
+    "qxr",
+    "epsilon",
+    "d-z0n",
+    "kings",
+    "monkee",
+    "decibeel",
+    "bhd",
+    "hdb",
+    "chd",
+    "wiki",
+    "tayto",
+    "hifi",
 }
 
 
-def parse_release_attributes(title: str) -> Dict[str, Any]:
+def parse_release_attributes(title: str) -> dict[str, Any]:
     """Extract resolution, source, HDR, audio codec, and release group from a torrent title."""
     t_lower = title.lower()
     # Treat underscores as word separators so Movie_720p_WEB-DL.MP4 matches boundaries, while keeping "shadow" excluded.
     t_norm = t_lower.replace("_", " ")
-    badges: List[QualityBadge] = []
-    tags: List[str] = []
+    badges: list[QualityBadge] = []
+    tags: list[str] = []
 
     # Resolution (word-boundary safe so substrings like "shadow" never match "hd")
     res = None
@@ -141,7 +160,7 @@ def parse_release_attributes(title: str) -> Dict[str, Any]:
     }
 
 
-def find_library_match(title: str, library_items: List[Dict[str, Any]]) -> Tuple[bool, Optional[str], Optional[str]]:
+def find_library_match(title: str, library_items: list[dict[str, Any]]) -> tuple[bool, str | None, str | None]:
     """Return (in_library, status_note, canonical_stream_id) for an *arr library match."""
     clean_title = re.sub(r"[^a-zA-Z0-9 ]", "", title.lower())
     for item in library_items:
@@ -152,18 +171,20 @@ def find_library_match(title: str, library_items: List[Dict[str, Any]]) -> Tuple
             if item.get("has_file"):
                 status_note += " (File on disk)"
             svc, ext_id = item.get("service"), item.get("id")
-            stream_id = f"{svc}:{ext_id}" if (svc and ext_id is not None) else (str(ext_id) if ext_id is not None else None)
+            stream_id = (
+                f"{svc}:{ext_id}" if (svc and ext_id is not None) else (str(ext_id) if ext_id is not None else None)
+            )
             return True, status_note, stream_id
     return False, None, None
 
 
-def check_library_duplicate(title: str, library_items: List[Dict[str, Any]]) -> Tuple[bool, Optional[str]]:
+def check_library_duplicate(title: str, library_items: list[dict[str, Any]]) -> tuple[bool, str | None]:
     """Check if a candidate release matches an item in the user's *arr library mirror."""
     matched, note, _ = find_library_match(title, library_items)
     return matched, note
 
 
-def is_adult_item(item: Dict[str, Any]) -> bool:
+def is_adult_item(item: dict[str, Any]) -> bool:
     """Return True if a release, library entry, or torrent belongs to the Adult Vault."""
     if not isinstance(item, dict):
         return False
@@ -178,10 +199,7 @@ def is_adult_item(item: Dict[str, Any]) -> bool:
         val = str(item.get(field) or "")
         if val and matches_adult_marker(val):
             return True
-    for src in item.get("sources") or []:
-        if matches_adult_marker(str(src or "")):
-            return True
-    return False
+    return any(matches_adult_marker(str(src or "")) for src in item.get("sources") or [])
 
 
 def _scrub_adult_text(value: str) -> str:
@@ -212,14 +230,14 @@ class MultiProviderReleaseAssistant:
         self.github_model = settings.GITHUB_MODEL
         self._gemini_cooldown_until: float = 0.0
         self._gemini_cooldown_seconds: float = 60.0
-        self._gemini_client: Optional[genai.Client] = None
+        self._gemini_client: genai.Client | None = None
         self._gemini_client_key: str = ""
 
     def _record_gemini_failure(
         self,
         model: str,
         err: Exception,
-        status_code: Optional[int] = None,
+        status_code: int | None = None,
     ) -> bool:
         """Log Gemini failure, add Sentry breadcrumb, and trigger short cooldown on 503/429."""
         err_text = str(err)
@@ -247,7 +265,7 @@ class MultiProviderReleaseAssistant:
             return True
         return False
 
-    def _get_gemini_client(self) -> Optional[genai.Client]:
+    def _get_gemini_client(self) -> genai.Client | None:
         api_key = (settings.GEMINI_API_KEY or "").strip()
         if not api_key:
             return None
@@ -263,16 +281,16 @@ class MultiProviderReleaseAssistant:
     def enrich_and_score_heuristically(
         self,
         query: str,
-        releases: List[Dict[str, Any]],
-        library_items: List[Dict[str, Any]],
-    ) -> Tuple[List[Dict[str, Any]], Optional[SmartRankingSummary]]:
+        releases: list[dict[str, Any]],
+        library_items: list[dict[str, Any]],
+    ) -> tuple[list[dict[str, Any]], SmartRankingSummary | None]:
         """Synchronously score and badge releases in 0ms without blocking on LLM inference."""
         if not releases:
             return [], None
 
         wants_4k = bool(re.search(r"\b(?:4k|2160p|uhd)\b", query or "", re.IGNORECASE))
 
-        enriched: List[Dict[str, Any]] = []
+        enriched: list[dict[str, Any]] = []
         for r in releases:
             item = dict(r)
             attrs = parse_release_attributes(item["title"])
@@ -318,7 +336,7 @@ class MultiProviderReleaseAssistant:
             if item.get("muuvies_score") is not None:
                 m_score = float(item["muuvies_score"])
                 item["muuvies_score"] = round(m_score, 1)
-                item["quality_score"] = max(1, min(100, int(round(m_score))))
+                item["quality_score"] = max(1, min(100, round(m_score)))
             else:
                 item["quality_score"] = max(1, min(100, score))
             item["res"] = attrs["resolution"]
@@ -335,14 +353,12 @@ class MultiProviderReleaseAssistant:
             ),
             reverse=True,
         )
-        summary: Optional[SmartRankingSummary] = None
+        summary: SmartRankingSummary | None = None
         if sorted_by_score:
             top_pick = sorted_by_score[0]
             top_pick["ai_pick"] = True
             score_label = (
-                f"WSM {top_pick['muuvies_score']}"
-                if top_pick.get("muuvies_score") is not None
-                else "heuristic scoring"
+                f"WSM {top_pick['muuvies_score']}" if top_pick.get("muuvies_score") is not None else "heuristic scoring"
             )
             reason = (
                 f"Ranked #1 by {score_label}: {top_pick.get('size_formatted', '')} "
@@ -362,14 +378,14 @@ class MultiProviderReleaseAssistant:
 
     def compress_candidates_for_llm(
         self,
-        releases: List[Dict[str, Any]],
+        releases: list[dict[str, Any]],
         top_n: int = 15,
-    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], str]:
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
         """Pre-filter releases down to top_n candidates with minimal LLM payload fields."""
         if not releases:
             return [], [], ""
 
-        def _score_key(r: Dict[str, Any]) -> Tuple[float, int]:
+        def _score_key(r: dict[str, Any]) -> tuple[float, int]:
             m_score = r.get("muuvies_score")
             if m_score is not None:
                 return (float(m_score), int(r.get("seeders", 0)))
@@ -380,13 +396,13 @@ class MultiProviderReleaseAssistant:
             return (float(q_score), int(r.get("seeders", 0)))
 
         top_originals = sorted(releases, key=_score_key, reverse=True)[:top_n]
-        compressed: List[Dict[str, Any]] = []
-        hash_inputs: List[Dict[str, Any]] = []
+        compressed: list[dict[str, Any]] = []
+        hash_inputs: list[dict[str, Any]] = []
 
         for r in top_originals:
             title = str(r.get("title", ""))
             raw_badges = r.get("badges") or []
-            tags: List[str] = []
+            tags: list[str] = []
             for b in raw_badges:
                 if isinstance(b, QualityBadge):
                     tags.append(b.label)
@@ -407,11 +423,13 @@ class MultiProviderReleaseAssistant:
                 "tags": tags,
             }
             compressed.append(entry)
-            hash_inputs.append({
-                "guid": str(r.get("guid", "")),
-                "title": title,
-                "size_gb": size_gb,
-            })
+            hash_inputs.append(
+                {
+                    "guid": str(r.get("guid", "")),
+                    "title": title,
+                    "size_gb": size_gb,
+                }
+            )
 
         digest = hashlib.sha256(
             json.dumps(hash_inputs, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -421,9 +439,9 @@ class MultiProviderReleaseAssistant:
     def _build_llm_user_content(
         self,
         query: str,
-        candidates_summary: List[Dict[str, Any]],
-        library_items: List[Dict[str, Any]],
-        user_content_override: Optional[str] = None,
+        candidates_summary: list[dict[str, Any]],
+        library_items: list[dict[str, Any]],
+        user_content_override: str | None = None,
     ) -> str:
         if user_content_override:
             return user_content_override
@@ -436,14 +454,14 @@ class MultiProviderReleaseAssistant:
     async def _call_gemini(
         self,
         query: str,
-        candidates_summary: List[Dict[str, Any]],
-        library_items: List[Dict[str, Any]],
+        candidates_summary: list[dict[str, Any]],
+        library_items: list[dict[str, Any]],
         system_prompt: str = SYSTEM_PROMPT,
-        user_content_override: Optional[str] = None,
-    ) -> Optional[Tuple[dict, str]]:
+        user_content_override: str | None = None,
+    ) -> tuple[dict, str] | None:
         now = time.monotonic()
         if now < self._gemini_cooldown_until:
-            remaining = max(1, int(round(self._gemini_cooldown_until - now)))
+            remaining = max(1, round(self._gemini_cooldown_until - now))
             logger.info("Skipping Gemini during capacity cooldown (%ss remaining)", remaining)
             return None
 
@@ -453,7 +471,15 @@ class MultiProviderReleaseAssistant:
 
         user_content = self._build_llm_user_content(query, candidates_summary, library_items, user_content_override)
 
-        models_to_try = list(dict.fromkeys([settings.GEMINI_MODEL or self.gemini_model, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]))
+        models_to_try = list(
+            dict.fromkeys(
+                [
+                    settings.GEMINI_MODEL or self.gemini_model,
+                    "gemini-3.5-flash-lite",
+                    "gemini-3.1-flash-lite",
+                ]
+            )
+        )
         for model in models_to_try:
             try:
                 response = await asyncio.wait_for(
@@ -473,7 +499,7 @@ class MultiProviderReleaseAssistant:
             except genai_errors.APIError as e:
                 if self._record_gemini_failure(model, e, status_code=getattr(e, "code", None)):
                     break
-            except asyncio.TimeoutError as e:
+            except TimeoutError as e:
                 self._record_gemini_failure(model, e)
                 break
             except Exception as e:
@@ -484,11 +510,11 @@ class MultiProviderReleaseAssistant:
     async def _call_github_models(
         self,
         query: str,
-        candidates_summary: List[Dict[str, Any]],
-        library_items: List[Dict[str, Any]],
+        candidates_summary: list[dict[str, Any]],
+        library_items: list[dict[str, Any]],
         system_prompt: str = SYSTEM_PROMPT,
-        user_content_override: Optional[str] = None,
-    ) -> Optional[Tuple[dict, str]]:
+        user_content_override: str | None = None,
+    ) -> tuple[dict, str] | None:
         token = settings.GITHUB_TOKEN
         if not token:
             return None
@@ -528,11 +554,11 @@ class MultiProviderReleaseAssistant:
     async def _call_azure_openai(
         self,
         query: str,
-        candidates_summary: List[Dict[str, Any]],
-        library_items: List[Dict[str, Any]],
+        candidates_summary: list[dict[str, Any]],
+        library_items: list[dict[str, Any]],
         system_prompt: str = SYSTEM_PROMPT,
-        user_content_override: Optional[str] = None,
-    ) -> Optional[Tuple[dict, str]]:
+        user_content_override: str | None = None,
+    ) -> tuple[dict, str] | None:
         key = settings.AZURE_OPENAI_API_KEY
         if not key:
             return None
@@ -579,11 +605,11 @@ class MultiProviderReleaseAssistant:
     async def _dispatch_llm_providers(
         self,
         query: str,
-        candidates_summary: List[Dict[str, Any]],
-        library_items: List[Dict[str, Any]],
+        candidates_summary: list[dict[str, Any]],
+        library_items: list[dict[str, Any]],
         system_prompt: str = SYSTEM_PROMPT,
-        user_content_override: Optional[str] = None,
-    ) -> Optional[Tuple[dict, str]]:
+        user_content_override: str | None = None,
+    ) -> tuple[dict, str] | None:
         provider = (settings.AI_PROVIDER or "auto").lower()
         if provider == "none":
             return None
@@ -639,10 +665,10 @@ class MultiProviderReleaseAssistant:
     async def curate_top_candidates(
         self,
         query: str,
-        releases: List[Dict[str, Any]],
-        library_items: Optional[List[Dict[str, Any]]] = None,
+        releases: list[dict[str, Any]],
+        library_items: list[dict[str, Any]] | None = None,
         category: str = "All",
-    ) -> Tuple[Optional[SmartRankingSummary], Dict[str, str], bool]:
+    ) -> tuple[SmartRankingSummary | None, dict[str, str], bool]:
         """Run or fetch cached 30m LLM curation over compressed top 8 releases."""
         if not releases:
             return None, {}, False
@@ -696,7 +722,7 @@ class MultiProviderReleaseAssistant:
             if not matched_rec and top_originals:
                 matched_rec = top_originals[0]
 
-            ratings_map: Dict[str, str] = {}
+            ratings_map: dict[str, str] = {}
             for entry in ai_data.get("ratings", []):
                 if not isinstance(entry, dict):
                     continue
@@ -727,7 +753,11 @@ class MultiProviderReleaseAssistant:
             curator_cache.set(cache_key, {"summary": summary, "ratings": ratings_map})
             return summary, ratings_map, False
         except Exception as exc:
-            logger.warning("Curator LLM chain failed (%s): %s; falling back to Heuristic Rules Engine", type(exc).__name__, exc)
+            logger.warning(
+                "Curator LLM chain failed (%s): %s; falling back to Heuristic Rules Engine",
+                type(exc).__name__,
+                exc,
+            )
             sentry_sdk.add_breadcrumb(
                 category="ai.curator",
                 message="Curator fell back to heuristic rules engine",
@@ -740,10 +770,10 @@ class MultiProviderReleaseAssistant:
     async def analyze_and_rank(
         self,
         query: str,
-        releases: List[Dict[str, Any]],
-        library_items: List[Dict[str, Any]],
+        releases: list[dict[str, Any]],
+        library_items: list[dict[str, Any]],
         category: str = "All",
-    ) -> Tuple[List[Dict[str, Any]], Optional[SmartRankingSummary]]:
+    ) -> tuple[list[dict[str, Any]], SmartRankingSummary | None]:
         """Full heuristic + optional LLM ranking helper for callers opting into blocking curation."""
         enriched, heuristic_summary = self.enrich_and_score_heuristically(query, releases, library_items)
         if not enriched:
@@ -770,8 +800,8 @@ class MultiProviderReleaseAssistant:
 
         return enriched, heuristic_summary
 
-    def _heuristic_maintenance_triage(self, report: Dict[str, Any]) -> Dict[str, Any]:
-        actions: List[str] = []
+    def _heuristic_maintenance_triage(self, report: dict[str, Any]) -> dict[str, Any]:
+        actions: list[str] = []
         stalled = report.get("stalled_torrents") or []
         arr_warns = report.get("arr_warnings") or []
         idx_issues = report.get("indexer_issues") or []
@@ -780,7 +810,10 @@ class MultiProviderReleaseAssistant:
         locked_gb = report.get("seeding_locked_gb") or 0.0
 
         if arr_warns:
-            actions.append(f"Use Blacklist & Re-Search on {len(arr_warns)} flagged *arr queue item(s) to swap stalled/mismatched releases.")
+            actions.append(
+                f"Use Blacklist & Re-Search on {len(arr_warns)} flagged *arr queue item(s) "
+                "to swap stalled/mismatched releases."
+            )
         if stalled:
             actions.append(f"Inspect or replace {len(stalled)} qBittorrent download(s) stalled >6h with 0 seeds.")
         for idx in idx_issues[:3]:
@@ -793,7 +826,10 @@ class MultiProviderReleaseAssistant:
             else:
                 actions.append(f"Check connectivity/proxy tunnel for {name}: {idx.get('message', '')[:80]}.")
         if dups or reclaim_gb > 0:
-            actions.append(f"Safe duplicate cleanup can reclaim {reclaim_gb:.2f} GB while leaving {locked_gb:.2f} GB actively seeding untouched.")
+            actions.append(
+                f"Safe duplicate cleanup can reclaim {reclaim_gb:.2f} GB while leaving "
+                f"{locked_gb:.2f} GB actively seeding untouched."
+            )
         if not actions:
             actions.append("All seedbox queues, Prowlarr indexers, and library storage look healthy.")
 
@@ -809,7 +845,7 @@ class MultiProviderReleaseAssistant:
             "recommended_actions": actions,
         }
 
-    async def diagnose_maintenance_issues(self, report: Dict[str, Any]) -> Dict[str, Any]:
+    async def diagnose_maintenance_issues(self, report: dict[str, Any]) -> dict[str, Any]:
         """On-demand LLM triage (Gemini -> Azure -> GitHub -> Heuristic) over maintenance snapshot."""
         heuristic = self._heuristic_maintenance_triage(report)
         if not report.get("issue_count"):
@@ -819,27 +855,39 @@ class MultiProviderReleaseAssistant:
         scrubbed_stalled = []
         for t in (report.get("stalled_torrents") or [])[:8]:
             adult_t = is_adult_item(t)
-            scrubbed_stalled.append({
-                "name": "[Vault Item]" if adult_t else _scrub_adult_text(str(t.get("name") or "")),
-                "state": t.get("state"),
-                "hours": t.get("stalled_hours"),
-            })
+            scrubbed_stalled.append(
+                {
+                    "name": "[Vault Item]" if adult_t else _scrub_adult_text(str(t.get("name") or "")),
+                    "state": t.get("state"),
+                    "hours": t.get("stalled_hours"),
+                }
+            )
 
         scrubbed_warnings = []
         for w in (report.get("arr_warnings") or [])[:8]:
             adult_w = str(w.get("service") or "").strip().lower() == "whisparr"
-            scrubbed_warnings.append({
-                "service": "[Vault]" if adult_w else w.get("service"),
-                "title": "[Vault Item]" if adult_w else _scrub_adult_text(str(w.get("title") or "")),
-                "messages": ["[Vault Item]"] if adult_w else [_scrub_adult_text(str(m)) for m in (w.get("messages") or [])[:2]],
-            })
+            scrubbed_warnings.append(
+                {
+                    "service": "[Vault]" if adult_w else w.get("service"),
+                    "title": "[Vault Item]" if adult_w else _scrub_adult_text(str(w.get("title") or "")),
+                    "messages": ["[Vault Item]"]
+                    if adult_w
+                    else [_scrub_adult_text(str(m)) for m in (w.get("messages") or [])[:2]],
+                }
+            )
 
         scrubbed_indexers = []
         for i in (report.get("indexer_issues") or [])[:8]:
             idx_name = str(i.get("indexer") or "")
             idx_msg = str(i.get("message") or "")[:120]
             if matches_adult_marker(idx_name) or matches_adult_marker(idx_msg):
-                scrubbed_indexers.append({"indexer": "[Vault Item]", "kind": i.get("kind"), "message": "[Vault Item]"})
+                scrubbed_indexers.append(
+                    {
+                        "indexer": "[Vault Item]",
+                        "kind": i.get("kind"),
+                        "message": "[Vault Item]",
+                    }
+                )
             else:
                 scrubbed_indexers.append({"indexer": idx_name, "kind": i.get("kind"), "message": idx_msg})
 
@@ -856,10 +904,11 @@ class MultiProviderReleaseAssistant:
         }
         diag_system = (
             "You are a concise media-server DevOps & seedbox diagnostician. "
-            "Respond ONLY with JSON matching {\"summary\": str, \"recommended_actions\": [str, ...]}. "
+            'Respond ONLY with JSON matching {"summary": str, "recommended_actions": [str, ...]}. '
             "Never advise deleting files marked seeding/hardlinked."
         )
-        user_prompt = f"Diagnose this seedbox/arr watchdog snapshot and prioritize concrete fixes:\n{json.dumps(scrubbed, separators=(',', ':'))}"
+        snapshot_json = json.dumps(scrubbed, separators=(",", ":"))
+        user_prompt = f"Diagnose this seedbox/arr watchdog snapshot and prioritize concrete fixes:\n{snapshot_json}"
         try:
             ai_res = await self._dispatch_llm_providers(
                 query="maintenance-triage",
@@ -874,7 +923,9 @@ class MultiProviderReleaseAssistant:
                     "ai_active": True,
                     "model_used": model_name,
                     "summary": str(payload.get("summary") or heuristic["summary"]),
-                    "recommended_actions": [str(a) for a in (payload.get("recommended_actions") or heuristic["recommended_actions"])][:6],
+                    "recommended_actions": [
+                        str(a) for a in (payload.get("recommended_actions") or heuristic["recommended_actions"])
+                    ][:6],
                 }
         except Exception as exc:
             logger.warning("AI maintenance triage fell back to heuristics: %s", exc)

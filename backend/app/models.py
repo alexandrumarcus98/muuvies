@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -17,7 +18,7 @@ Base = declarative_base()
 
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class User(Base):
@@ -100,7 +101,7 @@ class GrabHistory(Base):
     indexer = Column(String(128), default="Unknown", nullable=False)
     size = Column(BigInteger, default=0, nullable=False)
     target = Column(String(64), default="qbittorrent", nullable=False)  # qbittorrent, radarr, sonarr, whisparr
-    status = Column(String(64), default="grabbed", nullable=False)      # grabbed, downloading, completed
+    status = Column(String(64), default="grabbed", nullable=False)  # grabbed, downloading, completed
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
 
@@ -146,4 +147,3 @@ class PlaybackProgress(Base):
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     user = relationship("User", back_populates="playback_progress")
-

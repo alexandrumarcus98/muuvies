@@ -1,9 +1,10 @@
 import pytest
 import pytest_asyncio
+
 from backend.app.ai_assistant import (
-    parse_release_attributes,
-    check_library_duplicate,
     ai_assistant,
+    check_library_duplicate,
+    parse_release_attributes,
 )
 from backend.app.database import init_db
 
@@ -86,9 +87,11 @@ async def test_ai_ranking_heuristic_fallback():
 @pytest.mark.asyncio
 async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock, MagicMock
+    from unittest.mock import AsyncMock
+
     from google.genai import errors as genai_errors
     from httpx import ASGITransport, AsyncClient
+
     from backend.app.config import settings
     from backend.app.main import app
     from backend.app.services.cache import curator_cache, search_cache
@@ -99,12 +102,16 @@ async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
 
     err_503 = genai_errors.ServerError(
         503,
-        {"error": {"code": 503, "message": "This model is currently experiencing high demand.", "status": "UNAVAILABLE"}},
+        {
+            "error": {
+                "code": 503,
+                "message": "This model is currently experiencing high demand.",
+                "status": "UNAVAILABLE",
+            }
+        },
     )
     mock_generate = AsyncMock(side_effect=err_503)
-    fake_gemini_client = SimpleNamespace(
-        aio=SimpleNamespace(models=SimpleNamespace(generate_content=mock_generate))
-    )
+    fake_gemini_client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=mock_generate)))
 
     monkeypatch.setattr(settings, "AI_PROVIDER", "auto")
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
@@ -116,7 +123,13 @@ async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
         "query_intent": "4K Dune Remux",
         "recommended_title": "Dune.Part.Two.2024.2160p.UHD.Remux-Framestor",
         "recommendation_reason": "Picked via Azure fallback cleanly.",
-        "ratings": [{"title": "Dune.Part.Two.2024.2160p.UHD.Remux-Framestor", "score": 97, "note": "Top pick"}],
+        "ratings": [
+            {
+                "title": "Dune.Part.Two.2024.2160p.UHD.Remux-Framestor",
+                "score": 97,
+                "note": "Top pick",
+            }
+        ],
     }
     mock_azure = AsyncMock(return_value=(azure_payload, "Azure OpenAI (gpt-5-mini)"))
     monkeypatch.setattr(ai_assistant, "_call_azure_openai", mock_azure)
@@ -138,13 +151,20 @@ async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
         res = await client.post(
             "/api/search/curator",
-            json={"query": "Dune 503 test", "category": "Movies", "candidates": candidate_releases},
+            json={
+                "query": "Dune 503 test",
+                "category": "Movies",
+                "candidates": candidate_releases,
+            },
         )
         assert res.status_code == 200
         body = res.json()
@@ -157,7 +177,11 @@ async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
         # Second uncached query during cooldown skips Gemini in 0ms and hits Azure directly
         res2 = await client.post(
             "/api/search/curator",
-            json={"query": "Dune cooldown test", "category": "Movies", "candidates": candidate_releases},
+            json={
+                "query": "Dune cooldown test",
+                "category": "Movies",
+                "candidates": candidate_releases,
+            },
         )
         assert res2.status_code == 200
         assert mock_generate.await_count == 1
@@ -169,12 +193,14 @@ async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
         monkeypatch.setattr(settings, "GITHUB_TOKEN", "")
         res3 = await client.post(
             "/api/search/curator",
-            json={"query": "Dune heuristic fallback", "category": "Movies", "candidates": candidate_releases},
+            json={
+                "query": "Dune heuristic fallback",
+                "category": "Movies",
+                "candidates": candidate_releases,
+            },
         )
         assert res3.status_code == 200
         body3 = res3.json()
         assert body3["ai_ranking"]["ai_active"] is False
         assert body3["ai_ranking"]["model_used"] == "Heuristic Rules Engine"
         assert body3["ai_ranking"]["recommended_guid"] == "rel-dune-1"
-
-

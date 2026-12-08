@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,10 +9,9 @@ from backend.app.observability import init_sentry
 from backend.app.routers._access import admin_router
 from backend.app.schemas import SettingsResponse, SettingsUpdateRequest
 from backend.app.security import (
-    require_admin,
     encrypt_text,
-    decrypt_text,
     hash_secret,
+    require_admin,
 )
 from backend.app.services.prowlarr import prowlarr_client
 from backend.app.services.qbittorrent import qb_client
@@ -130,4 +129,3 @@ async def update_settings(
 
     await db.commit()
     return {"success": True, "updated": updated}
-

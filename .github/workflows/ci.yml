@@ -67,6 +67,11 @@ jobs:
           (cd frontend && pnpm gen:api)
           git diff --exit-code frontend/openapi.json frontend/src/types/api.gen.ts
 
+      - name: Lint and format check Python backend
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
       - name: Run pytest suite
         env:
           ENVIRONMENT: test

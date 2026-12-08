@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import Literal
 
 from fastapi import Depends, HTTPException, status
 from pydantic import BaseModel
@@ -30,12 +30,12 @@ class AdminUserItem(BaseModel):
 
 
 class AdminUsersResponse(BaseModel):
-    users: List[AdminUserItem]
+    users: list[AdminUserItem]
 
 
 class AdminUserUpdateRequest(BaseModel):
-    role: Optional[Literal["admin", "user"]] = None
-    is_active: Optional[bool] = None
+    role: Literal["admin", "user"] | None = None
+    is_active: bool | None = None
     revoke_sessions: bool = False
 
 
@@ -61,14 +61,10 @@ async def list_users(
     """Return all user accounts and passkey counts without sensitive hashes or tokens."""
     users = (await db.execute(select(User).order_by(User.id.asc()))).scalars().all()
     pk_rows = (
-        await db.execute(
-            select(UserPasskey.user_id, func.count(UserPasskey.id)).group_by(UserPasskey.user_id)
-        )
+        await db.execute(select(UserPasskey.user_id, func.count(UserPasskey.id)).group_by(UserPasskey.user_id))
     ).all()
     pk_counts = {int(uid): int(cnt) for uid, cnt in pk_rows}
-    return AdminUsersResponse(
-        users=[_serialize_user(u, pk_counts.get(int(u.id), 0)) for u in users]
-    )
+    return AdminUsersResponse(users=[_serialize_user(u, pk_counts.get(int(u.id), 0)) for u in users])
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserItem)
@@ -111,7 +107,7 @@ async def update_user_admin(
                 detail="Cannot remove or deactivate the last active administrator.",
             )
 
-    changes: List[str] = []
+    changes: list[str] = []
     if payload.role is not None and payload.role != target.role:
         changes.append(f"role={target.role}->{payload.role}")
         target.role = payload.role
@@ -140,4 +136,3 @@ async def update_user_admin(
         await db.execute(select(func.count(UserPasskey.id)).where(UserPasskey.user_id == target.id))
     ).scalar_one()
     return _serialize_user(target, int(pk_count or 0))
-

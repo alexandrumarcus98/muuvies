@@ -49,7 +49,10 @@ async def test_admin_users_list_and_role_update():
         assert r_forbid.status_code == 403
 
         # Admin lists users
-        r_list = await client.get("/api/admin/users", headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"})
+        r_list = await client.get(
+            "/api/admin/users",
+            headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"},
+        )
         assert r_list.status_code == 200
         users = r_list.json()["users"]
         assert any(u["username"] == "alice_admin_test" for u in users)
@@ -72,4 +75,3 @@ async def test_admin_users_list_and_role_update():
             headers={"Cookie": f"{settings.COOKIE_NAME}={admin_tok}"},
         )
         assert r_self.status_code == 400
-

@@ -3,8 +3,8 @@ import logging
 import posixpath
 import re
 import time
-from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qsl, quote, urlencode, urlparse
+from typing import Any
+from urllib.parse import parse_qsl, quote, urlencode
 
 import httpx
 from fastapi import Depends, HTTPException, Query, Request, Response, status
@@ -27,13 +27,6 @@ from backend.app.security import (
 )
 from backend.app.services.http_clients import get_search_client
 from backend.app.services.qbittorrent import qb_client
-from backend.app.services.torrent_stream import (
-    available_end,
-    contiguous_fraction,
-    file_offset,
-    normalize_info_hash,
-    pick_stream_file,
-)
 from backend.app.services.streaming import (
     CHUNK_SIZE,
     build_proxy_hls_url,
@@ -50,6 +43,13 @@ from backend.app.services.streaming import (
     rewrite_m3u8_playlist,
     verify_stream_token,
 )
+from backend.app.services.torrent_stream import (
+    available_end,
+    contiguous_fraction,
+    file_offset,
+    normalize_info_hash,
+    pick_stream_file,
+)
 
 logger = logging.getLogger("muuvies.stream")
 router = public_router(prefix="/api/stream", tags=["4K Theater Streaming"])
@@ -58,32 +58,34 @@ playback_router = user_router(prefix="/api/playback", tags=["Playback Progress"]
 
 
 _HLS_SUBPATH_RE = re.compile(r"^[A-Za-z0-9_./-]+\.(?:m3u8|ts|mp4|m4s|vtt|aac|ac3)$")
-_ALLOWED_HLS_QUERY_KEYS = frozenset({
-    "videocodec",
-    "audiocodec",
-    "allowvideostreamcopy",
-    "allowaudiostreamcopy",
-    "transcodingmaxaudiochannels",
-    "maxstreamingbitrate",
-    "mediasourceid",
-    "playsessionid",
-    "segmentcontainer",
-    "breakonnonkeyframes",
-    "transcodereasons",
-    "subtitlemethod",
-    "subtitlecodec",
-    "segmentid",
-    "runtimeticks",
-    "actualsegmentlengthTicks".lower(),
-    "videobitrate",
-    "audiobitrate",
-    "audiostreamindex",
-    "subtitlestreamindex",
-    "deviceid",
-    "static",
-    "tag",
-    "livestreamid",
-})
+_ALLOWED_HLS_QUERY_KEYS = frozenset(
+    {
+        "videocodec",
+        "audiocodec",
+        "allowvideostreamcopy",
+        "allowaudiostreamcopy",
+        "transcodingmaxaudiochannels",
+        "maxstreamingbitrate",
+        "mediasourceid",
+        "playsessionid",
+        "segmentcontainer",
+        "breakonnonkeyframes",
+        "transcodereasons",
+        "subtitlemethod",
+        "subtitlecodec",
+        "segmentid",
+        "runtimeticks",
+        "actualsegmentlengthTicks".lower(),
+        "videobitrate",
+        "audiobitrate",
+        "audiostreamindex",
+        "subtitlestreamindex",
+        "deviceid",
+        "static",
+        "tag",
+        "livestreamid",
+    }
+)
 
 
 def _public_base_url(request: Request) -> str:
@@ -96,10 +98,14 @@ def _public_base_url(request: Request) -> str:
     trusted = is_trusted_proxy_ip(peer_ip)
     fwd_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower() if trusted else ""
     fwd_host = (
-        (request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
-        if trusted
-        else (request.headers.get("host") or "")
-    ).split(",")[0].strip()
+        (
+            (request.headers.get("x-forwarded-host") or request.headers.get("host") or "")
+            if trusted
+            else (request.headers.get("host") or "")
+        )
+        .split(",")[0]
+        .strip()
+    )
 
     host_name = fwd_host.split(":")[0].strip().lower()
     domain = (settings.DOMAIN or "").strip().lower()
@@ -120,7 +126,7 @@ def _is_adult_item_id(item_id: str) -> bool:
     return clean.startswith("whisparr:")
 
 
-def _is_adult_category(category: Optional[str]) -> bool:
+def _is_adult_category(category: str | None) -> bool:
     cat = (category or "").strip().lower()
     return cat == "adult" or "xxx" in cat
 
@@ -140,7 +146,7 @@ async def _safe_qb_hashes() -> set:
     return {str(t.get("hash", "")).lower() for t in rows if not _is_adult_category(t.get("category"))}
 
 
-async def _hidden_while_locked(item_id: str, safe_qb: Optional[set] = None) -> bool:
+async def _hidden_while_locked(item_id: str, safe_qb: set | None = None) -> bool:
     clean = (item_id or "").strip().lower()
     if clean.startswith("whisparr:"):
         return True
@@ -166,10 +172,13 @@ def _serialize_progress(row: PlaybackProgress) -> PlaybackProgressResponse:
     )
 
 
-async def _require_stream_token(token: str, request: Request) -> Dict[str, Any]:
+async def _require_stream_token(token: str, request: Request) -> dict[str, Any]:
     payload = verify_stream_token(token)
     if not payload:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired stream token")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired stream token",
+        )
     if payload.get("is_adult"):
         session = await get_current_user_optional(request)
         if not session or not check_vault_unlocked(session):
@@ -183,10 +192,10 @@ async def _require_stream_token(token: str, request: Request) -> Dict[str, Any]:
 
 _QB_WINDOW_TTL = 2.0
 _QB_WAIT_SECONDS = 20.0
-_qb_window_cache: Dict[str, Any] = {}
+_qb_window_cache: dict[str, Any] = {}
 
 
-async def _qb_stream_window(qb_hash: str, fresh: bool = False) -> Optional[Dict[str, Any]]:
+async def _qb_stream_window(qb_hash: str, fresh: bool = False) -> dict[str, Any] | None:
     """Where a torrent's main video lives and which of its pieces are on disk.
 
     Cached for 2 s per torrent: a player fires many range requests per second.
@@ -201,7 +210,7 @@ async def _qb_stream_window(qb_hash: str, fresh: bool = False) -> Optional[Dict[
     info = await qb_client.get_torrent(qb_hash)
     files = await qb_client.get_torrent_files(qb_hash) if info else []
     picked = pick_stream_file(files)
-    window: Optional[Dict[str, Any]] = None
+    window: dict[str, Any] | None = None
     if info and picked:
         pos, entry = picked
         window = {
@@ -228,7 +237,7 @@ async def _qb_stream_window(qb_hash: str, fresh: bool = False) -> Optional[Dict[
     return window
 
 
-async def _clamp_to_downloaded(qb_hash: str, range_hdr: Optional[str]) -> Optional[tuple]:
+async def _clamp_to_downloaded(qb_hash: str, range_hdr: str | None) -> tuple | None:
     """For an unfinished torrent, turn the request into a range that's on disk.
 
     Returns (exact remote file path, Range header to use), or None when the file
@@ -237,8 +246,11 @@ async def _clamp_to_downloaded(qb_hash: str, range_hdr: Optional[str]) -> Option
     """
     window = await _qb_stream_window(qb_hash)
     if window is None:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Waiting for the torrent to start",
-                            headers={"Retry-After": "3"})
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Waiting for the torrent to start",
+            headers={"Retry-After": "3"},
+        )
     if window["complete"]:
         return window["path"], range_hdr
     size = window["size"]
@@ -286,20 +298,31 @@ async def enable_qb_stream_mode(
 async def get_stream_manifest(
     item_id: str,
     request: Request,
-    title: Optional[str] = Query(None),
+    title: str | None = Query(None),
     session: dict = Depends(get_current_session),
     db: AsyncSession = Depends(get_db),
 ):
     vault_unlocked = check_vault_unlocked(session)
     media = await resolve_media_item(item_id, vault_unlocked=vault_unlocked, title_hint=title)
     attrs = parse_release_attributes(media["title"])
-    hdr = "Dolby Vision" if attrs["has_dv"] else "HDR10+" if "HDR10+" in attrs["tags"] else "HDR10" if attrs["has_hdr"] else "SDR"
+    hdr = (
+        "Dolby Vision"
+        if attrs["has_dv"]
+        else "HDR10+"
+        if "HDR10+" in attrs["tags"]
+        else "HDR10"
+        if attrs["has_hdr"]
+        else "SDR"
+    )
 
     qb_hash = normalize_info_hash(media["id"][3:]) if media["id"].startswith("qb:") else None
     qb_window = await _qb_stream_window(qb_hash, fresh=True) if qb_hash else None
     if qb_hash and qb_window is None:
         # Just grabbed: magnet metadata or the file list isn't there yet.
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Waiting for the torrent to start")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Waiting for the torrent to start",
+        )
     downloading = bool(qb_window and not qb_window["complete"])
 
     if qb_window:
@@ -313,36 +336,45 @@ async def get_stream_manifest(
         jf_id, hls_configured = await resolve_jellyfin_id(media["title"], media["id"], file_path=file_path)
     resolved_jf_id = jf_id if hls_configured else ""
     if not file_path and not resolved_jf_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media file path not available on stream proxy")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Media file path not available on stream proxy",
+        )
 
     resume_seconds = 0.0
     duration_seconds = 0.0
     try:
         user = await _require_active_db_user(session, db)
         prog_row = (
-            await db.execute(
-                select(PlaybackProgress).where(
-                    PlaybackProgress.user_id == user.id,
-                    PlaybackProgress.item_id == media["id"],
+            (
+                await db.execute(
+                    select(PlaybackProgress).where(
+                        PlaybackProgress.user_id == user.id,
+                        PlaybackProgress.item_id == media["id"],
+                    )
                 )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
         if prog_row:
             resume_seconds = round(float(prog_row.position_seconds or 0.0), 2)
             duration_seconds = round(float(prog_row.duration_seconds or 0.0), 2)
     except HTTPException:
         raise
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Resume progress lookup skipped: %s", exc)
 
-    token = create_stream_token({
-        "item_id": media["id"],
-        "title": media["title"],
-        "is_adult": media["is_adult"],
-        "file_path": file_path,
-        "jf_id": resolved_jf_id,
-        "qb_hash": qb_hash or "",
-    })
+    token = create_stream_token(
+        {
+            "item_id": media["id"],
+            "title": media["title"],
+            "is_adult": media["is_adult"],
+            "file_path": file_path,
+            "jf_id": resolved_jf_id,
+            "qb_hash": qb_hash or "",
+        }
+    )
     direct_path = f"/api/stream/file/{token}"
     full_direct = f"{_public_base_url(request)}{direct_path}"
     return {
@@ -371,7 +403,7 @@ async def get_stream_manifest(
 
 @playback_router.get("/progress")
 async def get_playback_progress(
-    item_id: Optional[str] = Query(None),
+    item_id: str | None = Query(None),
     session: dict = Depends(get_current_session),
     db: AsyncSession = Depends(get_db),
 ):
@@ -384,26 +416,34 @@ async def get_playback_progress(
         if not vault_unlocked and await _hidden_while_locked(clean_id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playback entry not found")
         row = (
-            await db.execute(
-                select(PlaybackProgress).where(
-                    PlaybackProgress.user_id == user.id,
-                    PlaybackProgress.item_id == clean_id,
+            (
+                await db.execute(
+                    select(PlaybackProgress).where(
+                        PlaybackProgress.user_id == user.id,
+                        PlaybackProgress.item_id == clean_id,
+                    )
                 )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
         if not row:
             return PlaybackProgressResponse(item_id=clean_id)
         return _serialize_progress(row)
 
-    rows: List[PlaybackProgress] = (
-        await db.execute(
-            select(PlaybackProgress)
-            .where(PlaybackProgress.user_id == user.id)
-            .order_by(PlaybackProgress.updated_at.desc())
-            .limit(50)
+    rows: list[PlaybackProgress] = (
+        (
+            await db.execute(
+                select(PlaybackProgress)
+                .where(PlaybackProgress.user_id == user.id)
+                .order_by(PlaybackProgress.updated_at.desc())
+                .limit(50)
+            )
         )
-    ).scalars().all()
-    safe_qb: Optional[set] = None
+        .scalars()
+        .all()
+    )
+    safe_qb: set | None = None
     if not vault_unlocked and any((r.item_id or "").lower().startswith("qb:") for r in rows):
         safe_qb = await _safe_qb_hashes()
     items = []
@@ -431,13 +471,17 @@ async def save_playback_progress(
     completed = bool(dur > 0 and (pos / dur) >= 0.92)
 
     row = (
-        await db.execute(
-            select(PlaybackProgress).where(
-                PlaybackProgress.user_id == user.id,
-                PlaybackProgress.item_id == clean_id,
+        (
+            await db.execute(
+                select(PlaybackProgress).where(
+                    PlaybackProgress.user_id == user.id,
+                    PlaybackProgress.item_id == clean_id,
+                )
             )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
 
     if row is None:
         row = PlaybackProgress(
@@ -481,12 +525,13 @@ async def proxy_hls_stream(token: str, subpath: str, request: Request):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid HLS asset path")
     jf_id = str(payload.get("jf_id") or "").strip()
     if not settings.JELLYFIN_API_KEY or not settings.JELLYFIN_URL or not jf_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="HLS stream not configured for this item")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="HLS stream not configured for this item",
+        )
 
     filtered_pairs = [
-        (k, v)
-        for k, v in parse_qsl(request.url.query, keep_blank_values=False)
-        if k.lower() in _ALLOWED_HLS_QUERY_KEYS
+        (k, v) for k, v in parse_qsl(request.url.query, keep_blank_values=False) if k.lower() in _ALLOWED_HLS_QUERY_KEYS
     ]
     if clean_sub == "master.m3u8" and not any(k.lower() == "mediasourceid" for k, _ in filtered_pairs):
         filtered_pairs.append(("MediaSourceId", jf_id))
@@ -498,12 +543,18 @@ async def proxy_hls_stream(token: str, subpath: str, request: Request):
         upstream_res = await client.send(req, stream=True)
     except (httpx.HTTPError, OSError) as exc:
         logger.warning("Jellyfin HLS proxy failed (%s): %r", type(exc).__name__, exc)
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Jellyfin HLS upstream unreachable ({type(exc).__name__}).")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Jellyfin HLS upstream unreachable ({type(exc).__name__}).",
+        ) from exc
 
     if upstream_res.status_code >= 400:
         code = upstream_res.status_code
         await upstream_res.aclose()
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY if code >= 500 else code, detail=f"Jellyfin HLS returned HTTP {code}.")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY if code >= 500 else code,
+            detail=f"Jellyfin HLS returned HTTP {code}.",
+        )
 
     ctype = upstream_res.headers.get("content-type") or (
         "application/vnd.apple.mpegurl" if clean_sub.endswith(".m3u8") else "video/mp2t"
@@ -513,7 +564,10 @@ async def proxy_hls_stream(token: str, subpath: str, request: Request):
             body_text = (await upstream_res.aread()).decode("utf-8", errors="replace")
         finally:
             await upstream_res.aclose()
-        return Response(content=rewrite_m3u8_playlist(body_text, token, jf_id), media_type="application/vnd.apple.mpegurl")
+        return Response(
+            content=rewrite_m3u8_playlist(body_text, token, jf_id),
+            media_type="application/vnd.apple.mpegurl",
+        )
 
     async def _stream_segment():
         try:
@@ -561,20 +615,28 @@ async def stream_media_file(token: str, request: Request):
                 return StreamingResponse(gen, status_code=code, media_type=mime, headers=sftp_headers)
         except HTTPException:
             raise
-        except FileNotFoundError:
+        except FileNotFoundError as exc:
             logger.warning("SFTP media file not found: %s", raw_file_path)
             if not (settings.JELLYFIN_API_KEY and settings.JELLYFIN_URL and payload.get("jf_id")):
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media file not found on seedbox")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Media file not found on seedbox",
+                ) from exc
         except Exception as exc:
-            logger.warning("SFTP direct stream failed for %s: %s (%r)", raw_file_path, type(exc).__name__, exc)
+            logger.warning(
+                "SFTP direct stream failed for %s: %s (%r)",
+                raw_file_path,
+                type(exc).__name__,
+                exc,
+            )
             if not (settings.JELLYFIN_API_KEY and settings.JELLYFIN_URL and payload.get("jf_id")):
-                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Seedbox SFTP stream unreachable ({type(exc).__name__}).")
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"Seedbox SFTP stream unreachable ({type(exc).__name__}).",
+                ) from exc
 
     if settings.JELLYFIN_API_KEY and settings.JELLYFIN_URL and payload.get("jf_id"):
-        upstream = (
-            f"{settings.JELLYFIN_URL.rstrip('/')}/Videos/{quote(str(payload['jf_id']))}/stream"
-            "?static=true"
-        )
+        upstream = f"{settings.JELLYFIN_URL.rstrip('/')}/Videos/{quote(str(payload['jf_id']))}/stream?static=true"
         req_headers = jellyfin_auth_headers()
         if range_hdr:
             req_headers["Range"] = range_hdr
@@ -586,7 +648,7 @@ async def stream_media_file(token: str, request: Request):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=f"Upstream Jellyfin stream unreachable ({type(exc).__name__}).",
-            )
+            ) from exc
         fwd_headers = {
             k.lower(): v
             for k, v in upstream_res.headers.items()
@@ -602,9 +664,17 @@ async def stream_media_file(token: str, request: Request):
             finally:
                 await upstream_res.aclose()
 
-        return StreamingResponse(_proxy_stream(), status_code=upstream_res.status_code, headers=fwd_headers, media_type=mime)
+        return StreamingResponse(
+            _proxy_stream(),
+            status_code=upstream_res.status_code,
+            headers=fwd_headers,
+            media_type=mime,
+        )
 
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media file path not available on stream proxy")
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Media file path not available on stream proxy",
+    )
 
 
 router.include_router(_user_router)

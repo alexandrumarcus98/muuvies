@@ -1,10 +1,12 @@
+from datetime import UTC
+
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
 
-from backend.app.main import app
 from backend.app.config import settings
 from backend.app.database import init_db
+from backend.app.main import app
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -35,7 +37,11 @@ async def test_health_endpoint_exposes_no_internal_details():
         assert "seedbox_host" not in data
         assert "gemini_model" not in data
         body = res.text
-        for value in (settings.SEEDBOX_HOST, settings.SEEDBOX_USER, settings.JELLYFIN_URL):
+        for value in (
+            settings.SEEDBOX_HOST,
+            settings.SEEDBOX_USER,
+            settings.JELLYFIN_URL,
+        ):
             if value:
                 assert value not in body
 
@@ -54,7 +60,10 @@ async def test_auth_login_and_me():
         # Valid login
         res_ok = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert res_ok.status_code == 200
         assert settings.COOKIE_NAME in res_ok.cookies
@@ -75,7 +84,10 @@ async def test_adult_vault_pin_unlock_and_stealth_gating():
         # 1. Log in
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
 
         # 2. Check initial vault status (should be locked)
@@ -93,7 +105,11 @@ async def test_adult_vault_pin_unlock_and_stealth_gating():
         # 4. Attempt quick grab in Adult category while locked (Must return 404 stealth)
         res_grab_denied = await client.post(
             "/api/grab/quick",
-            json={"title": "Test Adult Release", "category": "adult", "magnet_url": "magnet:?xt=urn:btih:123"},
+            json={
+                "title": "Test Adult Release",
+                "category": "adult",
+                "magnet_url": "magnet:?xt=urn:btih:123",
+            },
         )
         assert res_grab_denied.status_code == 404
 
@@ -129,7 +145,10 @@ async def test_telemetry_endpoint():
         # Log in
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
 
         res = await client.get("/api/telemetry")
@@ -150,12 +169,17 @@ async def test_telemetry_endpoint():
 @pytest.mark.asyncio
 async def test_telemetry_hides_infra_details_from_non_admins():
     import uuid
+
     uid = uuid.uuid4().hex[:6]
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         reg = await client.post(
             "/api/auth/register",
-            json={"username": f"tele_{uid}", "email": f"tele_{uid}@example.com", "password": "StrongPassword99!"},
+            json={
+                "username": f"tele_{uid}",
+                "email": f"tele_{uid}@example.com",
+                "password": "StrongPassword99!",
+            },
         )
         assert reg.status_code == 200
         assert reg.json()["role"] == "user"
@@ -166,7 +190,11 @@ async def test_telemetry_hides_infra_details_from_non_admins():
         assert data["seedbox_host"] == ""
         assert data["jellyfin_web_url"] == ""
         assert all(s["url"] == "" and s["launcher_url"] == "" for s in data["services"])
-        for value in (settings.SEEDBOX_HOST, settings.SEEDBOX_USER, settings.JELLYFIN_URL):
+        for value in (
+            settings.SEEDBOX_HOST,
+            settings.SEEDBOX_USER,
+            settings.JELLYFIN_URL,
+        ):
             if value:
                 assert value not in res.text
 
@@ -180,7 +208,15 @@ def test_static_assets_contain_no_seedbox_details():
     assert secrets, "test needs SEEDBOX_HOST/SEEDBOX_USER to have values"
     offenders = []
     for path in static_root.rglob("*"):
-        if not path.is_file() or path.suffix.lower() not in {".html", ".js", ".css", ".json", ".svg", ".webmanifest", ".txt"}:
+        if not path.is_file() or path.suffix.lower() not in {
+            ".html",
+            ".js",
+            ".css",
+            ".json",
+            ".svg",
+            ".webmanifest",
+            ".txt",
+        }:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         offenders += [str(path.relative_to(static_root)) for v in secrets if v in text]
@@ -194,7 +230,10 @@ async def test_search_suggestions_endpoint():
         # Log in first
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
 
         res = await client.get("/api/search/suggestions?q=inter")
@@ -209,6 +248,7 @@ async def test_search_suggestions_endpoint():
 @pytest.mark.asyncio
 async def test_registration_and_email_login():
     import uuid
+
     uid = uuid.uuid4().hex[:6]
     uname = f"tester_{uid}"
     email = f"tester_{uid}@example.com"
@@ -252,6 +292,7 @@ async def test_registration_and_email_login():
 @pytest.mark.asyncio
 async def test_role_rbac_and_logged_off_lockdown():
     import uuid
+
     uid = uuid.uuid4().hex[:6]
     uname = f"std_{uid}"
     email = f"std_{uid}@example.com"
@@ -288,15 +329,21 @@ async def test_role_rbac_and_logged_off_lockdown():
         await client.post("/api/auth/logout")
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         settings_ok = await client.get("/api/settings")
         assert settings_ok.status_code == 200
 
 
 @pytest.mark.asyncio
-async def test_qbittorrent_add_torrent_fetches_http_payload_and_handles_redirects(monkeypatch):
+async def test_qbittorrent_add_torrent_fetches_http_payload_and_handles_redirects(
+    monkeypatch,
+):
     from unittest.mock import AsyncMock, MagicMock
+
     from backend.app.services.qbittorrent import QBittorrentClient
 
     qb = QBittorrentClient()
@@ -327,7 +374,11 @@ async def test_qbittorrent_add_torrent_fetches_http_payload_and_handles_redirect
 
     # Follow 302 -> magnet: redirect cleanly
     fake_client.get = AsyncMock(
-        return_value=MagicMock(status_code=302, content=b"", headers={"location": "magnet:?xt=urn:btih:ABCDEF"})
+        return_value=MagicMock(
+            status_code=302,
+            content=b"",
+            headers={"location": "magnet:?xt=urn:btih:ABCDEF"},
+        )
     )
     fake_client.post = AsyncMock(return_value=MagicMock(status_code=200, text="Ok."))
     ok_magnet = await qb.add_torrent("http://seedbox-tunnel:9696/prowlarr/1/download?apikey=mag")
@@ -338,6 +389,7 @@ async def test_qbittorrent_add_torrent_fetches_http_payload_and_handles_redirect
 @pytest.mark.asyncio
 async def test_qbittorrent_control_torrents_v5_and_v4_fallback(monkeypatch):
     from unittest.mock import AsyncMock, MagicMock
+
     from backend.app.services.qbittorrent import QBittorrentClient
 
     qb = QBittorrentClient()
@@ -361,7 +413,9 @@ async def test_qbittorrent_control_torrents_v5_and_v4_fallback(monkeypatch):
 async def test_qbittorrent_timeout_magnet_and_infohash_fallback(monkeypatch, caplog):
     import logging
     from unittest.mock import AsyncMock, MagicMock
+
     import httpx
+
     from backend.app.services.qbittorrent import QBittorrentClient
 
     qb = QBittorrentClient()
@@ -403,14 +457,16 @@ async def test_qbittorrent_timeout_magnet_and_infohash_fallback(monkeypatch, cap
     assert ok_ih is True
     assert err_ih is None
     assert (
-        fake_client.post.call_args.kwargs["data"]["urls"]
-        == "magnet:?xt=urn:btih:0123456789ABCDEF&dn=Dune%20Part%20Two"
+        fake_client.post.call_args.kwargs["data"]["urls"] == "magnet:?xt=urn:btih:0123456789ABCDEF&dn=Dune%20Part%20Two"
     )
 
 
 @pytest.mark.asyncio
-async def test_quick_grab_error_messages_distinguish_prowlarr_vs_qbittorrent(monkeypatch):
+async def test_quick_grab_error_messages_distinguish_prowlarr_vs_qbittorrent(
+    monkeypatch,
+):
     from unittest.mock import AsyncMock, MagicMock
+
     import httpx
 
     fake_client = MagicMock()
@@ -420,7 +476,10 @@ async def test_quick_grab_error_messages_distinguish_prowlarr_vs_qbittorrent(mon
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login_res = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login_res.status_code == 200
 
@@ -466,13 +525,17 @@ async def test_quick_grab_error_messages_distinguish_prowlarr_vs_qbittorrent(mon
 @pytest.mark.asyncio
 async def test_vault_unlock_lock_preserves_admin_role_and_blocks_user_fallback():
     import uuid
+
     uid = uuid.uuid4().hex[:6]
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # 1. Admin logs in, unlocks vault, locks vault -> must keep role='admin' and /api/settings access
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         unlock_res = await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
         assert unlock_res.status_code == 200
@@ -488,7 +551,11 @@ async def test_vault_unlock_lock_preserves_admin_role_and_blocks_user_fallback()
         await client.post("/api/auth/logout")
         reg = await client.post(
             "/api/auth/register",
-            json={"username": f"usr_{uid}", "email": f"usr_{uid}@example.com", "password": "StrongPassword99!"},
+            json={
+                "username": f"usr_{uid}",
+                "email": f"usr_{uid}@example.com",
+                "password": "StrongPassword99!",
+            },
         )
         assert reg.status_code == 200
         assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 403
@@ -503,6 +570,7 @@ async def test_vault_unlock_lock_preserves_admin_role_and_blocks_user_fallback()
 @pytest.mark.asyncio
 async def test_registration_gating_invite_code_and_login_pages(monkeypatch):
     import uuid
+
     uid = uuid.uuid4().hex[:6]
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -513,16 +581,19 @@ async def test_registration_gating_invite_code_and_login_pages(monkeypatch):
 
         login_page = await client.get("/login")
         assert login_page.status_code == 200
-        assert (
-            ('id="root"' in login_page.text and "/static/app/" in login_page.text)
-            or ("Forgot password?" in login_page.text and "auth.js?v=" in login_page.text)
+        assert ('id="root"' in login_page.text and "/static/app/" in login_page.text) or (
+            "Forgot password?" in login_page.text and "auth.js?v=" in login_page.text
         )
 
         # Closed registration
         monkeypatch.setattr(settings, "ALLOW_REGISTRATION", False)
         closed_res = await client.post(
             "/api/auth/register",
-            json={"username": f"closed_{uid}", "email": f"closed_{uid}@example.com", "password": "StrongPassword99!"},
+            json={
+                "username": f"closed_{uid}",
+                "email": f"closed_{uid}@example.com",
+                "password": "StrongPassword99!",
+            },
         )
         assert closed_res.status_code == 403
 
@@ -531,13 +602,23 @@ async def test_registration_gating_invite_code_and_login_pages(monkeypatch):
         monkeypatch.setattr(settings, "REGISTRATION_INVITE_CODE", "MUUVIES-INVITE-2026")
         bad_inv = await client.post(
             "/api/auth/register",
-            json={"username": f"inv_{uid}", "email": f"inv_{uid}@example.com", "password": "StrongPassword99!", "invite_code": "wrong"},
+            json={
+                "username": f"inv_{uid}",
+                "email": f"inv_{uid}@example.com",
+                "password": "StrongPassword99!",
+                "invite_code": "wrong",
+            },
         )
         assert bad_inv.status_code == 403
 
         good_inv = await client.post(
             "/api/auth/register",
-            json={"username": f"inv_{uid}", "email": f"inv_{uid}@example.com", "password": "StrongPassword99!", "invite_code": "MUUVIES-INVITE-2026"},
+            json={
+                "username": f"inv_{uid}",
+                "email": f"inv_{uid}@example.com",
+                "password": "StrongPassword99!",
+                "invite_code": "MUUVIES-INVITE-2026",
+            },
         )
         assert good_inv.status_code == 200
 
@@ -545,9 +626,11 @@ async def test_registration_gating_invite_code_and_login_pages(monkeypatch):
 @pytest.mark.asyncio
 async def test_email_verification_flow_allowlist_and_rate_limit(monkeypatch):
     import uuid
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from urllib.parse import parse_qs, urlparse
+
     from sqlalchemy import select
+
     from backend.app.database import AsyncSessionLocal
     from backend.app.models import User
     from backend.app.routers import auth as auth_router
@@ -575,7 +658,11 @@ async def test_email_verification_flow_allowlist_and_rate_limit(monkeypatch):
         # 1. Non-allowlisted email rejected cleanly with 403
         blocked_res = await client.post(
             "/api/auth/register",
-            json={"username": f"blk_{uid}", "email": blocked_email, "password": "StrongPassword99!"},
+            json={
+                "username": f"blk_{uid}",
+                "email": blocked_email,
+                "password": "StrongPassword99!",
+            },
         )
         assert blocked_res.status_code == 403
         assert len(sent_calls) == 0
@@ -583,7 +670,11 @@ async def test_email_verification_flow_allowlist_and_rate_limit(monkeypatch):
         # 2. Allowlisted email (case-insensitive) registers, sends email, NO session cookie issued
         reg_res = await client.post(
             "/api/auth/register",
-            json={"username": f"ver_{uid}", "email": allowed_email.lower(), "password": "StrongPassword99!"},
+            json={
+                "username": f"ver_{uid}",
+                "email": allowed_email.lower(),
+                "password": "StrongPassword99!",
+            },
         )
         assert reg_res.status_code == 200
         reg_data = reg_res.json()
@@ -608,7 +699,10 @@ async def test_email_verification_flow_allowlist_and_rate_limit(monkeypatch):
             json={"username": f"ver_{uid}", "password": "StrongPassword99!"},
         )
         assert unverified_login.status_code == 403
-        assert unverified_login.json() == {"detail": "Email not verified", "code": "EMAIL_UNVERIFIED"}
+        assert unverified_login.json() == {
+            "detail": "Email not verified",
+            "code": "EMAIL_UNVERIFIED",
+        }
 
         # 4. Anti-enumeration on unknown email resend + rate-limit (1 per 120s per IP/email)
         unknown_resend = await client.post(
@@ -637,7 +731,7 @@ async def test_email_verification_flow_allowlist_and_rate_limit(monkeypatch):
             db_user = (await db.execute(select(User).where(User.email == allowed_email.lower()))).scalars().first()
             assert db_user is not None
             saved_exp = db_user.verification_expires_at
-            db_user.verification_expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+            db_user.verification_expires_at = datetime.now(UTC) - timedelta(minutes=5)
             await db.commit()
 
         expired_res = await client.post("/api/auth/verify-email", json={"token": fresh_token})
@@ -648,6 +742,7 @@ async def test_email_verification_flow_allowlist_and_rate_limit(monkeypatch):
             db_user = (await db.execute(select(User).where(User.email == allowed_email.lower()))).scalars().first()
             assert db_user.verification_token_hash is None
             import hashlib
+
             db_user.verification_token_hash = hashlib.sha256(fresh_token.encode("utf-8")).hexdigest()
             db_user.verification_expires_at = saved_exp
             await db.commit()
@@ -677,11 +772,17 @@ async def test_email_verification_flow_allowlist_and_rate_limit(monkeypatch):
 @pytest.mark.asyncio
 async def test_email_service_resend_api_call_and_dev_fallback(monkeypatch):
     from unittest.mock import AsyncMock, MagicMock
+
     from backend.app.services import email_service
 
     # Dev fallback when RESEND_API_KEY is empty returns True cleanly without HTTP call
     monkeypatch.setattr(settings, "RESEND_API_KEY", "")
-    assert await email_service.send_verification_email("user@example.com", "https://media.example.com/verify-email?token=abc") is True
+    assert (
+        await email_service.send_verification_email(
+            "user@example.com", "https://media.example.com/verify-email?token=abc"
+        )
+        is True
+    )
 
     # Live Resend call uses shared HTTPX pool with Bearer token
     fake_resp = MagicMock()
@@ -694,7 +795,9 @@ async def test_email_service_resend_api_call_and_dev_fallback(monkeypatch):
     monkeypatch.setattr(settings, "EMAIL_FROM", "Muuvies <noreply@example.com>")
     monkeypatch.setattr(email_service, "get_search_client", lambda: fake_client)
 
-    ok = await email_service.send_verification_email("user@example.com", "https://media.example.com/verify-email?token=xyz")
+    ok = await email_service.send_verification_email(
+        "user@example.com", "https://media.example.com/verify-email?token=xyz"
+    )
     assert ok is True
     fake_client.post.assert_awaited_once()
     call_args, call_kwargs = fake_client.post.call_args
@@ -708,9 +811,11 @@ async def test_email_service_resend_api_call_and_dev_fallback(monkeypatch):
 async def test_forgot_and_reset_password_invalidates_existing_sessions(monkeypatch):
     import hashlib
     import uuid
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from urllib.parse import parse_qs, urlparse
+
     from sqlalchemy import select
+
     from backend.app.database import AsyncSessionLocal
     from backend.app.models import User
     from backend.app.routers import auth as auth_router
@@ -737,20 +842,28 @@ async def test_forgot_and_reset_password_invalidates_existing_sessions(monkeypat
         # 1. Register user and retain session cookie before reset
         reg = await client.post(
             "/api/auth/register",
-            json={"username": f"rst_{uid}", "email": user_email, "password": "OldPassword99!"},
+            json={
+                "username": f"rst_{uid}",
+                "email": user_email,
+                "password": "OldPassword99!",
+            },
         )
         assert reg.status_code == 200
         old_cookie = reg.cookies.get(settings.COOKIE_NAME)
         assert old_cookie
-        assert (await client.get("/api/auth/me", headers={"Cookie": f"{settings.COOKIE_NAME}={old_cookie}"})).status_code == 200
+        assert (
+            await client.get(
+                "/api/auth/me",
+                headers={"Cookie": f"{settings.COOKIE_NAME}={old_cookie}"},
+            )
+        ).status_code == 200
 
         # 2. Reset page HTML route serves login/reset shell cleanly
         reset_page = await client.get("/reset-password?token=sample")
         assert reset_page.status_code == 200
         assert (
-            ('id="root"' in reset_page.text and "/static/app/" in reset_page.text)
-            or "Confirm new password" in reset_page.text
-        )
+            'id="root"' in reset_page.text and "/static/app/" in reset_page.text
+        ) or "Confirm new password" in reset_page.text
 
         # 3. Unknown email returns generic 200 without enumeration
         unknown_fp = await client.post(
@@ -774,7 +887,7 @@ async def test_forgot_and_reset_password_invalidates_existing_sessions(monkeypat
         async with AsyncSessionLocal() as db:
             db_user = (await db.execute(select(User).where(User.email == user_email))).scalars().first()
             saved_exp = db_user.reset_expires_at
-            db_user.reset_expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+            db_user.reset_expires_at = datetime.now(UTC) - timedelta(minutes=1)
             await db.commit()
 
         exp_res = await client.post(
@@ -819,7 +932,9 @@ async def test_forgot_and_reset_password_invalidates_existing_sessions(monkeypat
 async def test_login_and_register_server_redirect_for_authenticated_session():
     """GET /login and GET /register return 302 -> / for valid active sessions, 200 otherwise."""
     import uuid
+
     from sqlalchemy import select
+
     from backend.app.config import settings
     from backend.app.database import AsyncSessionLocal
     from backend.app.models import User, utcnow
@@ -900,12 +1015,13 @@ async def test_login_and_register_server_redirect_for_authenticated_session():
 
 @pytest.mark.asyncio
 async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
-    """End-to-end WebAuthn passkey registration, login (sign_count + replay + token_version), and stealth 404 Vault unlock."""
+    """End-to-end WebAuthn passkey registration, login (sign_count + replay + token_version), and stealth Vault."""
     import hashlib
     import json
     import os
     import struct
     import uuid
+
     import cbor2
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
@@ -937,9 +1053,9 @@ async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
         attested = aaguid + struct.pack(">H", len(cred_id_bytes)) + cred_id_bytes + cose_key
         auth_data = rp_hash + struct.pack(">BI", flags, 0) + attested
         attestation_obj = cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": auth_data})
-        client_data = json.dumps(
-            {"type": "webauthn.create", "challenge": challenge_b64, "origin": origin}
-        ).encode("utf-8")
+        client_data = json.dumps({"type": "webauthn.create", "challenge": challenge_b64, "origin": origin}).encode(
+            "utf-8"
+        )
         return {
             "id": cred_id_b64,
             "rawId": cred_id_b64,
@@ -963,9 +1079,7 @@ async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
         rp_hash = hashlib.sha256(rp_id.encode("utf-8")).digest()
         flags = 0x01 | (0x04 if user_verified else 0x00)
         auth_data = rp_hash + struct.pack(">BI", flags, sign_count)
-        client_data = json.dumps(
-            {"type": "webauthn.get", "challenge": challenge_b64, "origin": origin}
-        ).encode("utf-8")
+        client_data = json.dumps({"type": "webauthn.get", "challenge": challenge_b64, "origin": origin}).encode("utf-8")
         signed_payload = auth_data + hashlib.sha256(client_data).digest()
         signature = private_key.sign(signed_payload, ec.ECDSA(hashes.SHA256()))
         return {
@@ -1030,7 +1144,8 @@ async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
         assert (await client.post("/api/vault/unlock/passkey/options")).status_code == 404
         await client.post("/api/auth/logout")
 
-        # 2. Vault-eligible user signs in and registers a passkey (with mixed known + unrecognized transport for 1P safety)
+        # 2. Vault-eligible user signs in and registers a passkey
+        # (with mixed known + unrecognized transport for 1P safety)
         assert (await client.post("/api/auth/passkeys/register/options")).status_code == 401
         adm_login = await client.post(
             "/api/auth/login",
@@ -1080,7 +1195,11 @@ async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
         dup_cred = _make_reg_credential(reg_opt_2["options"]["challenge"], "test", "http://test")
         dup_res = await client.post(
             "/api/auth/passkeys/register/verify",
-            json={"challenge_id": reg_opt_2["challenge_id"], "credential": dup_cred, "device_name": "Dup"},
+            json={
+                "challenge_id": reg_opt_2["challenge_id"],
+                "credential": dup_cred,
+                "device_name": "Dup",
+            },
         )
         assert dup_res.status_code == 409
 
@@ -1134,7 +1253,10 @@ async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
         assert (
             await client.post(
                 "/api/auth/passkeys/login/verify",
-                json={"challenge_id": stale_opt["challenge_id"], "credential": stale_cred},
+                json={
+                    "challenge_id": stale_opt["challenge_id"],
+                    "credential": stale_cred,
+                },
             )
         ).status_code == 401
 
@@ -1146,7 +1268,10 @@ async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
             await db.commit()
 
         assert (
-            await client.get("/api/auth/me", headers={"Cookie": f"{settings.COOKIE_NAME}={first_cookie}"})
+            await client.get(
+                "/api/auth/me",
+                headers={"Cookie": f"{settings.COOKIE_NAME}={first_cookie}"},
+            )
         ).status_code == 401
 
         # Re-login with passkey (sign_count = 2) restores valid session at bumped token_version
@@ -1160,7 +1285,10 @@ async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
         )
         relogin_res = await client.post(
             "/api/auth/passkeys/login/verify",
-            json={"challenge_id": login_opt_2["challenge_id"], "credential": auth_cred_2},
+            json={
+                "challenge_id": login_opt_2["challenge_id"],
+                "credential": auth_cred_2,
+            },
         )
         assert relogin_res.status_code == 200
         assert (await client.get("/api/auth/me")).status_code == 200
@@ -1219,6 +1347,7 @@ async def test_webauthn_passkeys_login_and_biometric_vault_unlock():
 @pytest.mark.asyncio
 async def test_queue_action_hash_validation_and_vault_scoping(monkeypatch):
     from unittest.mock import AsyncMock
+
     from backend.app.routers import queue as queue_router
 
     movie_hash = "0123456789abcdef" * 2 + "01234567"  # 40-char lowercase hex
@@ -1263,7 +1392,10 @@ async def test_queue_action_hash_validation_and_vault_scoping(monkeypatch):
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login_res = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login_res.status_code == 200
 
@@ -1334,7 +1466,11 @@ async def test_queue_action_hash_validation_and_vault_scoping(monkeypatch):
             json={"hashes": [adult_hash], "action": "resume"},
         )
         assert res_adult_unlocked.status_code == 200
-        assert res_adult_unlocked.json() == {"success": True, "action": "resume", "count": 1}
+        assert res_adult_unlocked.json() == {
+            "success": True,
+            "action": "resume",
+            "count": 1,
+        }
         control_mock.assert_awaited_once_with(action="resume", hashes=[adult_hash], delete_files=False)
 
 
@@ -1373,6 +1509,7 @@ async def test_docs_and_cors_hardening_respect_debug_flag():
 @pytest.mark.asyncio
 async def test_spa_client_routes_and_non_fallthrough():
     from httpx import ASGITransport, AsyncClient
+
     from backend.app.main import app
 
     transport = ASGITransport(app=app)
@@ -1388,6 +1525,3 @@ async def test_spa_client_routes_and_non_fallthrough():
         for missing in ("/static/does-not-exist.js", "/unknown-route"):
             res = await client.get(missing)
             assert res.status_code == 404, f"{missing} returned {res.status_code}"
-
-
-

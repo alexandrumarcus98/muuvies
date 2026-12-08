@@ -1,7 +1,8 @@
 import asyncio
 import logging
 import time
-from typing import Any, Callable, Coroutine, Dict, Optional, Set, Tuple
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 logger = logging.getLogger("muuvies.cache")
 
@@ -16,7 +17,7 @@ class SearchMemoryCache:
         self,
         fresh_ttl_seconds: int = 300,
         stale_ttl_seconds: int = 1800,
-        ttl_seconds: Optional[int] = None,
+        ttl_seconds: int | None = None,
         max_entries: int = MAX_CACHE_ENTRIES,
     ):
         # Allow callers passing legacy ttl_seconds to override stale window cleanly
@@ -27,11 +28,11 @@ class SearchMemoryCache:
         self.stale_ttl = max(fresh_ttl_seconds, stale_ttl_seconds)
         self.ttl = self.stale_ttl
         self.max_entries = max(1, int(max_entries))
-        self._cache: Dict[Any, Tuple[float, Any]] = {}
-        self._refreshing_keys: Set[Any] = set()
-        self._background_tasks: Set[asyncio.Task] = set()
+        self._cache: dict[Any, tuple[float, Any]] = {}
+        self._refreshing_keys: set[Any] = set()
+        self._background_tasks: set[asyncio.Task] = set()
 
-    def get(self, key: str) -> Optional[Any]:
+    def get(self, key: str) -> Any | None:
         """Return cached payload if within stale_ttl, or None when expired."""
         entry = self._cache.get(key)
         if not entry:
@@ -45,8 +46,8 @@ class SearchMemoryCache:
     def get_swr(
         self,
         key: str,
-        refresh_factory: Optional[Callable[[], Coroutine[Any, Any, Any]]] = None,
-    ) -> Tuple[Optional[Any], str]:
+        refresh_factory: Callable[[], Coroutine[Any, Any, Any]] | None = None,
+    ) -> tuple[Any | None, str]:
         """
         Serve cached entries up to stale_ttl (30m) immediately.
         If age exceeds fresh_ttl (5m), trigger an async background refresh once.
@@ -175,9 +176,9 @@ def make_search_cache_key(
 
 async def prewarm_popular_catalogue(limit: int = 15) -> int:
     """Warm Prowlarr + heuristic search cache for top popular titles without blocking requests."""
-    from backend.app.services.prowlarr import prowlarr_client
-    from backend.app.services.library_mirror import query_library_fts
     from backend.app.ai_assistant import ai_assistant
+    from backend.app.services.library_mirror import query_library_fts
+    from backend.app.services.prowlarr import prowlarr_client
 
     warmed = 0
     for item in POPULAR_MEDIA_CATALOGUE[:limit]:

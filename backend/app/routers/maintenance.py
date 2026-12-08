@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from fastapi import Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from backend.app.ai_assistant import ai_assistant
 from backend.app.routers._access import user_router
-from backend.app.security import check_vault_unlocked, get_current_session, require_admin
-from backend.app.services.arr_client import radarr_client, sonarr_client, whisparr_client
-from backend.app.services.watchdog import clear_watchdog_cache, collect_maintenance_status
+from backend.app.security import (
+    check_vault_unlocked,
+    get_current_session,
+    require_admin,
+)
+from backend.app.services.arr_client import (
+    radarr_client,
+    sonarr_client,
+    whisparr_client,
+)
+from backend.app.services.watchdog import (
+    clear_watchdog_cache,
+    collect_maintenance_status,
+)
 
 router = user_router(prefix="/api/maintenance", tags=["Maintenance & Watchdog"])
 
@@ -28,26 +39,20 @@ class BlacklistResearchRequest(BaseModel):
     remove_from_client: bool = True
     blocklist: bool = True
     search_again: bool = True
-    media_id: Optional[int] = None
-    episode_ids: Optional[List[int]] = None
+    media_id: int | None = None
+    episode_ids: list[int] | None = None
 
 
 class AiTriageRequest(BaseModel):
     refresh: bool = False
-    report: Optional[Dict[str, Any]] = None
+    report: dict[str, Any] | None = None
 
 
-def _redact_maintenance_for_non_admin(report: Dict[str, Any]) -> Dict[str, Any]:
+def _redact_maintenance_for_non_admin(report: dict[str, Any]) -> dict[str, Any]:
     """Strip internal filesystem paths and tracker announce URLs for non-admin callers."""
     redacted = dict(report)
-    redacted["stalled_torrents"] = [
-        {**t, "tracker": ""}
-        for t in (report.get("stalled_torrents") or [])
-    ]
-    redacted["heavy_files"] = [
-        {**hf, "file_path": ""}
-        for hf in (report.get("heavy_files") or [])
-    ]
+    redacted["stalled_torrents"] = [{**t, "tracker": ""} for t in (report.get("stalled_torrents") or [])]
+    redacted["heavy_files"] = [{**hf, "file_path": ""} for hf in (report.get("heavy_files") or [])]
     redacted["duplicates"] = [
         {
             **grp,
@@ -61,9 +66,9 @@ def _redact_maintenance_for_non_admin(report: Dict[str, Any]) -> Dict[str, Any]:
 @router.get("/status")
 async def get_maintenance_status(
     refresh: bool = Query(False),
-    vault: Optional[bool] = Query(None),  # Hint only; session state is authoritative
+    vault: bool | None = Query(None),  # Hint only; session state is authoritative
     session: dict = Depends(get_current_session),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Return cached (120s TTL) or fresh watchdog, indexer, and duplicate audit snapshot."""
     vault_unlocked = check_vault_unlocked(session)
     report = await collect_maintenance_status(
@@ -79,12 +84,15 @@ async def get_maintenance_status(
 async def blacklist_and_research_queue_item(
     payload: BlacklistResearchRequest,
     session: dict = Depends(require_admin),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Remove & blocklist a broken *arr queue entry and trigger an immediate replacement search."""
     vault_unlocked = check_vault_unlocked(session)
     svc = payload.service.strip().lower()
     if svc not in _SERVICE_CLIENTS:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported service; expected radarr, sonarr, or whisparr.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported service; expected radarr, sonarr, or whisparr.",
+        )
     if svc == "whisparr" and not vault_unlocked:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -97,7 +105,10 @@ async def blacklist_and_research_queue_item(
 
     if payload.search_again and media_id is None and not episode_ids:
         queue_items = await client.get_queue()
-        matched = next((q for q in queue_items if int(q.get("id") or 0) == int(payload.queue_id)), None)
+        matched = next(
+            (q for q in queue_items if int(q.get("id") or 0) == int(payload.queue_id)),
+            None,
+        )
         if matched:
             media_id = matched.get("movieId") if matched.get("movieId") is not None else matched.get("seriesId")
             if matched.get("episodeId") is not None:
@@ -109,10 +120,13 @@ async def blacklist_and_research_queue_item(
         blocklist=payload.blocklist,
     )
     if not deleted_ok:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=del_err or "Failed deleting *arr queue entry.")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=del_err or "Failed deleting *arr queue entry.",
+        )
 
     search_triggered = False
-    search_msg: Optional[str] = None
+    search_msg: str | None = None
     if payload.search_again:
         search_triggered, search_msg = await client.trigger_search(
             media_id=int(media_id) if media_id is not None else None,
@@ -132,14 +146,18 @@ async def blacklist_and_research_queue_item(
 
 @router.post("/ai-triage")
 async def run_ai_maintenance_triage(
-    payload: Optional[AiTriageRequest] = None,
+    payload: AiTriageRequest | None = None,
     session: dict = Depends(get_current_session),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """On-demand AI diagnostic explanation & action plan over current maintenance alerts."""
     vault_unlocked = check_vault_unlocked(session)
     req = payload or AiTriageRequest()
-    report = req.report if req.report is not None else await collect_maintenance_status(
-        vault_unlocked=vault_unlocked,
-        force_refresh=req.refresh,
+    report = (
+        req.report
+        if req.report is not None
+        else await collect_maintenance_status(
+            vault_unlocked=vault_unlocked,
+            force_refresh=req.refresh,
+        )
     )
     return await ai_assistant.diagnose_maintenance_issues(report)

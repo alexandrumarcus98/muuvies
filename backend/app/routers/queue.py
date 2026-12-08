@@ -1,17 +1,21 @@
 import re
-from typing import Any, Dict, List
+from typing import Any
 
 from fastapi import Depends, HTTPException, status
 
 from backend.app.routers._access import user_router
-from backend.app.schemas import TorrentQueueItem, QueueActionRequest
-from backend.app.security import get_current_session, check_vault_unlocked, require_admin
+from backend.app.schemas import QueueActionRequest, TorrentQueueItem
+from backend.app.security import (
+    check_vault_unlocked,
+    get_current_session,
+    require_admin,
+)
 from backend.app.services.cache import queue_cache, telemetry_cache
 from backend.app.services.qbittorrent import (
-    qb_client,
     format_bytes,
-    format_speed,
     format_eta,
+    format_speed,
+    qb_client,
 )
 
 router = user_router(prefix="/api/queue", tags=["Download Queue"])
@@ -19,12 +23,12 @@ router = user_router(prefix="/api/queue", tags=["Download Queue"])
 _TORRENT_HASH_RE = re.compile(r"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 
 
-def _is_adult_torrent(raw_torrent: Dict[str, Any]) -> bool:
+def _is_adult_torrent(raw_torrent: dict[str, Any]) -> bool:
     cat = (raw_torrent.get("category", "") or "default").lower()
     return cat == "adult" or cat.startswith("adult-") or "xxx" in cat
 
 
-async def _get_visible_torrents(session: dict) -> List[Dict[str, Any]]:
+async def _get_visible_torrents(session: dict) -> list[dict[str, Any]]:
     """Return queue entries visible to the caller, hiding adult items while locked."""
     vault_unlocked = check_vault_unlocked(session)
     raw_torrents = await qb_client.get_queue(filter_status="all")
@@ -33,7 +37,7 @@ async def _get_visible_torrents(session: dict) -> List[Dict[str, Any]]:
     return [t for t in raw_torrents if not _is_adult_torrent(t)]
 
 
-@router.get("", response_model=List[TorrentQueueItem])
+@router.get("", response_model=list[TorrentQueueItem])
 async def get_download_queue(
     session: dict = Depends(get_current_session),
 ):
@@ -98,11 +102,7 @@ async def queue_action(
         )
 
     visible_torrents = await _get_visible_torrents(session)
-    visible_hashes = {
-        str(t.get("hash", "")).lower()
-        for t in visible_torrents
-        if t.get("hash")
-    }
+    visible_hashes = {str(t.get("hash", "")).lower() for t in visible_torrents if t.get("hash")}
     if any(h not in visible_hashes for h in hashes):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -124,4 +124,3 @@ async def queue_action(
     queue_cache.clear()
     telemetry_cache.clear()
     return {"success": True, "action": payload.action, "count": len(hashes)}
-

@@ -24,7 +24,10 @@ async def test_quick_grab_retries_once_and_returns_422_on_dead_torrent(monkeypat
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
@@ -74,7 +77,10 @@ async def test_quick_grab_retries_once_and_returns_422_on_dead_torrent(monkeypat
 
 
 def test_clean_release_title_and_lookup_candidates():
-    from backend.app.services.arr_client import _clean_release_title, _build_lookup_candidates
+    from backend.app.services.arr_client import (
+        _build_lookup_candidates,
+        _clean_release_title,
+    )
 
     clean_tv, yr_tv = _clean_release_title(
         "Dexter.Resurrection.S02E01.2160p.ATVP.WEB-DL.DV.HDR10+.DDP5.1.Atmos.H265.MP4-BTM"
@@ -111,7 +117,10 @@ async def test_arr_monitor_cleans_release_title_for_sonarr_and_radarr(monkeypatc
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
@@ -159,8 +168,20 @@ async def test_arr_monitor_cleans_release_title_for_sonarr_and_radarr(monkeypatc
                 MagicMock(
                     status_code=200,
                     json=lambda: [
-                        {"title": "Dune: Part Two (Fan Edit)", "year": 2023, "tmdbId": 1, "titleSlug": "fan", "id": 0},
-                        {"title": "Dune: Part Two", "year": 2024, "tmdbId": 693134, "titleSlug": "dune-part-two-693134", "id": 0},
+                        {
+                            "title": "Dune: Part Two (Fan Edit)",
+                            "year": 2023,
+                            "tmdbId": 1,
+                            "titleSlug": "fan",
+                            "id": 0,
+                        },
+                        {
+                            "title": "Dune: Part Two",
+                            "year": 2024,
+                            "tmdbId": 693134,
+                            "titleSlug": "dune-part-two-693134",
+                            "id": 0,
+                        },
                     ],
                 ),
             ]
@@ -185,7 +206,9 @@ async def test_arr_monitor_cleans_release_title_for_sonarr_and_radarr(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_quick_grab_adult_uses_adult_manual_category_and_vault_stealth(monkeypatch):
+async def test_quick_grab_adult_uses_adult_manual_category_and_vault_stealth(
+    monkeypatch,
+):
     from backend.app.services import qbittorrent as qb_mod
 
     add_mock = AsyncMock(return_value=(True, None, 200))
@@ -195,7 +218,10 @@ async def test_quick_grab_adult_uses_adult_manual_category_and_vault_stealth(mon
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
@@ -233,8 +259,22 @@ async def test_quick_grab_adult_uses_adult_manual_category_and_vault_stealth(mon
             "get_queue",
             AsyncMock(
                 return_value=[
-                    {"hash": "0" * 40, "name": "Adult.Release.2026.2160p", "category": "adult-manual", "state": "downloading", "progress": 0.5, "size": 1000},
-                    {"hash": "1" * 40, "name": "Normal.Movie.2026.1080p", "category": "Movies", "state": "downloading", "progress": 0.5, "size": 1000},
+                    {
+                        "hash": "0" * 40,
+                        "name": "Adult.Release.2026.2160p",
+                        "category": "adult-manual",
+                        "state": "downloading",
+                        "progress": 0.5,
+                        "size": 1000,
+                    },
+                    {
+                        "hash": "1" * 40,
+                        "name": "Normal.Movie.2026.1080p",
+                        "category": "Movies",
+                        "state": "downloading",
+                        "progress": 0.5,
+                        "size": 1000,
+                    },
                 ]
             ),
         )
@@ -246,7 +286,3 @@ async def test_quick_grab_adult_uses_adult_manual_category_and_vault_stealth(mon
         q_locked = await client.get("/api/queue")
         assert q_locked.status_code == 200
         assert [item["category"] for item in q_locked.json()] == ["Movies"]
-
-
-
-

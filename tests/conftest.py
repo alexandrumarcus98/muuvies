@@ -32,4 +32,3 @@ os.environ["ADULT_PREVIEW_IMAGE_HOSTS"] = ""
 os.environ["ADULT_PREVIEW_IMAGE_SUBDOMAIN_HOSTS"] = ""
 os.environ.setdefault("SEEDBOX_HOST", "seedbox.example.invalid")
 os.environ.setdefault("SEEDBOX_USER", "seedboxuser")
-

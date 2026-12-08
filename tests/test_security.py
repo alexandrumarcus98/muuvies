@@ -1,14 +1,14 @@
-import pytest
 import time
+
 from backend.app.security import (
-    hash_secret,
-    verify_secret,
-    encrypt_text,
-    decrypt_text,
+    LoginRateLimiter,
+    check_vault_unlocked,
     create_session_token,
     decode_session_token,
-    check_vault_unlocked,
-    LoginRateLimiter,
+    decrypt_text,
+    encrypt_text,
+    hash_secret,
+    verify_secret,
 )
 
 
@@ -71,4 +71,3 @@ def test_rate_limiter():
 
     limiter.reset(ip)
     assert limiter.is_rate_limited(ip)[0] is False
-

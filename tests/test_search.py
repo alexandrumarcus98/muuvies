@@ -1,3 +1,4 @@
+from datetime import UTC
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -65,7 +66,10 @@ async def test_search_filters_linkless_dmca_stub_torrents():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
@@ -75,7 +79,11 @@ async def test_search_filters_linkless_dmca_stub_torrents():
         ):
             res = await client.post(
                 "/api/search",
-                json={"query": "DuneLinklessFilterTest", "category": "Movies", "ai_smart_search": False},
+                json={
+                    "query": "DuneLinklessFilterTest",
+                    "category": "Movies",
+                    "ai_smart_search": False,
+                },
             )
             assert res.status_code == 200
             data = res.json()
@@ -87,18 +95,41 @@ async def test_search_filters_linkless_dmca_stub_torrents():
 
 @pytest.mark.asyncio
 async def test_prowlarr_partial_results_and_4k_2160p_expansion(monkeypatch):
-    import httpx
     from unittest.mock import MagicMock
+
+    import httpx
+
     from backend.app.services.prowlarr import ProwlarrClient, expand_resolution_queries
 
-    assert expand_resolution_queries("sumiko smile 4k") == ["sumiko smile 4k", "sumiko smile 2160p"]
-    assert expand_resolution_queries("sumiko smile 2160p") == ["sumiko smile 2160p", "sumiko smile 4K"]
+    assert expand_resolution_queries("sumiko smile 4k") == [
+        "sumiko smile 4k",
+        "sumiko smile 2160p",
+    ]
+    assert expand_resolution_queries("sumiko smile 2160p") == [
+        "sumiko smile 2160p",
+        "sumiko smile 4K",
+    ]
 
     client = ProwlarrClient()
     indexers_payload = [
-        {"id": 3, "name": "1337x", "enable": True, "capabilities": {"categories": [{"id": 6000}]}},
-        {"id": 9, "name": "Knaben", "enable": True, "capabilities": {"categories": [{"id": 6000}]}},
-        {"id": 7, "name": "YTS", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
+        {
+            "id": 3,
+            "name": "1337x",
+            "enable": True,
+            "capabilities": {"categories": [{"id": 6000}]},
+        },
+        {
+            "id": 9,
+            "name": "Knaben",
+            "enable": True,
+            "capabilities": {"categories": [{"id": 6000}]},
+        },
+        {
+            "id": 7,
+            "name": "YTS",
+            "enable": True,
+            "capabilities": {"categories": [{"id": 2000}]},
+        },
     ]
 
     async def fake_get(url, headers=None, params=None, timeout=None):
@@ -151,8 +182,11 @@ async def test_prowlarr_partial_results_and_4k_2160p_expansion(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_prowlarr_custom_category_adult_indexer_omits_category_filter(monkeypatch):
+async def test_prowlarr_custom_category_adult_indexer_omits_category_filter(
+    monkeypatch,
+):
     from unittest.mock import MagicMock
+
     from backend.app.services.prowlarr import ProwlarrClient
 
     monkeypatch.setattr(settings, "ADULT_INDEXER_KEYWORDS", "customvault")
@@ -212,7 +246,7 @@ async def test_4k_query_heuristic_ranking_and_empty_cache_guard():
     from backend.app.services.cache import search_cache
 
     search_cache.clear()
-    enriched, summary = ai_assistant.enrich_and_score_heuristically(
+    _enriched, summary = ai_assistant.enrich_and_score_heuristically(
         query="sumiko smile 2160p",
         releases=[
             {
@@ -242,7 +276,10 @@ async def test_4k_query_heuristic_ranking_and_empty_cache_guard():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
         with patch(
@@ -251,7 +288,11 @@ async def test_4k_query_heuristic_ranking_and_empty_cache_guard():
         ):
             r = await client.post(
                 "/api/search",
-                json={"query": "TransientEmptyQuery", "category": "Movies", "ai_smart_search": False},
+                json={
+                    "query": "TransientEmptyQuery",
+                    "category": "Movies",
+                    "ai_smart_search": False,
+                },
             )
             assert r.status_code == 200
             assert r.json()["results"] == []
@@ -295,10 +336,16 @@ async def test_search_does_not_call_llm_and_ai_pick_curates_on_demand():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         with (
-            patch("backend.app.services.prowlarr.prowlarr_client.search", new=AsyncMock(return_value=mock_releases)),
+            patch(
+                "backend.app.services.prowlarr.prowlarr_client.search",
+                new=AsyncMock(return_value=mock_releases),
+            ),
             patch.object(ai_assistant, "curate_top_candidates", mock_curate),
         ):
             search_res = await client.get("/api/search?q=DuneOnDemandTest&category=Movies")
@@ -309,7 +356,11 @@ async def test_search_does_not_call_llm_and_ai_pick_curates_on_demand():
 
             pick_res = await client.post(
                 "/api/search/ai-pick",
-                json={"query": "DuneOnDemandTest", "category": "Movies", "candidates": candidates},
+                json={
+                    "query": "DuneOnDemandTest",
+                    "category": "Movies",
+                    "candidates": candidates,
+                },
             )
             assert pick_res.status_code == 200
             assert mock_curate.await_count == 1
@@ -401,23 +452,37 @@ async def test_format_filter_and_adult_indexer_discovery(monkeypatch):
         assert (
             await client.post(
                 "/api/auth/login",
-                json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+                json={
+                    "username": settings.ADMIN_USERNAME,
+                    "password": settings.ADMIN_PASSWORD,
+                },
             )
         ).status_code == 200
 
         # Vault locked -> Adult returns 404 even with format_filter
         locked = await client.post(
             "/api/search",
-            json={"query": "Pamela Anderson", "category": "Adult", "format_filter": "2160p"},
+            json={
+                "query": "Pamela Anderson",
+                "category": "Adult",
+                "format_filter": "2160p",
+            },
         )
         assert locked.status_code == 404
 
         assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
 
-        with patch("backend.app.services.prowlarr.prowlarr_client.search", new=AsyncMock(return_value=adult_releases)):
+        with patch(
+            "backend.app.services.prowlarr.prowlarr_client.search",
+            new=AsyncMock(return_value=adult_releases),
+        ):
             res_4k = await client.post(
                 "/api/search",
-                json={"query": "Pamela Anderson", "category": "Adult", "format_filter": "2160p"},
+                json={
+                    "query": "Pamela Anderson",
+                    "category": "Adult",
+                    "format_filter": "2160p",
+                },
             )
             assert res_4k.status_code == 200
             body_4k = res_4k.json()
@@ -427,7 +492,11 @@ async def test_format_filter_and_adult_indexer_discovery(monkeypatch):
 
             res_480 = await client.post(
                 "/api/search",
-                json={"query": "Pamela Anderson", "category": "Adult", "format_filter": "480p"},
+                json={
+                    "query": "Pamela Anderson",
+                    "category": "Adult",
+                    "format_filter": "480p",
+                },
             )
             assert res_480.status_code == 200
             body_480 = res_480.json()
@@ -436,12 +505,14 @@ async def test_format_filter_and_adult_indexer_discovery(monkeypatch):
 
             res_all = await client.post(
                 "/api/search",
-                json={"query": "Pamela Anderson", "category": "Adult", "format_filter": "all"},
+                json={
+                    "query": "Pamela Anderson",
+                    "category": "Adult",
+                    "format_filter": "all",
+                },
             )
             assert res_all.status_code == 200
             assert len(res_all.json()["results"]) == 3
-
-
 
 
 def test_underscore_resolutions_tv_profiles_and_preview_indexer_adult_flag(monkeypatch):
@@ -450,7 +521,10 @@ def test_underscore_resolutions_tv_profiles_and_preview_indexer_adult_flag(monke
     from backend.app.config import settings
     from backend.app.services import adult_preview as ap_svc
     from backend.app.services.prowlarr import prowlarr_client
-    from backend.app.services.search_scoring import _compute_wsm_components, matches_format_filter
+    from backend.app.services.search_scoring import (
+        _compute_wsm_components,
+        matches_format_filter,
+    )
 
     attrs = parse_release_attributes("Movie_720p_WEB-DL.MP4")
     assert attrs["resolution"] == "720p"
@@ -461,14 +535,14 @@ def test_underscore_resolutions_tv_profiles_and_preview_indexer_adult_flag(monke
         "title": "Show.S01E01.720p.WEB-DL.x264",
         "category": "TV/HD",
         "indexer": "MockTV",
-        "size": int(1.8 * (1024 ** 3)),
+        "size": int(1.8 * (1024**3)),
         "seeders": 25,
         "leechers": 2,
         "magnet_url": "magnet:?xt=urn:btih:" + ("a" * 40),
     }
     bloated_ep = {
         **small_ep,
-        "size": int(8.0 * (1024 ** 3)),
+        "size": int(8.0 * (1024**3)),
     }
     assert _compute_wsm_components(small_ep, 1.0, "TV Shows") > _compute_wsm_components(bloated_ep, 1.0, "TV Shows")
 
@@ -500,8 +574,9 @@ def test_underscore_resolutions_tv_profiles_and_preview_indexer_adult_flag(monke
 @pytest.mark.asyncio
 async def test_curator_uses_format_filter_cache_key():
     """Formatted searches cache under format_filter and curator reads/updates the same key."""
-    from httpx import ASGITransport, AsyncClient
     from unittest.mock import AsyncMock, patch
+
+    from httpx import ASGITransport, AsyncClient
 
     from backend.app.config import settings
     from backend.app.main import app
@@ -540,18 +615,29 @@ async def test_curator_uses_format_filter_cache_key():
         assert (
             await client.post(
                 "/api/auth/login",
-                json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+                json={
+                    "username": settings.ADMIN_USERNAME,
+                    "password": settings.ADMIN_PASSWORD,
+                },
             )
         ).status_code == 200
 
-        with patch("backend.app.services.prowlarr.prowlarr_client.search", new=AsyncMock(return_value=movie_rows)):
+        with patch(
+            "backend.app.services.prowlarr.prowlarr_client.search",
+            new=AsyncMock(return_value=movie_rows),
+        ):
             s_res = await client.post(
                 "/api/search",
-                json={"query": "Blade Runner", "category": "Movies", "format_filter": "1080p"},
+                json={
+                    "query": "Blade Runner",
+                    "category": "Movies",
+                    "format_filter": "1080p",
+                },
             )
             assert s_res.status_code == 200
 
         from backend.app.ai_assistant import ai_assistant as ai_singleton
+
         curated = SmartRankingSummary(
             ai_active=True,
             recommended_guid="m-1080",
@@ -566,7 +652,11 @@ async def test_curator_uses_format_filter_cache_key():
         ):
             c_res = await client.post(
                 "/api/search/curator",
-                json={"query": "Blade Runner", "category": "Movies", "format_filter": "1080p"},
+                json={
+                    "query": "Blade Runner",
+                    "category": "Movies",
+                    "format_filter": "1080p",
+                },
             )
             assert c_res.status_code == 200
             assert c_res.json()["ai_ranking"]["recommended_guid"] == "m-1080"
@@ -578,13 +668,17 @@ async def test_curator_uses_format_filter_cache_key():
 
 
 @pytest.mark.asyncio
-async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monkeypatch):
+async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(
+    monkeypatch,
+):
     import asyncio
     import json
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from unittest.mock import MagicMock
-    from httpx import AsyncClient, ASGITransport
+
+    from httpx import ASGITransport, AsyncClient
     from sqlalchemy import select
+
     from backend.app.config import settings
     from backend.app.database import AsyncSessionLocal
     from backend.app.main import app
@@ -597,7 +691,7 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
     monkeypatch.setattr(prowlarr_client, "_indexer_cache", None)
     monkeypatch.setattr(prowlarr_client, "_disabled_cache", None)
 
-    future_till = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    future_till = (datetime.now(UTC) + timedelta(minutes=30)).isoformat()
     queried_indexers = []
 
     async def _fake_get(url: str, **kwargs):
@@ -605,10 +699,30 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
             return MagicMock(
                 status_code=200,
                 json=lambda: [
-                    {"id": 1, "name": "FastIndexer", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
-                    {"id": 2, "name": "SlowIndexer", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
-                    {"id": 3, "name": "1337x", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
-                    {"id": 4, "name": "Disabled1337x", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
+                    {
+                        "id": 1,
+                        "name": "FastIndexer",
+                        "enable": True,
+                        "capabilities": {"categories": [{"id": 2000}]},
+                    },
+                    {
+                        "id": 2,
+                        "name": "SlowIndexer",
+                        "enable": True,
+                        "capabilities": {"categories": [{"id": 2000}]},
+                    },
+                    {
+                        "id": 3,
+                        "name": "1337x",
+                        "enable": True,
+                        "capabilities": {"categories": [{"id": 2000}]},
+                    },
+                    {
+                        "id": 4,
+                        "name": "Disabled1337x",
+                        "enable": True,
+                        "capabilities": {"categories": [{"id": 2000}]},
+                    },
                 ],
             )
         if url.endswith("/api/v1/indexerstatus"):
@@ -648,13 +762,20 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
         res = await client.post(
             "/api/search",
-            json={"query": "Dune Deadline Test", "category": "Movies", "ai_smart_search": False},
+            json={
+                "query": "Dune Deadline Test",
+                "category": "Movies",
+                "ai_smart_search": False,
+            },
         )
         assert res.status_code == 200
         body = res.json()
@@ -684,20 +805,27 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(monk
         )
         res_locked = await client.post(
             "/api/search",
-            json={"query": "Dune Vault Meta Test", "category": "All", "ai_smart_search": False},
+            json={
+                "query": "Dune Vault Meta Test",
+                "category": "All",
+                "ai_smart_search": False,
+            },
         )
         assert res_locked.status_code == 200
         assert "XXXClub" not in res_locked.json()["skipped_indexers"]
 
     async with AsyncSessionLocal() as session:
         row = (
-            await session.execute(
-                select(SearchLog).where(SearchLog.query == "Dune Deadline Test").order_by(SearchLog.id.desc())
+            (
+                await session.execute(
+                    select(SearchLog).where(SearchLog.query == "Dune Deadline Test").order_by(SearchLog.id.desc())
+                )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
         assert row is not None
         assert row.duration_ms is not None
         assert "SlowIndexer" in json.loads(row.timed_out_indexers)
         timings = json.loads(row.indexer_timings)
         assert "FastIndexer" in timings
-

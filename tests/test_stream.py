@@ -1,4 +1,3 @@
-import time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -64,23 +63,27 @@ def test_http_206_range_header_math_and_jellyfin_hls_url():
 async def test_stream_manifest_vault_404_stealth_and_206_file_stream(tmp_path: Path):
     await replace_service_library_items(
         "radarr",
-        [{
-            "id": 101,
-            "title": "Dune Part Two 2160p DV REMUX",
-            "year": 2024,
-            "has_file": True,
-            "file_path": "/home/seedbox/media/Movies/Dune.Part.Two.2024.2160p.DV.REMUX.mkv",
-        }],
+        [
+            {
+                "id": 101,
+                "title": "Dune Part Two 2160p DV REMUX",
+                "year": 2024,
+                "has_file": True,
+                "file_path": "/home/seedbox/media/Movies/Dune.Part.Two.2024.2160p.DV.REMUX.mkv",
+            }
+        ],
     )
     await replace_service_library_items(
         "whisparr",
-        [{
-            "id": 202,
-            "title": "Adult Studio Release 2160p",
-            "year": 2025,
-            "has_file": True,
-            "file_path": "/home/seedbox/media/adult/Adult.Studio.Release.2160p.mp4",
-        }],
+        [
+            {
+                "id": 202,
+                "title": "Adult Studio Release 2160p",
+                "year": 2025,
+                "has_file": True,
+                "file_path": "/home/seedbox/media/adult/Adult.Studio.Release.2160p.mp4",
+            }
+        ],
     )
 
     sample_file = tmp_path / "sample.mp4"
@@ -88,7 +91,13 @@ async def test_stream_manifest_vault_404_stealth_and_206_file_stream(tmp_path: P
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        login = await client.post("/api/auth/login", json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD})
+        login = await client.post(
+            "/api/auth/login",
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
+        )
         assert login.status_code == 200
 
         # 1. Non-adult manifest returns HLS 4K copy params + direct HMAC URL + vlc/mpv links
@@ -142,6 +151,7 @@ async def test_stream_manifest_vault_404_stealth_and_206_file_stream(tmp_path: P
 @pytest.mark.asyncio
 async def test_stream_hls_proxy_and_connect_error_returns_structured_502(monkeypatch):
     from unittest.mock import MagicMock
+
     import httpx
 
     monkeypatch.setattr(settings, "JELLYFIN_URL", "https://seedbox.local/jellyfin")
@@ -187,10 +197,20 @@ async def test_stream_hls_proxy_and_connect_error_returns_structured_502(monkeyp
 async def test_stream_file_sftp_206_range_and_mime(monkeypatch):
     async def _fake_sftp_open(raw_path: str, range_hdr: str | None):
         if raw_path.endswith(".mp4"):
+
             async def _gen_mp4():
                 yield b"MP4DATA"
 
-            return 206, {"Accept-Ranges": "bytes", "Content-Length": "7", "Content-Range": "bytes 0-6/20"}, "video/mp4", _gen_mp4()
+            return (
+                206,
+                {
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": "7",
+                    "Content-Range": "bytes 0-6/20",
+                },
+                "video/mp4",
+                _gen_mp4(),
+            )
 
         assert raw_path == "/home/seedbox/torrents/movie.mkv"
         assert range_hdr == "bytes=2-5"
@@ -198,14 +218,31 @@ async def test_stream_file_sftp_206_range_and_mime(monkeypatch):
         async def _gen():
             yield b"CDEF"
 
-        return 206, {"Accept-Ranges": "bytes", "Content-Length": "4", "Content-Range": "bytes 2-5/10"}, "video/x-matroska", _gen()
+        return (
+            206,
+            {
+                "Accept-Ranges": "bytes",
+                "Content-Length": "4",
+                "Content-Range": "bytes 2-5/10",
+            },
+            "video/x-matroska",
+            _gen(),
+        )
 
     monkeypatch.setattr("backend.app.routers.stream.open_sftp_range_stream", _fake_sftp_open)
     tok = create_stream_token(
-        {"item_id": "qb:sftp1", "is_adult": False, "file_path": "/home/seedbox/torrents/movie.mkv"}
+        {
+            "item_id": "qb:sftp1",
+            "is_adult": False,
+            "file_path": "/home/seedbox/torrents/movie.mkv",
+        }
     )
     tok_mp4 = create_stream_token(
-        {"item_id": "whisparr:202", "is_adult": False, "file_path": "/home/seedbox/media/adult/scene.mp4"}
+        {
+            "item_id": "whisparr:202",
+            "is_adult": False,
+            "file_path": "/home/seedbox/media/adult/scene.mp4",
+        }
     )
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -224,34 +261,52 @@ async def test_stream_file_sftp_206_range_and_mime(monkeypatch):
 @pytest.mark.asyncio
 async def test_whisparr_on_demand_moviefile_resolution_and_manifest_404(monkeypatch):
     from unittest.mock import MagicMock
+
     from sqlalchemy import text
+
     from backend.app.database import engine
     from backend.app.services.arr_client import radarr_client, whisparr_client
 
     # Store whisparr:202 with a directory-only path (no video extension) and radarr:999 with empty file_path
     await replace_service_library_items(
         "whisparr",
-        [{
-            "id": 202,
-            "title": "Whisparr Scene 2160p",
-            "year": 2026,
-            "has_file": True,
-            "file_path": "/home/seedbox/media/adult/Whisparr Scene",
-        }],
+        [
+            {
+                "id": 202,
+                "title": "Whisparr Scene 2160p",
+                "year": 2026,
+                "has_file": True,
+                "file_path": "/home/seedbox/media/adult/Whisparr Scene",
+            }
+        ],
     )
     await replace_service_library_items(
         "radarr",
-        [{"id": 999, "title": "Unresolved Missing Movie", "year": 2026, "has_file": False, "file_path": ""}],
+        [
+            {
+                "id": 999,
+                "title": "Unresolved Missing Movie",
+                "year": 2026,
+                "has_file": False,
+                "file_path": "",
+            }
+        ],
     )
 
     real_mp4 = "/home/seedbox/media/adult/Whisparr Scene/scene.mp4"
     monkeypatch.setattr(whisparr_client, "api_key", "wp-test-key")
     monkeypatch.setattr(radarr_client, "api_key", "rad-test-key")
-    monkeypatch.setattr("backend.app.routers.stream.resolve_jellyfin_id", AsyncMock(return_value=("fallback", False)))
+    monkeypatch.setattr(
+        "backend.app.routers.stream.resolve_jellyfin_id",
+        AsyncMock(return_value=("fallback", False)),
+    )
 
     async def _fake_get(url: str, **kwargs):
         if "/api/v3/movie/202" in url:
-            return MagicMock(status_code=200, json=lambda: {"id": 202, "movieFile": {"path": real_mp4}})
+            return MagicMock(
+                status_code=200,
+                json=lambda: {"id": 202, "movieFile": {"path": real_mp4}},
+            )
         return MagicMock(status_code=404, json=lambda: {})
 
     fake_http = MagicMock()
@@ -260,7 +315,13 @@ async def test_whisparr_on_demand_moviefile_resolution_and_manifest_404(monkeypa
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        login = await client.post("/api/auth/login", json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD})
+        login = await client.post(
+            "/api/auth/login",
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
+        )
         assert login.status_code == 200
         unlock = await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
         assert unlock.status_code == 200
@@ -272,9 +333,11 @@ async def test_whisparr_on_demand_moviefile_resolution_and_manifest_404(monkeypa
         assert verify_stream_token(tok)["file_path"] == real_mp4
 
         async with engine.connect() as conn:
-            persisted = (await conn.execute(
-                text("SELECT file_path FROM library_items WHERE service='whisparr' AND external_id=202")
-            )).scalar()
+            persisted = (
+                await conn.execute(
+                    text("SELECT file_path FROM library_items WHERE service='whisparr' AND external_id=202")
+                )
+            ).scalar()
         assert persisted == real_mp4
 
         # 2. radarr:999 with neither file_path nor jf_id returns 404 from /manifest
@@ -284,16 +347,20 @@ async def test_whisparr_on_demand_moviefile_resolution_and_manifest_404(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_playback_progress_sync_vault_stealth_handoffs_and_hero_reel(tmp_path: Path):
+async def test_playback_progress_sync_vault_stealth_handoffs_and_hero_reel(
+    tmp_path: Path,
+):
     await replace_service_library_items(
         "radarr",
-        [{
-            "id": 303,
-            "title": "Heat 1995 2160p REMUX",
-            "year": 1995,
-            "has_file": True,
-            "file_path": "/home/seedbox/media/Movies/Heat.1995.2160p.REMUX.mkv",
-        }],
+        [
+            {
+                "id": 303,
+                "title": "Heat 1995 2160p REMUX",
+                "year": 1995,
+                "has_file": True,
+                "file_path": "/home/seedbox/media/Movies/Heat.1995.2160p.REMUX.mkv",
+            }
+        ],
     )
 
     transport = ASGITransport(app=app)
@@ -302,7 +369,13 @@ async def test_playback_progress_sync_vault_stealth_handoffs_and_hero_reel(tmp_p
         unauth = await client.get("/api/playback/progress")
         assert unauth.status_code == 401
 
-        login = await client.post("/api/auth/login", json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD})
+        login = await client.post(
+            "/api/auth/login",
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
+        )
         assert login.status_code == 200
 
         # 1. Save progress for radarr:303 and verify calculation
@@ -336,12 +409,19 @@ async def test_playback_progress_sync_vault_stealth_handoffs_and_hero_reel(tmp_p
         assert m["resume_seconds"] == pytest.approx(1245.5, abs=0.1)
         assert m["mpv_url"].startswith("mpv://https://media.example.com/api/stream/file/")
         assert m["vlc_url"].startswith("vlc://https://media.example.com/api/stream/file/")
-        assert m["infuse_url"].startswith("infuse://x-callback-url/play?url=https%3A%2F%2Fmedia.example.com%2Fapi%2Fstream%2Ffile%2F")
+        assert m["infuse_url"].startswith(
+            "infuse://x-callback-url/play?url=https%3A%2F%2Fmedia.example.com%2Fapi%2Fstream%2Ffile%2F"
+        )
 
         # 4. Vault stealth 404 isolation for whisparr:* playback progress
         locked_post = await client.post(
             "/api/playback/progress",
-            json={"item_id": "whisparr:202", "title": "Secret", "position_seconds": 60, "duration_seconds": 600},
+            json={
+                "item_id": "whisparr:202",
+                "title": "Secret",
+                "position_seconds": 60,
+                "duration_seconds": 600,
+            },
         )
         assert locked_post.status_code == 404
 
@@ -349,7 +429,12 @@ async def test_playback_progress_sync_vault_stealth_handoffs_and_hero_reel(tmp_p
         assert unlock.status_code == 200
         unlocked_post = await client.post(
             "/api/playback/progress",
-            json={"item_id": "whisparr:202", "title": "Secret", "position_seconds": 60, "duration_seconds": 600},
+            json={
+                "item_id": "whisparr:202",
+                "title": "Secret",
+                "position_seconds": 60,
+                "duration_seconds": 600,
+            },
         )
         assert unlocked_post.status_code == 200
 
@@ -384,6 +469,7 @@ async def test_playback_progress_sync_vault_stealth_handoffs_and_hero_reel(tmp_p
 async def test_sftp_pool_single_session_default_and_idle_reap(monkeypatch):
     import asyncio
     from types import SimpleNamespace
+
     from backend.app.services import streaming
 
     assert settings.SEEDBOX_SFTP_MAX_SESSIONS == 1
@@ -440,5 +526,3 @@ async def test_sftp_pool_single_session_default_and_idle_reap(monkeypatch):
         assert created[0].sftp.exited is True
     finally:
         await pool.invalidate()
-
-

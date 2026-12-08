@@ -89,4 +89,3 @@ async def test_public_trending_and_backdrop_proxy_mocked(monkeypatch):
             assert bad_res.status_code == 404
     finally:
         await mock_client.aclose()
-

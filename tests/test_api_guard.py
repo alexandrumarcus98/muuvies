@@ -10,7 +10,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from fastapi.routing import APIRoute
 
 from backend.app.config import settings
 from backend.app.main import app
@@ -65,10 +64,7 @@ def _api_routes():
     routes = []
     for route in app.routes:
         effective = getattr(route, "effective_route_contexts", None)
-        if callable(effective):
-            candidates = list(effective())
-        else:
-            candidates = [route]
+        candidates = list(effective()) if callable(effective) else [route]
         for candidate in candidates:
             path = getattr(candidate, "path", "")
             if hasattr(candidate, "dependant") and (path == "/api" or path.startswith("/api/")):
@@ -248,7 +244,10 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
             await client.get("/api/forgotten", headers={"Cookie": f"{settings.COOKIE_NAME}=tampered"})
         ).status_code == 401
         assert (
-            await client.get("/api/forgotten", headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"})
+            await client.get(
+                "/api/forgotten",
+                headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"},
+            )
         ).status_code == 200
         assert (
             await client.get("/api/forgotten", headers={"Authorization": f"Bearer {valid_user_tok}"})
@@ -279,10 +278,16 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
         # /api/vault/x/* always returns 404 stealth without unlocked session (including no session)
         assert (await client.get("/api/vault/x/probe")).status_code == 404
         assert (
-            await client.get("/api/vault/x/probe", headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"})
+            await client.get(
+                "/api/vault/x/probe",
+                headers={"Cookie": f"{settings.COOKIE_NAME}={valid_user_tok}"},
+            )
         ).status_code == 404
         assert (
-            await client.get("/api/vault/x/probe", headers={"Cookie": f"{settings.COOKIE_NAME}={expired_vault_tok}"})
+            await client.get(
+                "/api/vault/x/probe",
+                headers={"Cookie": f"{settings.COOKIE_NAME}={expired_vault_tok}"},
+            )
         ).status_code == 404
 
         ok_vault = await client.get(
@@ -291,4 +296,3 @@ async def test_api_guard_default_deny_stealth_404_and_cors_preflight():
         )
         assert ok_vault.status_code == 200
         assert ok_vault.json() == {"vault": "secret"}
-

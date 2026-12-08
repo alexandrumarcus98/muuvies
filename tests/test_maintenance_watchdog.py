@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -111,7 +109,10 @@ def test_arr_queue_warning_and_error_extraction():
             "trackedDownloadStatus": "warning",
             "trackedDownloadState": "importPending",
             "statusMessages": [
-                {"title": "Import", "messages": ["Not a custom format upgrade", "Sample file missing"]},
+                {
+                    "title": "Import",
+                    "messages": ["Not a custom format upgrade", "Sample file missing"],
+                },
             ],
             "size": 5 * 1024**3,
             "downloadId": "HASH101",
@@ -141,7 +142,10 @@ def test_arr_queue_warning_and_error_extraction():
     warnings = _inspect_arr_queue("sonarr", records)
     assert len(warnings) == 2
     assert warnings[0]["queue_id"] == 101
-    assert warnings[0]["messages"] == ["Not a custom format upgrade", "Sample file missing"]
+    assert warnings[0]["messages"] == [
+        "Not a custom format upgrade",
+        "Sample file missing",
+    ]
     assert warnings[1]["queue_id"] == 103
     assert warnings[1]["messages"] == ["CRC mismatch in archive"]
     assert warnings[1]["episode_id"] == 402
@@ -151,19 +155,52 @@ def test_prowlarr_indexer_health_classification_and_vault_isolation():
     payload = {
         "reachable": True,
         "indexers": [
-            {"id": 1, "name": "PrivateTracker", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
-            {"id": 2, "name": "1337x", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
-            {"id": 3, "name": "PublicArchive", "enable": True, "capabilities": {"categories": [{"id": 2000}]}},
-            {"id": 4, "name": "VaultForum", "enable": True, "capabilities": {"categories": [{"id": 6000}]}},
+            {
+                "id": 1,
+                "name": "PrivateTracker",
+                "enable": True,
+                "capabilities": {"categories": [{"id": 2000}]},
+            },
+            {
+                "id": 2,
+                "name": "1337x",
+                "enable": True,
+                "capabilities": {"categories": [{"id": 2000}]},
+            },
+            {
+                "id": 3,
+                "name": "PublicArchive",
+                "enable": True,
+                "capabilities": {"categories": [{"id": 2000}]},
+            },
+            {
+                "id": 4,
+                "name": "VaultForum",
+                "enable": True,
+                "capabilities": {"categories": [{"id": 6000}]},
+            },
         ],
         "statuses": [
-            {"indexerId": 1, "mostRecentFailure": "HTTP 403 Forbidden: session cookie expired"},
-            {"indexerId": 2, "mostRecentFailure": "HTTP 429 Too Many Requests: rate limit reached"},
+            {
+                "indexerId": 1,
+                "mostRecentFailure": "HTTP 403 Forbidden: session cookie expired",
+            },
+            {
+                "indexerId": 2,
+                "mostRecentFailure": "HTTP 429 Too Many Requests: rate limit reached",
+            },
             {"indexerId": 3, "mostRecentFailure": "Connection timed out after 10000ms"},
-            {"indexerId": 4, "mostRecentFailure": "HTTP 401 Unauthorized login required"},
+            {
+                "indexerId": 4,
+                "mostRecentFailure": "HTTP 401 Unauthorized login required",
+            },
         ],
         "health": [
-            {"type": "warning", "source": "ProwlarrProxy", "message": "VaultForum proxy returned 502"},
+            {
+                "type": "warning",
+                "source": "ProwlarrProxy",
+                "message": "VaultForum proxy returned 502",
+            },
         ],
     }
 
@@ -245,9 +282,7 @@ def test_library_duplicate_and_heavy_file_audit_with_seeding_protection(tmp_path
         },
     ]
 
-    dups, heavy, reclaimable_gb, seeding_locked_gb = _audit_library_duplicates_and_heavy_files(
-        library_rows, torrents
-    )
+    dups, heavy, reclaimable_gb, seeding_locked_gb = _audit_library_duplicates_and_heavy_files(library_rows, torrents)
     assert len(dups) == 1
     assert dups[0]["normalized_title"] == "oppenheimer"
     assert dups[0]["count"] == 2
@@ -271,13 +306,17 @@ async def test_collect_maintenance_status_caches_120s_and_isolates_vault():
     audit_mock = AsyncMock(return_value=[])
     radarr_mock = AsyncMock(return_value=[])
     sonarr_mock = AsyncMock(return_value=[])
-    whisparr_mock = AsyncMock(return_value=[{
-        "id": 999,
-        "movieId": 12,
-        "title": "Adult.Release.2025",
-        "trackedDownloadStatus": "warning",
-        "statusMessages": [{"messages": ["Adult warning"]}],
-    }])
+    whisparr_mock = AsyncMock(
+        return_value=[
+            {
+                "id": 999,
+                "movieId": 12,
+                "title": "Adult.Release.2025",
+                "trackedDownloadStatus": "warning",
+                "statusMessages": [{"messages": ["Adult warning"]}],
+            }
+        ]
+    )
 
     with (
         patch.object(watchdog.qb_client, "get_queue", qb_queue_mock),
@@ -311,32 +350,54 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
 
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
         with (
             patch.object(watchdog.qb_client, "get_queue", AsyncMock(return_value=[])),
-            patch.object(watchdog.qb_client, "get_disk_free_space", AsyncMock(return_value=500 * 1024**3)),
+            patch.object(
+                watchdog.qb_client,
+                "get_disk_free_space",
+                AsyncMock(return_value=500 * 1024**3),
+            ),
             patch.object(
                 watchdog.prowlarr_client,
                 "get_health_and_indexer_status",
-                AsyncMock(return_value={
-                    "reachable": True,
-                    "indexers": [{"id": 1, "name": "PrivateTracker", "enable": True}],
-                    "statuses": [{"indexerId": 1, "mostRecentFailure": "HTTP 403 cookie expired"}],
-                    "health": [],
-                }),
+                AsyncMock(
+                    return_value={
+                        "reachable": True,
+                        "indexers": [{"id": 1, "name": "PrivateTracker", "enable": True}],
+                        "statuses": [
+                            {
+                                "indexerId": 1,
+                                "mostRecentFailure": "HTTP 403 cookie expired",
+                            }
+                        ],
+                        "health": [],
+                    }
+                ),
             ),
             patch.object(watchdog, "get_library_audit_rows", AsyncMock(return_value=[])),
-            patch.object(watchdog.radarr_client, "get_queue", AsyncMock(return_value=[{
-                "id": 77,
-                "movieId": 501,
-                "title": "Broken.Movie.2024",
-                "trackedDownloadStatus": "warning",
-                "statusMessages": [{"messages": ["Stalled release"]}],
-                "size": 8 * 1024**3,
-            }])),
+            patch.object(
+                watchdog.radarr_client,
+                "get_queue",
+                AsyncMock(
+                    return_value=[
+                        {
+                            "id": 77,
+                            "movieId": 501,
+                            "title": "Broken.Movie.2024",
+                            "trackedDownloadStatus": "warning",
+                            "statusMessages": [{"messages": ["Stalled release"]}],
+                            "size": 8 * 1024**3,
+                        }
+                    ]
+                ),
+            ),
             patch.object(watchdog.sonarr_client, "get_queue", AsyncMock(return_value=[])),
         ):
             status_res = await client.get("/api/maintenance/status")
@@ -357,7 +418,11 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
         del_mock = AsyncMock(return_value=(True, None))
         search_mock = AsyncMock(return_value=(True, "MoviesSearch queued on Radarr"))
         with (
-            patch.object(watchdog.radarr_client, "get_queue", AsyncMock(return_value=[{"id": 77, "movieId": 501}])),
+            patch.object(
+                watchdog.radarr_client,
+                "get_queue",
+                AsyncMock(return_value=[{"id": 77, "movieId": 501}]),
+            ),
             patch.object(watchdog.radarr_client, "delete_queue_item", del_mock),
             patch.object(watchdog.radarr_client, "trigger_search", search_mock),
         ):
@@ -384,8 +449,20 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
                         "disk_free_formatted": "400.0 GB",
                         "low_disk_space": False,
                         "stalled_torrents": [],
-                        "arr_warnings": [{"service": "radarr", "title": "Broken", "messages": ["Stalled"]}],
-                        "indexer_issues": [{"indexer": "PrivateTracker", "kind": "auth_expired", "message": "403"}],
+                        "arr_warnings": [
+                            {
+                                "service": "radarr",
+                                "title": "Broken",
+                                "messages": ["Stalled"],
+                            }
+                        ],
+                        "indexer_issues": [
+                            {
+                                "indexer": "PrivateTracker",
+                                "kind": "auth_expired",
+                                "message": "403",
+                            }
+                        ],
                         "duplicates": [],
                         "heavy_files": [],
                         "reclaimable_gb": 0.0,
@@ -404,7 +481,10 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
 
         async def fake_dispatch(**kwargs):
             captured_prompts.append(kwargs.get("user_content_override", ""))
-            return {"summary": "Mock LLM summary", "recommended_actions": ["Replace stalled release."]}, "MockGemini"
+            return {
+                "summary": "Mock LLM summary",
+                "recommended_actions": ["Replace stalled release."],
+            }, "MockGemini"
 
         with patch.object(ai_assistant, "_dispatch_llm_providers", side_effect=fake_dispatch):
             llm_triage = await client.post(
@@ -415,10 +495,19 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
                         "disk_free_formatted": "250.0 GB",
                         "low_disk_space": False,
                         "stalled_torrents": [
-                            {"name": "ConfidentialAdultTitle", "category": "whisparr-adult", "state": "stalledDL", "stalled_hours": 10.0}
+                            {
+                                "name": "ConfidentialAdultTitle",
+                                "category": "whisparr-adult",
+                                "state": "stalledDL",
+                                "stalled_hours": 10.0,
+                            }
                         ],
                         "arr_warnings": [
-                            {"service": "whisparr", "title": "SecretAdultScene", "messages": ["No files found"]}
+                            {
+                                "service": "whisparr",
+                                "title": "SecretAdultScene",
+                                "messages": ["No files found"],
+                            }
                         ],
                         "indexer_issues": [],
                         "duplicates": [],
@@ -457,7 +546,11 @@ async def test_watchdog_proactive_alert_emails_deduplicated_by_cooldown(monkeypa
             "disk_free_formatted": "15.0 GB",
             "low_disk_space": True,
             "indexer_issues": [
-                {"indexer": "PrivateTracker", "kind": "auth_expired", "message": "401 Unauthorized"},
+                {
+                    "indexer": "PrivateTracker",
+                    "kind": "auth_expired",
+                    "message": "401 Unauthorized",
+                },
                 {"indexer": "MinorWarn", "kind": "warning", "message": "Slow response"},
             ],
         }
@@ -531,7 +624,8 @@ def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecti
     assert seed_unlocked == 20.0
 
     # Cross-seeded duplicate payload sharing content_path counts once as seeding-locked
-    cross_seeded = torrents + [
+    cross_seeded = [
+        *torrents,
         {
             "name": "Private.Seeding.Movie.2025.2160p",
             "state": "pausedUP",
@@ -597,6 +691,3 @@ def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecti
     ]
     _, _, rec_root, _ = _audit_library_duplicates_and_heavy_files(lib_rows, root_torrents, vault_unlocked=False)
     assert rec_root == 20.0
-
-
-

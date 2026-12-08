@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from http.cookies import SimpleCookie
-from typing import Optional
 
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
@@ -49,7 +48,7 @@ def is_vault_api_path(path: str) -> bool:
     return path == "/api/vault" or path.startswith("/api/vault/")
 
 
-def _extract_token_from_scope(scope: Scope) -> Optional[str]:
+def _extract_token_from_scope(scope: Scope) -> str | None:
     headers = Headers(scope=scope)
     cookie_header = headers.get("cookie")
     if cookie_header:
@@ -127,4 +126,3 @@ class APIGuardMiddleware:
             return
 
         await self.app(scope, receive, send)
-

@@ -1,22 +1,21 @@
 import asyncio
 import time
-from typing import List, Dict, Any
 
 from backend.app.config import settings
 from backend.app.schemas import ServiceStatus, TelemetryResponse
-from backend.app.services.cache import telemetry_cache
-from backend.app.services.qbittorrent import (
-    qb_client,
-    format_bytes,
-    format_speed,
-)
-from backend.app.services.prowlarr import prowlarr_client
 from backend.app.services.arr_client import (
     radarr_client,
     sonarr_client,
     whisparr_client,
 )
+from backend.app.services.cache import telemetry_cache
 from backend.app.services.cross_seed import cross_seed_client
+from backend.app.services.prowlarr import prowlarr_client
+from backend.app.services.qbittorrent import (
+    format_bytes,
+    format_speed,
+    qb_client,
+)
 
 
 async def probe_service(name: str, check_coro, url: str, launcher_url: str, protected: bool = False) -> ServiceStatus:
@@ -46,22 +45,54 @@ async def probe_service(name: str, check_coro, url: str, launcher_url: str, prot
 
 async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: bool = False) -> TelemetryResponse:
     """include_infra adds the seedbox host and Jellyfin web URL; only pass it for admins."""
+
     # Service probes
     def _vis_url(raw_url: str) -> str:
         return raw_url if include_infra else ""
 
     tasks = [
-        probe_service("qBittorrent", qb_client.check_health, _vis_url(settings.QBITTORRENT_URL), _vis_url(settings.QBITTORRENT_URL)),
-        probe_service("Prowlarr", prowlarr_client.check_health, _vis_url(settings.PROWLARR_URL), _vis_url(settings.PROWLARR_URL)),
-        probe_service("Radarr", radarr_client.check_health, _vis_url(settings.RADARR_URL), _vis_url(settings.RADARR_URL)),
-        probe_service("Sonarr", sonarr_client.check_health, _vis_url(settings.SONARR_URL), _vis_url(settings.SONARR_URL)),
-        probe_service("cross-seed", cross_seed_client.check_health, _vis_url(settings.CROSS_SEED_URL), _vis_url(settings.CROSS_SEED_URL)),
+        probe_service(
+            "qBittorrent",
+            qb_client.check_health,
+            _vis_url(settings.QBITTORRENT_URL),
+            _vis_url(settings.QBITTORRENT_URL),
+        ),
+        probe_service(
+            "Prowlarr",
+            prowlarr_client.check_health,
+            _vis_url(settings.PROWLARR_URL),
+            _vis_url(settings.PROWLARR_URL),
+        ),
+        probe_service(
+            "Radarr",
+            radarr_client.check_health,
+            _vis_url(settings.RADARR_URL),
+            _vis_url(settings.RADARR_URL),
+        ),
+        probe_service(
+            "Sonarr",
+            sonarr_client.check_health,
+            _vis_url(settings.SONARR_URL),
+            _vis_url(settings.SONARR_URL),
+        ),
+        probe_service(
+            "cross-seed",
+            cross_seed_client.check_health,
+            _vis_url(settings.CROSS_SEED_URL),
+            _vis_url(settings.CROSS_SEED_URL),
+        ),
     ]
 
     # Whisparr probe only if vault unlocked
     if vault_unlocked:
         tasks.append(
-            probe_service("Whisparr", whisparr_client.check_health, _vis_url(settings.WHISPARR_URL), _vis_url(settings.WHISPARR_URL), protected=True)
+            probe_service(
+                "Whisparr",
+                whisparr_client.check_health,
+                _vis_url(settings.WHISPARR_URL),
+                _vis_url(settings.WHISPARR_URL),
+                protected=True,
+            )
         )
 
     # Metrics tasks
@@ -84,12 +115,9 @@ async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: boo
     if not vault_unlocked:
         # Same rule as /api/queue: "adult", "adult-*", or anything containing "xxx".
         active_queue = [
-            t for t in active_queue
-            if not (
-                (cat := (t.get("category") or "").lower()) == "adult"
-                or cat.startswith("adult-")
-                or "xxx" in cat
-            )
+            t
+            for t in active_queue
+            if not ((cat := (t.get("category") or "").lower()) == "adult" or cat.startswith("adult-") or "xxx" in cat)
         ]
 
     dl_speed = transfer_info.get("dl_info_speed", 0)
@@ -141,4 +169,3 @@ async def get_live_telemetry(
     )
     telemetry_cache.set(cache_key, fresh)
     return fresh
-

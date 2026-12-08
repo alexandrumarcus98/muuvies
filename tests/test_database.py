@@ -1,10 +1,11 @@
-import pytest
 import uuid
+
+import pytest
 from sqlalchemy import select
 
 from backend.app.database import AsyncSessionLocal, init_db
-from backend.app.models import GrabHistory, SearchLog, EncryptedSetting
-from backend.app.security import encrypt_text, decrypt_text
+from backend.app.models import EncryptedSetting, GrabHistory, SearchLog
+from backend.app.security import decrypt_text, encrypt_text
 
 
 @pytest.mark.asyncio
@@ -51,18 +52,14 @@ async def test_database_models_and_encryption():
     # Query back
     async with AsyncSessionLocal() as session:
         # Verify GrabHistory
-        res = await session.execute(
-            select(GrabHistory).where(GrabHistory.info_hash == test_hash)
-        )
+        res = await session.execute(select(GrabHistory).where(GrabHistory.info_hash == test_hash))
         found_grab = res.scalars().first()
         assert found_grab is not None
         assert found_grab.info_hash == test_hash
         assert found_grab.category == "Movies"
 
         # Verify EncryptedSetting
-        res_setting = await session.execute(
-            select(EncryptedSetting).where(EncryptedSetting.key == test_key)
-        )
+        res_setting = await session.execute(select(EncryptedSetting).where(EncryptedSetting.key == test_key))
         found_setting = res_setting.scalars().first()
         assert found_setting is not None
         assert decrypt_text(found_setting.encrypted_value) == "super-secret-api-key"

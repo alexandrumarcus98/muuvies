@@ -1,7 +1,8 @@
 from fastapi import Depends
+
 from backend.app.routers._access import user_router
 from backend.app.schemas import TelemetryResponse
-from backend.app.security import get_current_session, check_vault_unlocked
+from backend.app.security import check_vault_unlocked, get_current_session
 from backend.app.services.telemetry import get_live_telemetry
 
 router = user_router(prefix="/api/telemetry", tags=["Live Seedbox Telemetry"])
@@ -17,4 +18,3 @@ async def get_telemetry_status(
         include_infra=session.get("role") == "admin",
     )
     return telemetry
-

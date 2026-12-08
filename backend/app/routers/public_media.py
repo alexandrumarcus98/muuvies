@@ -6,7 +6,7 @@ import asyncio
 import logging
 import re
 import time
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 from fastapi import HTTPException, Response
 
@@ -24,8 +24,8 @@ _BACKDROP_RE = re.compile(r"^[A-Za-z0-9_-]+\.jpg$")
 _TRENDING_TTL_SECONDS = 6 * 3600
 _MAX_BACKDROP_CACHE = 24
 
-_trending_cache: Tuple[float, List[Dict[str, Any]]] = (0.0, [])
-_backdrop_cache: Dict[str, bytes] = {}
+_trending_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
+_backdrop_cache: dict[str, bytes] = {}
 _trending_lock: asyncio.Lock | None = None
 _backdrop_lock: asyncio.Lock | None = None
 
@@ -44,7 +44,7 @@ def _get_backdrop_lock() -> asyncio.Lock:
     return _backdrop_lock
 
 
-def _tmdb_auth(key: str) -> Tuple[Dict[str, str], Dict[str, str]]:
+def _tmdb_auth(key: str) -> tuple[dict[str, str], dict[str, str]]:
     """Support both TMDB v4 Read Access Token (JWT) and v3 API Key."""
     token = key.strip()
     if "." in token:
@@ -52,7 +52,7 @@ def _tmdb_auth(key: str) -> Tuple[Dict[str, str], Dict[str, str]]:
     return {"Accept": "application/json"}, {"api_key": token}
 
 
-async def _fetch_director(movie_id: int, headers: Dict[str, str], params: Dict[str, str]) -> str:
+async def _fetch_director(movie_id: int, headers: dict[str, str], params: dict[str, str]) -> str:
     try:
         client = get_search_client()
         resp = await client.get(
@@ -67,13 +67,13 @@ async def _fetch_director(movie_id: int, headers: Dict[str, str], params: Dict[s
         for member in crew:
             if member.get("job") == "Director" and member.get("name"):
                 return str(member["name"])
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("TMDB director lookup skipped: %s", exc)
     return "Featured release"
 
 
 @router.get("/trending")
-async def get_public_trending() -> Dict[str, Any]:
+async def get_public_trending() -> dict[str, Any]:
     """Return up to 10 weekly trending movies for the signed-out 3D corridor."""
     global _trending_cache
 
@@ -106,17 +106,12 @@ async def get_public_trending() -> Dict[str, Any]:
                 return {"items": cached_items}
 
             results = resp.json().get("results") or []
-            candidates = [
-                m for m in results
-                if m.get("title") and m.get("backdrop_path")
-            ][:10]
+            candidates = [m for m in results if m.get("title") and m.get("backdrop_path")][:10]
 
-            directors = await asyncio.gather(
-                *(_fetch_director(int(m["id"]), headers, base_params) for m in candidates)
-            )
+            directors = await asyncio.gather(*(_fetch_director(int(m["id"]), headers, base_params) for m in candidates))
 
-            items: List[Dict[str, Any]] = []
-            for m, director in zip(candidates, directors):
+            items: list[dict[str, Any]] = []
+            for m, director in zip(candidates, directors, strict=True):
                 backdrop_file = str(m["backdrop_path"]).lstrip("/")
                 if not _BACKDROP_RE.fullmatch(backdrop_file):
                     continue
@@ -176,6 +171,5 @@ async def get_public_backdrop(filename: str) -> Response:
         )
     except HTTPException:
         raise
-    except Exception:
-        raise HTTPException(status_code=404, detail="Not found")
-
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Not found") from exc

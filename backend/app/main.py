@@ -13,32 +13,45 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import settings
-from backend.app.database import init_db, AsyncSessionLocal, get_db
+from backend.app.database import AsyncSessionLocal, get_db, init_db
 from backend.app.middleware.api_guard import APIGuardMiddleware
 from backend.app.models import EncryptedSetting, User
 from backend.app.observability import init_sentry
-from backend.app.security import decode_session_token, decrypt_text, set_user_token_version
-from backend.app.services.cache import run_catalogue_prewarm_loop
-from backend.app.services.http_clients import close_http_clients, get_preview_client, init_http_clients
-from backend.app.services.library_mirror import ensure_library_mirror_schema, run_library_sync_loop
-from backend.app.services.streaming import close_sftp_pool
-from backend.app.services.watchdog import run_watchdog_alert_loop
 from backend.app.routers import (
     admin_users,
     adult_preview,
     auth,
-    vault,
-    search,
     grab,
-    queue,
-    telemetry,
-    maintenance,
     library,
+    maintenance,
     media_preview,
     public_media,
+    queue,
+    search,
     stream,
+    telemetry,
+    vault,
+)
+from backend.app.routers import (
     settings as settings_router,
 )
+from backend.app.security import (
+    decode_session_token,
+    decrypt_text,
+    set_user_token_version,
+)
+from backend.app.services.cache import run_catalogue_prewarm_loop
+from backend.app.services.http_clients import (
+    close_http_clients,
+    get_preview_client,
+    init_http_clients,
+)
+from backend.app.services.library_mirror import (
+    ensure_library_mirror_schema,
+    run_library_sync_loop,
+)
+from backend.app.services.streaming import close_sftp_pool
+from backend.app.services.watchdog import run_watchdog_alert_loop
 
 
 def _should_enable_sentry() -> bool:
@@ -85,10 +98,12 @@ async def lifespan(app: FastAPI):
                         settings.VAULT_PIN = val
                     elif item.key == "sentry_dsn":
                         settings.SENTRY_DSN = val
-                except Exception:
-                    pass
-    except Exception:
-        pass
+                except Exception as exc:
+                    logging.getLogger("muuvies.startup").debug(
+                        "Failed to apply encrypted setting %s: %s", item.key, exc
+                    )
+    except Exception as exc:
+        logging.getLogger("muuvies.startup").debug("EncryptedSetting preload skipped: %s", exc)
 
     # 3. Warn on insecure default secrets in production
     _startup_logger = logging.getLogger("muuvies.startup")
@@ -100,8 +115,14 @@ async def lifespan(app: FastAPI):
         if settings.VAULT_PIN == "1234":
             _startup_logger.warning("VAULT_PIN is still set to default '1234'; rotate it in Settings or .env.")
         if settings.QBITTORRENT_PASSWORD == "adminadmin":
-            _startup_logger.warning("QBITTORRENT_PASSWORD is still set to the default value; rotate it in Settings or .env.")
-        if settings.ALLOW_REGISTRATION and not settings.get_allowed_emails_set() and not (settings.REGISTRATION_INVITE_CODE or "").strip():
+            _startup_logger.warning(
+                "QBITTORRENT_PASSWORD is still set to the default value; rotate it in Settings or .env."
+            )
+        if (
+            settings.ALLOW_REGISTRATION
+            and not settings.get_allowed_emails_set()
+            and not (settings.REGISTRATION_INVITE_CODE or "").strip()
+        ):
             _startup_logger.warning("ALLOW_REGISTRATION is enabled without ALLOWED_EMAILS or REGISTRATION_INVITE_CODE.")
 
     # 3b. Optional Sentry observability (if SENTRY_DSN configured in .env or EncryptedSetting)
@@ -151,12 +172,14 @@ _cors_origins = [
     f"https://media.{settings.DOMAIN}",
 ]
 if settings.DEBUG:
-    _cors_origins.extend([
-        "http://127.0.0.1:8888",
-        "http://localhost:8888",
-        f"http://{settings.DOMAIN}",
-        f"http://media.{settings.DOMAIN}",
-    ])
+    _cors_origins.extend(
+        [
+            "http://127.0.0.1:8888",
+            "http://localhost:8888",
+            f"http://{settings.DOMAIN}",
+            f"http://media.{settings.DOMAIN}",
+        ]
+    )
 
 app.add_middleware(APIGuardMiddleware)
 app.add_middleware(
@@ -268,8 +291,18 @@ _NO_STORE_HEADERS = {
 }
 
 
-@app.api_route("/login", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/register", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route(
+    "/login",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/register",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
 async def serve_login(request: Request, db: AsyncSession = Depends(get_db)):
     if await _has_valid_active_session(request, db):
         return RedirectResponse(url="/", status_code=status.HTTP_302_FOUND, headers=_NO_STORE_HEADERS)
@@ -282,7 +315,12 @@ async def serve_login(request: Request, db: AsyncSession = Depends(get_db)):
     return await serve_index()
 
 
-@app.api_route("/reset-password", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route(
+    "/reset-password",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
 async def serve_reset_password():
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():
@@ -294,11 +332,36 @@ async def serve_reset_password():
 
 
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/search", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/downloads", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/maintenance", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/admin", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
-@app.api_route("/settings", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route(
+    "/search",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/downloads",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/maintenance",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/admin",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
+@app.api_route(
+    "/settings",
+    methods=["GET", "HEAD"],
+    response_class=HTMLResponse,
+    include_in_schema=False,
+)
 async def serve_index():
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():

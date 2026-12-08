@@ -26,6 +26,7 @@ from backend.app.services.torrent_stream import (
     torrent_info_hash,
 )
 
+
 @pytest_asyncio.fixture(autouse=True)
 async def _db():
     await init_db()
@@ -117,7 +118,11 @@ async def test_quick_grab_stream_option_sets_sequential_and_returns_hash(monkeyp
         add_mock.reset_mock()
         res = await client.post(
             "/api/grab/quick",
-            json={"title": "Other.2026", "magnet_url": "magnet:?xt=urn:btih:" + ("cd" * 20), "category": "Movies"},
+            json={
+                "title": "Other.2026",
+                "magnet_url": "magnet:?xt=urn:btih:" + ("cd" * 20),
+                "category": "Movies",
+            },
         )
         assert res.status_code == 200
         assert add_mock.await_args.kwargs["sequential"] is False
@@ -128,7 +133,16 @@ async def test_stream_mode_hides_adult_torrents_while_locked(monkeypatch):
     adult_hash = "ef" * 20
     monkeypatch.setattr(
         "backend.app.services.streaming.qb_client.get_queue",
-        AsyncMock(return_value=[{"hash": adult_hash, "name": "Adult.Release", "category": "adult", "content_path": "/x"}]),
+        AsyncMock(
+            return_value=[
+                {
+                    "hash": adult_hash,
+                    "name": "Adult.Release",
+                    "category": "adult",
+                    "content_path": "/x",
+                }
+            ]
+        ),
     )
     enable = AsyncMock(return_value={"seq_dl": True, "f_l_piece_prio": True, "progress": 0.1})
     monkeypatch.setattr(stream_router.qb_client, "enable_stream_mode", enable)
@@ -142,14 +156,27 @@ async def test_stream_mode_hides_adult_torrents_while_locked(monkeypatch):
         assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
         unlocked = await client.post(f"/api/stream/qb/{adult_hash}/stream-mode")
         assert unlocked.status_code == 200
-        assert unlocked.json() == {"hash": adult_hash, "streaming": True, "progress": 10.0}
+        assert unlocked.json() == {
+            "hash": adult_hash,
+            "streaming": True,
+            "progress": 10.0,
+        }
 
 
 @pytest.mark.asyncio
 async def test_clamp_waits_then_serves_only_downloaded_bytes(monkeypatch):
     windows = [
-        {"path": "/srv/t/m.mkv", "size": 40, "complete": False, "offset": 0, "piece_size": 10,
-         "states": [2, 0, 0, 0], "progress": 0.25, "streaming": True, "playable": 0.25},
+        {
+            "path": "/srv/t/m.mkv",
+            "size": 40,
+            "complete": False,
+            "offset": 0,
+            "piece_size": 10,
+            "states": [2, 0, 0, 0],
+            "progress": 0.25,
+            "streaming": True,
+            "playable": 0.25,
+        },
     ]
 
     async def fake_window(qb_hash, fresh=False):

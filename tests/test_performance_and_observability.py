@@ -14,7 +14,12 @@ from backend.app.main import app
 from backend.app.models import SearchLog
 from backend.app.observability import init_sentry, scrub_sentry_event
 from backend.app.services.cache import SearchMemoryCache, curator_cache, search_cache
-from backend.app.services.http_clients import close_http_clients, get_search_client, get_telemetry_client, init_http_clients
+from backend.app.services.http_clients import (
+    close_http_clients,
+    get_search_client,
+    get_telemetry_client,
+    init_http_clients,
+)
 from backend.app.services.library_mirror import (
     ensure_library_mirror_schema,
     query_library_fts,
@@ -97,17 +102,45 @@ async def test_local_fts5_library_mirror_and_vault_stealth():
     await replace_service_library_items(
         "radarr",
         [
-            {"id": 101, "title": "Dune: Part Two", "clean_title": "duneparttwo", "year": 2024, "has_file": True},
-            {"id": 102, "title": "Interstellar", "clean_title": "interstellar", "year": 2014, "has_file": False},
+            {
+                "id": 101,
+                "title": "Dune: Part Two",
+                "clean_title": "duneparttwo",
+                "year": 2024,
+                "has_file": True,
+            },
+            {
+                "id": 102,
+                "title": "Interstellar",
+                "clean_title": "interstellar",
+                "year": 2014,
+                "has_file": False,
+            },
         ],
     )
     await replace_service_library_items(
         "sonarr",
-        [{"id": 201, "title": "Severance", "clean_title": "severance", "year": 2022, "has_file": True}],
+        [
+            {
+                "id": 201,
+                "title": "Severance",
+                "clean_title": "severance",
+                "year": 2022,
+                "has_file": True,
+            }
+        ],
     )
     await replace_service_library_items(
         "whisparr",
-        [{"id": 301, "title": "Secret Vault Film", "clean_title": "secretvaultfilm", "year": 2025, "has_file": True}],
+        [
+            {
+                "id": 301,
+                "title": "Secret Vault Film",
+                "clean_title": "secretvaultfilm",
+                "year": 2025,
+                "has_file": True,
+            }
+        ],
     )
 
     matches = await query_library_fts("Dune Part Two 2160p REMUX", vault_unlocked=False)
@@ -126,7 +159,10 @@ async def test_local_fts5_library_mirror_and_vault_stealth():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
         with patch("backend.app.services.arr_client.radarr_client.fetch_library_titles_with_status") as mock_radarr:
@@ -146,7 +182,7 @@ async def test_candidate_compression_and_curator_caching():
         {
             "guid": f"guid-{i}",
             "title": (
-                f"Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.DV.HDR.TrueHD.Atmos-Framestor"
+                "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.DV.HDR.TrueHD.Atmos-Framestor"
                 if i == 11
                 else f"Dune.Part.Two.2024.1080p.WEB-DL-GROUP{i}"
             ),
@@ -158,9 +194,7 @@ async def test_candidate_compression_and_curator_caching():
         for i in range(15)
     ]
 
-    enriched, heuristic_summary = ai_assistant.enrich_and_score_heuristically(
-        "Dune Part Two", releases, []
-    )
+    enriched, heuristic_summary = ai_assistant.enrich_and_score_heuristically("Dune Part Two", releases, [])
     assert len(enriched) == 15
     assert heuristic_summary is not None
     assert heuristic_summary.recommended_guid == "guid-11"
@@ -239,17 +273,27 @@ async def test_nonblocking_search_and_curator_endpoint():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         login = await client.post(
             "/api/auth/login",
-            json={"username": settings.ADMIN_USERNAME, "password": settings.ADMIN_PASSWORD},
+            json={
+                "username": settings.ADMIN_USERNAME,
+                "password": settings.ADMIN_PASSWORD,
+            },
         )
         assert login.status_code == 200
 
         with (
-            patch("backend.app.services.prowlarr.prowlarr_client.search", new=AsyncMock(return_value=mock_releases)),
+            patch(
+                "backend.app.services.prowlarr.prowlarr_client.search",
+                new=AsyncMock(return_value=mock_releases),
+            ),
             patch.object(ai_assistant, "_dispatch_llm_providers", new=AsyncMock()) as mock_llm,
         ):
             res = await client.post(
                 "/api/search",
-                json={"query": "InceptionTestUnique", "category": "Movies", "ai_smart_search": True},
+                json={
+                    "query": "InceptionTestUnique",
+                    "category": "Movies",
+                    "ai_smart_search": True,
+                },
             )
             assert res.status_code == 200
             data = res.json()
@@ -262,10 +306,8 @@ async def test_nonblocking_search_and_curator_endpoint():
         # Verify BackgroundTasks wrote SearchLog cleanly
         async with AsyncSessionLocal() as db:
             row = (
-                await db.execute(
-                    select(SearchLog).where(SearchLog.query == "InceptionTestUnique")
-                )
-            ).scalars().first()
+                (await db.execute(select(SearchLog).where(SearchLog.query == "InceptionTestUnique"))).scalars().first()
+            )
             assert row is not None
             assert row.result_count == 1
 
@@ -318,7 +360,12 @@ def test_sentry_init_set_vs_unset_and_privacy_scrubbing():
         assert validated["traces_sample_rate"] == 0.2
 
     # Privacy scrubber drops Adult Vault requests and redacts cookies/secrets
-    vault_event = {"request": {"url": "https://media.example.com/api/vault/unlock", "data": {"pin": "1234"}}}
+    vault_event = {
+        "request": {
+            "url": "https://media.example.com/api/vault/unlock",
+            "data": {"pin": "1234"},
+        }
+    }
     assert scrub_sentry_event(vault_event) is None
 
     adult_search_event = {
@@ -333,8 +380,16 @@ def test_sentry_init_set_vs_unset_and_privacy_scrubbing():
         "request": {
             "url": "https://media.example.com/api/search",
             "cookies": {"media_session": "secret-jwt"},
-            "headers": {"Cookie": "media_session=secret-jwt", "X-Api-Key": "prowlarr-secret", "Host": "media.example.com"},
-            "data": {"query": "Inception", "category": "Movies", "gemini_api_key": "AIzaSecret"},
+            "headers": {
+                "Cookie": "media_session=secret-jwt",
+                "X-Api-Key": "prowlarr-secret",
+                "Host": "media.example.com",
+            },
+            "data": {
+                "query": "Inception",
+                "category": "Movies",
+                "gemini_api_key": "AIzaSecret",
+            },
         },
         "extra": {"prowlarr_api_key": "raw-key", "safe_note": "ok"},
     }
@@ -351,7 +406,9 @@ def test_sentry_init_set_vs_unset_and_privacy_scrubbing():
 
 def test_sentry_skipped_under_pytest_and_test_environment(monkeypatch):
     import os
+
     import sentry_sdk
+
     from backend.app import main as app_main
 
     assert sentry_sdk.get_client().is_active() is False
@@ -360,5 +417,3 @@ def test_sentry_skipped_under_pytest_and_test_environment(monkeypatch):
 
     monkeypatch.setattr(app_main.settings, "SENTRY_DSN", "https://abc@o1.ingest.sentry.io/12345")
     assert app_main._should_enable_sentry() is False
-
-

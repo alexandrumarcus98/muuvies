@@ -1,10 +1,12 @@
 """WebAuthn passkey service: single-use challenge store, RP/origin resolution, and verification."""
 
 import json
+import logging
 import os
 import secrets
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from collections.abc import Iterable
+from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import HTTPException, Request, status
@@ -34,14 +36,14 @@ from backend.app.security import is_trusted_proxy_ip
 
 _CHALLENGE_TTL_SECONDS = 300
 _MAX_CHALLENGES = 2048
-_challenges: Dict[str, Dict[str, Any]] = {}
+_challenges: dict[str, dict[str, Any]] = {}
 
 
 class PasskeyVerificationError(ValueError):
     """Raised when a passkey attestation or assertion fails validation."""
 
 
-def _prune_expired_challenges(now: Optional[float] = None) -> None:
+def _prune_expired_challenges(now: float | None = None) -> None:
     ts = now if now is not None else time.monotonic()
     expired = [cid for cid, entry in _challenges.items() if entry["expires_at"] <= ts]
     for cid in expired:
@@ -57,7 +59,7 @@ def issue_challenge(
     purpose: str,
     challenge_bytes: bytes,
     *,
-    user_id: Optional[int] = None,
+    user_id: int | None = None,
 ) -> str:
     """Store a cryptographic challenge under a single-use ID with a 5-minute TTL."""
     now = time.monotonic()
@@ -76,7 +78,7 @@ def consume_challenge(
     challenge_id: str,
     *,
     expected_purpose: str,
-    expected_user_id: Optional[int] = None,
+    expected_user_id: int | None = None,
 ) -> bytes:
     """Atomically pop and validate a challenge (single-use to prevent replay)."""
     key = (challenge_id or "").strip()
@@ -109,7 +111,7 @@ def clear_challenge_store() -> None:
     _challenges.clear()
 
 
-def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
+def resolve_rp_and_origins(request: Request) -> tuple[str, list[str]]:
     """Resolve the effective RP ID and allowed origins for the incoming HTTP request."""
     peer_ip = request.client.host if request.client else ""
     fwd_host = request.headers.get("x-forwarded-host") if is_trusted_proxy_ip(peer_ip) else ""
@@ -124,15 +126,11 @@ def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
     if direct_name in {"localhost", "127.0.0.1", "test"}:
         raw_host = direct_host
     else:
-        raw_host = (
-            pub_netloc
-            or (fwd_host or "").split(",")[0].strip()
-            or direct_host
-        )
+        raw_host = pub_netloc or (fwd_host or "").split(",")[0].strip() or direct_host
     host_name = raw_host.split(":")[0].strip().lower()
     rp_id = settings.get_webauthn_rp_id(host_name)
 
-    origins: List[str] = []
+    origins: list[str] = []
 
     def _add_origin(candidate: str) -> None:
         cleaned = (candidate or "").strip().rstrip("/")
@@ -140,8 +138,7 @@ def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
             origins.append(cleaned)
 
     is_dev_or_test = (
-        rp_id in {"localhost", "127.0.0.1", "test"}
-        or os.getenv("ENVIRONMENT", "").strip().lower() == "test"
+        rp_id in {"localhost", "127.0.0.1", "test"} or os.getenv("ENVIRONMENT", "").strip().lower() == "test"
     )
 
     req_origin = (request.headers.get("origin") or "").strip()
@@ -149,11 +146,12 @@ def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
         try:
             parsed_origin = urlparse(req_origin)
             orig_host = (parsed_origin.hostname or "").lower()
-            if orig_host == rp_id or orig_host.endswith(f".{rp_id}"):
-                if parsed_origin.scheme == "https" or (is_dev_or_test and parsed_origin.scheme == "http"):
-                    _add_origin(f"{parsed_origin.scheme}://{parsed_origin.netloc}")
-        except Exception:
-            pass
+            if (orig_host == rp_id or orig_host.endswith(f".{rp_id}")) and (
+                parsed_origin.scheme == "https" or (is_dev_or_test and parsed_origin.scheme == "http")
+            ):
+                _add_origin(f"{parsed_origin.scheme}://{parsed_origin.netloc}")
+        except Exception as exc:
+            logger.debug("Ignoring malformed Origin header %r: %s", req_origin, exc)
 
     pub_base = (settings.PUBLIC_BASE_URL or "").strip()
     if pub_base:
@@ -162,10 +160,8 @@ def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
             pub_host = (parsed_pub.hostname or "").lower()
             if pub_host == rp_id or pub_host.endswith(f".{rp_id}"):
                 _add_origin(f"{parsed_pub.scheme}://{parsed_pub.netloc}")
-        except Exception:
-            pass
-
-    _add_origin(f"https://{rp_id}")
+        except Exception as exc:
+            logger.debug("Ignoring malformed PUBLIC_BASE_URL %r: %s", pub_base, exc)
 
     if is_dev_or_test:
         if raw_host and (host_name == rp_id or host_name.endswith(f".{rp_id}")):
@@ -178,13 +174,16 @@ def resolve_rp_and_origins(request: Request) -> Tuple[str, List[str]]:
             b_host = (parsed_base.hostname or "").lower()
             if b_host == rp_id or b_host.endswith(f".{rp_id}"):
                 _add_origin(base_str)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Ignoring malformed request base URL %r: %s", base_str, exc)
 
     return rp_id, origins
 
 
-def parse_transports(raw: Any) -> Optional[List[AuthenticatorTransport]]:
+logger = logging.getLogger(__name__)
+
+
+def parse_transports(raw: Any) -> list[AuthenticatorTransport] | None:
     """Safely parse WebAuthn transports; returns None when empty or unrecognized (1Password-safe)."""
     if not raw:
         return None
@@ -196,7 +195,7 @@ def parse_transports(raw: Any) -> Optional[List[AuthenticatorTransport]]:
     else:
         return None
 
-    parsed: List[AuthenticatorTransport] = []
+    parsed: list[AuthenticatorTransport] = []
     for item in items:
         tok = str(item or "").strip().lower()
         if not tok:
@@ -210,7 +209,7 @@ def parse_transports(raw: Any) -> Optional[List[AuthenticatorTransport]]:
     return parsed or None
 
 
-def serialize_transports(credential_payload: Dict[str, Any]) -> str:
+def serialize_transports(credential_payload: dict[str, Any]) -> str:
     """Extract and normalize valid AuthenticatorTransport tokens into a comma-separated string."""
     raw = credential_payload.get("transports")
     if not raw and isinstance(credential_payload.get("response"), dict):
@@ -221,13 +220,9 @@ def serialize_transports(credential_payload: Dict[str, Any]) -> str:
     return ",".join(t.value for t in parsed)
 
 
-def extract_credential_id(credential_payload: Dict[str, Any]) -> str:
+def extract_credential_id(credential_payload: dict[str, Any]) -> str:
     """Return normalized credential ID from a WebAuthn client payload."""
-    cred_id = (
-        credential_payload.get("id")
-        or credential_payload.get("rawId")
-        or ""
-    )
+    cred_id = credential_payload.get("id") or credential_payload.get("rawId") or ""
     if not isinstance(cred_id, str) or not cred_id.strip():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -236,12 +231,15 @@ def extract_credential_id(credential_payload: Dict[str, Any]) -> str:
     return cred_id.strip().rstrip("=")
 
 
-def _to_descriptors(passkeys: Iterable[UserPasskey]) -> List[PublicKeyCredentialDescriptor]:
-    descriptors: List[PublicKeyCredentialDescriptor] = []
+def _to_descriptors(
+    passkeys: Iterable[UserPasskey],
+) -> list[PublicKeyCredentialDescriptor]:
+    descriptors: list[PublicKeyCredentialDescriptor] = []
     for pk in passkeys:
         try:
             cred_bytes = base64url_to_bytes(pk.credential_id)
-        except Exception:
+        except Exception as exc:
+            logger.debug("Skipping invalid passkey credential id: %s", exc)
             continue
         descriptors.append(
             PublicKeyCredentialDescriptor(
@@ -256,14 +254,14 @@ def build_registration_options(
     request: Request,
     user: User,
     existing_passkeys: Iterable[UserPasskey],
-) -> Tuple[str, Dict[str, Any]]:
+) -> tuple[str, dict[str, Any]]:
     """Build WebAuthn registration options with 1Password / cross-platform compatibility."""
     rp_id, _ = resolve_rp_and_origins(request)
     display_name = f"{user.username} ({user.email})" if user.email else user.username
     options = generate_registration_options(
         rp_id=rp_id,
         rp_name=(settings.WEBAUTHN_RP_NAME or "Muuvies").strip(),
-        user_id=f"muuvies-user-{user.id}".encode("utf-8"),
+        user_id=f"muuvies-user-{user.id}".encode(),
         user_name=user.username,
         user_display_name=display_name,
         attestation=AttestationConveyancePreference.NONE,
@@ -281,9 +279,9 @@ def verify_registration_payload(
     request: Request,
     *,
     challenge_id: str,
-    credential_payload: Dict[str, Any],
+    credential_payload: dict[str, Any],
     user: User,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Consume the single-use challenge and verify WebAuthn registration attestation."""
     expected_challenge = consume_challenge(
         challenge_id,
@@ -315,10 +313,10 @@ def build_authentication_options(
     request: Request,
     *,
     purpose: str,
-    user: Optional[User] = None,
-    allow_passkeys: Optional[Iterable[UserPasskey]] = None,
+    user: User | None = None,
+    allow_passkeys: Iterable[UserPasskey] | None = None,
     user_verification: UserVerificationRequirement = UserVerificationRequirement.PREFERRED,
-) -> Tuple[str, Dict[str, Any]]:
+) -> tuple[str, dict[str, Any]]:
     """Build WebAuthn authentication options for discoverable login or scoped Vault unlock."""
     rp_id, _ = resolve_rp_and_origins(request)
     descriptors = _to_descriptors(allow_passkeys) if allow_passkeys is not None else None
@@ -340,9 +338,9 @@ def verify_authentication_payload(
     *,
     challenge_id: str,
     expected_purpose: str,
-    credential_payload: Dict[str, Any],
+    credential_payload: dict[str, Any],
     passkey: UserPasskey,
-    expected_user_id: Optional[int] = None,
+    expected_user_id: int | None = None,
     require_user_verification: bool = False,
 ) -> int:
     """Consume single-use challenge and verify assertion against a stored UserPasskey."""
@@ -372,9 +370,9 @@ async def record_audit_event(
     db: AsyncSession,
     *,
     event: str,
-    user: Optional[User] = None,
+    user: User | None = None,
     detail: str = "",
-    ip_address: Optional[str] = None,
+    ip_address: str | None = None,
 ) -> None:
     """Append an audit log entry inside the current DB session."""
     db.add(
