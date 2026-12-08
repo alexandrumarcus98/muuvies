@@ -40,6 +40,7 @@ from backend.app.services.adult_preview.allowlist import (
     is_allowed_page_url,
     is_allowed_viewer_url,
     logger,
+    resolve_effective_preview_indexer,
     sniff_image_mime,
 )
 from backend.app.services.adult_preview.bbcode import parse_bbcode_preview_images
@@ -210,11 +211,12 @@ async def resolve_preview_images(
     t0 = time.perf_counter()
 
     canon_indexer = canonical_preview_indexer(indexer)
-    if canon_indexer is None:
+    effective_indexer = resolve_effective_preview_indexer(indexer)
+    if effective_indexer is None:
         raise PreviewNotFoundError("Preview indexer not supported.")
 
-    src_cfg = _get_preview_sources().get(canon_indexer, {})
-    allow_poster_fallback = bool(src_cfg.get("poster_fallback", False))
+    src_cfg = _get_preview_sources().get(canon_indexer, {}) if canon_indexer is not None else {}
+    allow_poster_fallback = True if canon_indexer is None else bool(src_cfg.get("poster_fallback", False))
 
     clean_info = (info_url or "").strip()
     clean_poster = (poster_url or "").strip() or None
@@ -226,22 +228,22 @@ async def resolve_preview_images(
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             logger.info(
                 "Adult preview resolved indexer=%s images=1 cached=false elapsed_ms=%.1f",
-                canon_indexer,
+                effective_indexer,
                 elapsed_ms,
             )
             return [{"url": clean_poster, "role": "cover"}]
         raise PreviewNotFoundError("Preview target unavailable.")
 
-    if not is_allowed_page_url(clean_info, canon_indexer):
+    if not is_allowed_page_url(clean_info, effective_indexer):
         raise PreviewNotFoundError("Preview host is not allowlisted.")
 
-    cache_key = (canon_indexer, clean_info)
+    cache_key = (effective_indexer, clean_info)
     cached_list = _get_cached_list(cache_key)
     if cached_list is not None:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         logger.info(
             "Adult preview resolved indexer=%s images=%d cached=true elapsed_ms=%.1f",
-            canon_indexer,
+            effective_indexer,
             len(cached_list),
             elapsed_ms,
         )
@@ -252,7 +254,7 @@ async def resolve_preview_images(
     try:
         page_bytes = await _fetch_bounded(
             clean_info,
-            host_validator=lambda u: is_allowed_page_url(u, canon_indexer),
+            host_validator=lambda u: is_allowed_page_url(u, effective_indexer),
             max_bytes=MAX_PREVIEW_PAGE_BYTES,
             timeout_seconds=PAGE_TIMEOUT_SECONDS,
             accept_header="text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -263,14 +265,17 @@ async def resolve_preview_images(
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             logger.info(
                 "Adult preview fallback indexer=%s images=1 cached=false elapsed_ms=%.1f",
-                canon_indexer,
+                effective_indexer,
                 elapsed_ms,
             )
             return [{"url": clean_poster, "role": "cover"}]
         raise
 
     html_text = page_bytes.decode("utf-8", errors="replace")
-    is_bbcode = src_cfg.get("parser") == "bbcode"
+    if canon_indexer is not None:
+        is_bbcode = src_cfg.get("parser") == "bbcode"
+    else:
+        is_bbcode = ("post_body" in html_text) or ("postImg" in html_text)
     if is_bbcode:
         images = parse_bbcode_preview_images(html_text, clean_info)
     else:
@@ -306,7 +311,7 @@ async def resolve_preview_images(
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     logger.info(
         "Adult preview resolved indexer=%s images=%d cached=false elapsed_ms=%.1f",
-        canon_indexer,
+        effective_indexer,
         len(images),
         elapsed_ms,
     )
