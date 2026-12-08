@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 
 export const VIRTUAL_LIST_THRESHOLD = 50;
@@ -13,18 +13,34 @@ interface VirtualWindowListProps<T> {
   threshold?: number;
 }
 
-function VirtualWindowListActive<T>({
+/**
+ * Renders rows directly when `items.length <= threshold` (default 50), and
+ * switches to `@tanstack/react-virtual` `useWindowVirtualizer` with dynamic
+ * `measureElement` sizing for larger lists while preserving row DOM/focus
+ * identity across the threshold.
+ */
+export function VirtualWindowList<T>({
   items,
   getItemKey,
   renderItem,
   estimateSize = 84,
   gap = 0,
   overscan = 8,
-}: Omit<VirtualWindowListProps<T>, 'threshold'>) {
+  threshold = VIRTUAL_LIST_THRESHOLD,
+}: VirtualWindowListProps<T>) {
+  const isVirtualized = items.length > threshold;
   const listRef = useRef<HTMLDivElement>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
 
+  const getItemKeyRef = useRef(getItemKey);
+  getItemKeyRef.current = getItemKey;
+  const stableGetItemKey = useCallback(
+    (index: number) => getItemKeyRef.current(items[index], index),
+    [items],
+  );
+
   useLayoutEffect(() => {
+    if (!isVirtualized) return;
     const updateMargin = () => {
       if (!listRef.current) return;
       const rect = listRef.current.getBoundingClientRect();
@@ -41,82 +57,57 @@ function VirtualWindowListActive<T>({
       window.removeEventListener('resize', updateMargin);
       observer?.disconnect();
     };
-  }, []);
+  }, [isVirtualized]);
 
   const virtualizer = useWindowVirtualizer({
     count: items.length,
+    enabled: isVirtualized,
     estimateSize: () => estimateSize,
     overscan,
     gap,
     scrollMargin,
-    getItemKey: (index) => getItemKey(items[index], index),
+    getItemKey: stableGetItemKey,
   });
 
   return (
     <div
       ref={listRef}
-      style={{
-        height: `${virtualizer.getTotalSize()}px`,
-        width: '100%',
-        position: 'relative',
-      }}
-    >
-      {virtualizer.getVirtualItems().map((vRow) => {
-        const item = items[vRow.index];
-        if (item === undefined) return null;
-        return (
-          <div
-            key={vRow.key}
-            data-index={vRow.index}
-            ref={virtualizer.measureElement}
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
+      style={
+        isVirtualized
+          ? {
+              height: `${virtualizer.getTotalSize()}px`,
               width: '100%',
-              transform: `translateY(${vRow.start - virtualizer.options.scrollMargin}px)`,
-            }}
-          >
-            {renderItem(item, vRow.index)}
-          </div>
-        );
-      })}
+              position: 'relative',
+            }
+          : { display: 'contents' }
+      }
+    >
+      {isVirtualized
+        ? virtualizer.getVirtualItems().map((vRow) => {
+            const item = items[vRow.index];
+            if (item === undefined) return null;
+            return (
+              <div
+                key={vRow.key}
+                data-index={vRow.index}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${vRow.start - virtualizer.options.scrollMargin}px)`,
+                }}
+              >
+                {renderItem(item, vRow.index)}
+              </div>
+            );
+          })
+        : items.map((item, idx) => (
+            <div key={getItemKey(item, idx)} style={{ display: 'contents' }}>
+              {renderItem(item, idx)}
+            </div>
+          ))}
     </div>
-  );
-}
-
-/**
- * Renders rows directly when `items.length <= threshold` (default 50), and
- * switches to `@tanstack/react-virtual` `useWindowVirtualizer` with dynamic
- * `measureElement` sizing for larger lists.
- */
-export function VirtualWindowList<T>({
-  items,
-  getItemKey,
-  renderItem,
-  estimateSize = 84,
-  gap = 0,
-  overscan = 8,
-  threshold = VIRTUAL_LIST_THRESHOLD,
-}: VirtualWindowListProps<T>) {
-  if (items.length <= threshold) {
-    return (
-      <>
-        {items.map((item, idx) => (
-          <Fragment key={getItemKey(item, idx)}>{renderItem(item, idx)}</Fragment>
-        ))}
-      </>
-    );
-  }
-
-  return (
-    <VirtualWindowListActive
-      items={items}
-      getItemKey={getItemKey}
-      renderItem={renderItem}
-      estimateSize={estimateSize}
-      gap={gap}
-      overscan={overscan}
-    />
   );
 }
