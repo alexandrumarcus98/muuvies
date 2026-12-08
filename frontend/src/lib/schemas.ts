@@ -5,6 +5,7 @@ import { z } from 'zod';
 export const loginFormSchema = z.object({
   username: z.string().trim().min(1, 'Username is required.'),
   password: z.string().min(1, 'Password is required.'),
+  email: z.string().optional().default(''),
 });
 export type LoginFormValues = z.infer<typeof loginFormSchema>;
 
@@ -33,9 +34,9 @@ export type ForgotFormValues = z.infer<typeof forgotFormSchema>;
 export const resetFormSchema = z
   .object({
     password: z.string().min(8, 'Password must be at least 8 characters long.'),
-    confirmPassword: z.string().optional().default(''),
+    confirmPassword: z.string().min(1, 'Please confirm your password.'),
   })
-  .refine((data) => !data.confirmPassword || data.password === data.confirmPassword, {
+  .refine((data) => data.password === data.confirmPassword, {
     message: 'Passwords do not match.',
     path: ['confirmPassword'],
   });

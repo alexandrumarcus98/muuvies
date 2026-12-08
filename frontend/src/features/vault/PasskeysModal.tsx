@@ -42,10 +42,15 @@ export function PasskeysModal({ open, onClose }: PasskeysModalProps) {
     }
   }, [open, loadPasskeys, reset, clearError]);
 
-  const handleRegister = handleSubmit(async ({ deviceName }) => {
-    const ok = await registerPasskey(deviceName ?? '');
-    if (ok) reset({ deviceName: '' });
-  });
+  const handleRegister = handleSubmit(
+    async ({ deviceName }) => {
+      const ok = await registerPasskey(deviceName ?? '');
+      if (ok) reset({ deviceName: '' });
+    },
+    () => {
+      clearError();
+    },
+  );
 
   const displayError = error || errors.deviceName?.message || null;
 

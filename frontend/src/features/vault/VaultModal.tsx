@@ -47,20 +47,25 @@ export function VaultModal({ open, unlocked = false, onClose, onChanged }: Vault
     }
   }, [open, reset, clearError]);
 
-  const handlePinUnlock = handleSubmit(async ({ pin }) => {
-    setPinBusy(true);
-    clearError();
-    try {
-      await dispatch(unlockVaultPinThunk(pin)).unwrap();
-      reset({ pin: '' });
-      onChanged();
-      onClose();
-    } catch (err) {
-      setError(typeof err === 'string' ? err : 'Unable to unlock Vault.');
-    } finally {
-      setPinBusy(false);
-    }
-  });
+  const handlePinUnlock = handleSubmit(
+    async ({ pin }) => {
+      setPinBusy(true);
+      clearError();
+      try {
+        await dispatch(unlockVaultPinThunk(pin)).unwrap();
+        reset({ pin: '' });
+        onChanged();
+        onClose();
+      } catch (err) {
+        setError(typeof err === 'string' ? err : 'Unable to unlock Vault.');
+      } finally {
+        setPinBusy(false);
+      }
+    },
+    () => {
+      clearError();
+    },
+  );
 
   async function handlePasskeyUnlock() {
     const ok = await unlockVaultWithPasskey();

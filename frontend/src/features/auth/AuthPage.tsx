@@ -188,34 +188,39 @@ export default function AuthPage({
     window.location.assign(getSafeNextUrl());
   };
 
-  const handleResendVerification = handleResendFormSubmit(async ({ email }) => {
-    if (resendLoading) return;
-    const targetEmail = (email || verificationSentEmail).trim();
+  const handleResendVerification = handleResendFormSubmit(
+    async ({ email }) => {
+      if (resendLoading) return;
+      const targetEmail = (email || verificationSentEmail).trim();
 
-    setResendLoading(true);
-    setStatusMessage('');
-    try {
-      const raw = await apiFetch<unknown>('/api/auth/resend-verification', {
-        method: 'POST',
-        body: JSON.stringify({ email: targetEmail }),
-      });
-      const res = parseWithSchema(
-        authActionResponseSchema,
-        raw,
-        'Unexpected resend verification response.',
-      );
+      setResendLoading(true);
+      setStatusMessage('');
+      try {
+        const raw = await apiFetch<unknown>('/api/auth/resend-verification', {
+          method: 'POST',
+          body: JSON.stringify({ email: targetEmail }),
+        });
+        const res = parseWithSchema(
+          authActionResponseSchema,
+          raw,
+          'Unexpected resend verification response.',
+        );
+        setError('');
+        setStatusMessage(res.message || 'Verification email sent. Please check your inbox.');
+      } catch (err) {
+        setError(
+          err instanceof ApiError || err instanceof Error
+            ? err.message
+            : 'Could not resend verification email right now.',
+        );
+      } finally {
+        setResendLoading(false);
+      }
+    },
+    () => {
       setError('');
-      setStatusMessage(res.message || 'Verification email sent. Please check your inbox.');
-    } catch (err) {
-      setError(
-        err instanceof ApiError || err instanceof Error
-          ? err.message
-          : 'Could not resend verification email right now.',
-      );
-    } finally {
-      setResendLoading(false);
-    }
-  });
+    },
+  );
 
   const handlePasskeyLogin = async () => {
     if (!passkeySupported || passkeyLoading || loading) return;
@@ -274,7 +279,8 @@ export default function AuthPage({
     }
   };
 
-  const onSubmit = handleSubmit(async (values) => {
+  const onSubmit = handleSubmit(
+    async (values) => {
     if (loading) return;
 
     setLoading(true);
@@ -369,7 +375,7 @@ export default function AuthPage({
         setShowResend(true);
         const fallbackEmail = values.username.includes('@')
           ? values.username.trim()
-          : values.email.trim();
+          : (values.email ?? '').trim();
         if (fallbackEmail) setResendValue('email', fallbackEmail);
         setError('Email not verified. Check your inbox or resend the verification email.');
         return;
@@ -385,6 +391,9 @@ export default function AuthPage({
     } finally {
       setLoading(false);
     }
+  },
+  () => {
+    setError('');
   });
 
   const fieldError =
