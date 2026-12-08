@@ -16,10 +16,26 @@ reviews:
       instructions: |
         Review FastAPI routers and services for SSRF protections, SQLite WAL/FTS5 safety,
         Adult Vault privacy/isolation, and proper secret/credential handling.
+        Adult Vault stealth: locked sessions MUST return 404 (never 401/403) on /api/vault/* and /api/vault/x/*.
+        Adult/Whisparr/Vault items, URLs, errors must NEVER leak into locked responses, suggestions, logs, telemetry, Sentry.
+        SSRF: external fetches/redirects MUST validate public DNS/IPs, schemes, ports, magic-byte content types. Never bypass url_safety.py.
+        Layering: SQLAlchemy queries in backend/app/services/* (not routers). Schema changes in alembic/versions/.
+        Regenerate frontend/openapi.json + frontend/src/types/api.gen.ts on API/schema changes.
+        Reuse HTTPX pools from backend/app/services/http_clients.py. No per-request AsyncClient.
+        Hygiene: no secrets, personal domains, private IPs. Skip Ruff/mypy/ESLint/TypeScript style nitpicks.
     - path: "frontend/src/**"
       instructions: |
         Check React 19 + TypeScript code for AbortController cancellation, reduced-motion support,
         and clean error/loading state handling.
+        Adult Vault: public landing and auth pages must never name or hint at vault/adult content.
+        No raw hex colors - use --bp-* tokens from frontend/src/styles/tokens.css only.
+        GSAP only from frontend/src/motion/gsap.ts. Dialogs through components/Modal.tsx.
+        Reduced motion support required. AbortController for cancellations.
+        Skip ESLint/TypeScript style nitpicks.
     - path: "scripts/**"
       instructions: |
         Verify backup/deploy scripts safely handle SQLite WAL + .fernet_key and avoid destructive defaults.
+    - path: "alembic/versions/**"
+      instructions: |
+        Schema changes only. No data migrations without explicit approval.
+        Run scripts/backup_data.sh before applying.

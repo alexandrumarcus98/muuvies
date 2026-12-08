@@ -32,3 +32,19 @@ When reviewing or writing code in this repository, enforce these non-negotiable 
 ## 6. Visual System (`DESIGN.md`)
 - All UI in `frontend/src/` MUST conform to [DESIGN.md](../DESIGN.md): `--bp-*` color tokens from `frontend/src/styles/tokens.css` only (`canvas`, `surface`, `raised`, `ink`, `muted`, `line`, `line-strong`, `red`, `ok`, `warn`; no raw hex in components), Geist / Geist Mono / Newsreader italic as specified, the `bp-*` component classes (`.bp-pill`, `.bp-input`, `.bp-card`, `.bp-tag`, `.bp-kicker`, `.bp-modal`), at most one serif accent per heading, and no purple/violet, cursor followers in the app, film grain or app-wide smooth-scroll (Lenis runs on the landing only). Motion rules, including reduced motion, are in DESIGN.md section 4.
 - The public landing and auth pages never name or hint at the vault or adult content.
+
+## 7. SSRF & URL Safety (Review Focus)
+- External fetches/redirects MUST validate: public DNS/IPs (no private ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16), allowed schemes (https only for external), allowed ports (443, 80), magic-byte content type verification.
+- NEVER bypass `url_safety.py` validation.
+
+## 8. Layering & Database Discipline (Review Focus)
+- SQLAlchemy queries MUST stay in `backend/app/services/*` (NOT in routers).
+- Schema changes MUST be in `alembic/versions/`.
+- When API routes/schemas change: regenerate `frontend/openapi.json` + `frontend/src/types/api.gen.ts`.
+- Use persistent HTTPX pools from `backend/app/services/http_clients.py` (`get_search_client`, `get_telemetry_client`).
+- Never create per-request `httpx.AsyncClient` instances.
+
+## 9. Verification & Hygiene (Review Focus)
+- NO secrets, personal domains, or private IPs in committed files.
+- Skip style nitpicks already enforced by: Ruff, mypy, ESLint, TypeScript.
+- Focus on architectural invariants, not formatting.

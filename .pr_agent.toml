@@ -1,0 +1,79 @@
+# PR-Agent configuration for muuvies
+# Uses NVIDIA NIM endpoint via NVIDIA_NIM_API_KEY secret
+# Triggers ONLY on explicit /review, /improve, /ask comments (not automatic on PR open/sync)
+
+[pr_reviewer]
+auto_review = false
+auto_describe = false
+auto_improve = false
+# Only respond to explicit commands from collaborators/owner
+require_collaborator = true
+# NVIDIA NIM model configuration
+model = "meta/llama-3.1-70b-instruct"
+temperature = 0.0
+# Extra instructions specific to muuvies invariants
+extra_instructions = """
+## Muuvies-Specific Review Instructions
+
+### Adult Vault Stealth & Privacy (CRITICAL)
+- Locked sessions MUST return HTTP 404 (never 401/403) on /api/vault/* and /api/vault/x/* endpoints
+- Adult/Whisparr/Vault items, URLs, and errors must NEVER leak into:
+  - Locked-session responses
+  - Search suggestions
+  - Logs
+  - Telemetry
+  - Sentry payloads/frame locals
+- When vault is locked, adult content must be stripped cleanly or return 404
+
+### SSRF & URL Safety
+- All external fetches/redirects MUST validate:
+  - Public DNS/IPs (no private ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16)
+  - Allowed schemes (https only for external)
+  - Allowed ports (443, 80)
+  - Magic-byte content type verification
+- NEVER bypass url_safety.py validation
+
+### Layering & Database Discipline
+- SQLAlchemy queries MUST stay in backend/app/services/* (NOT in routers)
+- Schema changes MUST be in alembic/versions/
+- When API routes/schemas change: regenerate frontend/openapi.json + frontend/src/types/api.gen.ts
+- Use persistent HTTPX pools from backend/app/services/http_clients.py (get_search_client, get_telemetry_client)
+- Never create per-request httpx.AsyncClient instances
+
+### Verification & Hygiene
+- NO secrets, personal domains, or private IPs in committed files
+- Skip style nitpicks already enforced by: Ruff, mypy, ESLint, TypeScript
+- Focus on architectural invariants, not formatting
+"""
+
+[pr_code_suggestions]
+auto_improve = false
+require_collaborator = true
+extra_instructions = """
+## Muuvies Code Suggestion Instructions
+
+### Adult Vault Stealth & Privacy (CRITICAL)
+- Locked sessions MUST return HTTP 404 (never 401/403) on /api/vault/* and /api/vault/x/*
+- Adult/Whisparr/Vault items, URLs, errors must NEVER leak in locked responses, suggestions, logs, telemetry, Sentry
+
+### SSRF & URL Safety
+- External fetches/redirects: validate public DNS/IPs, schemes, ports, magic-byte content types
+- Never bypass url_safety.py
+
+### Layering & DB
+- SQLAlchemy queries in backend/app/services/* (not routers)
+- Schema changes in alembic/versions/
+- Regenerate frontend/openapi.json + frontend/src/types/api.gen.ts on API/schema changes
+- Reuse HTTPX pools from backend/app/services/http_clients.py
+
+### Hygiene
+- No secrets, personal domains, private IPs in commits
+- Skip Ruff/mypy/ESLint/TypeScript style nitpicks
+"""
+
+[pr_ask]
+require_collaborator = true
+
+[pr_description]
+auto_describe = false
+require_collaborator = true
