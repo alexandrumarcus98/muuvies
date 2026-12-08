@@ -1,5 +1,7 @@
+import contextlib
 import hmac
 import time
+
 from fastapi import Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,13 +18,13 @@ from backend.app.schemas import (
     VaultUnlockRequest,
 )
 from backend.app.security import (
+    check_vault_unlocked,
     create_session_token,
     get_client_ip,
     get_current_session,
     get_current_user_optional,
     vault_limiter,
     verify_secret,
-    check_vault_unlocked,
 )
 from backend.app.services.passkeys import (
     PasskeyVerificationError,
@@ -37,9 +39,7 @@ router = public_router(prefix="/api/vault", tags=["Adult Vault"])
 _user_router = user_router(tags=["Adult Vault"])
 
 
-def _issue_vault_unlocked_response(
-    response: Response, session: dict
-) -> VaultStatusResponse:
+def _issue_vault_unlocked_response(response: Response, session: dict) -> VaultStatusResponse:
     """Issue a refreshed HttpOnly session cookie with Vault unlocked for configured timeout."""
     now = int(time.time())
     vault_exp = now + (settings.VAULT_TIMEOUT_MINUTES * 60)
@@ -79,11 +79,7 @@ async def _require_stealth_vault_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
     username = (session.get("sub") or "").strip()
-    user = (
-        (await db.execute(select(User).where(User.username == username)))
-        .scalars()
-        .first()
-    )
+    user = (await db.execute(select(User).where(User.username == username))).scalars().first()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
@@ -124,11 +120,12 @@ async def unlock_vault(
     pin_valid = False
     if user and user.vault_pin_hash:
         pin_valid = verify_secret(payload.pin, user.vault_pin_hash)
-    elif (user and user.role == "admin") or (
-        not user and session.get("role") == "admin"
+    elif (
+        ((user and user.role == "admin") or (not user and session.get("role") == "admin"))
+        and settings.VAULT_PIN
+        and hmac.compare_digest(payload.pin, settings.VAULT_PIN)
     ):
-        if settings.VAULT_PIN and hmac.compare_digest(payload.pin, settings.VAULT_PIN):
-            pin_valid = True
+        pin_valid = True
 
     if not pin_valid:
         vault_limiter.record_failure(rate_key)
@@ -148,7 +145,7 @@ async def vault_unlock_passkey_options(
     vault_auth: tuple[dict, User] = Depends(_require_stealth_vault_user),
 ):
     """Generate biometric WebAuthn options scoped strictly to the authenticated Vault user."""
-    session, user = vault_auth
+    _session, user = vault_auth
     ip = get_client_ip(request)
     rate_key = f"{ip}:{user.username}"
     is_limited, retry_after = vault_limiter.is_rate_limited(rate_key)
@@ -158,11 +155,7 @@ async def vault_unlock_passkey_options(
             detail=f"Too many failed Vault attempts. Please wait {retry_after} seconds.",
         )
 
-    passkeys = (
-        (await db.execute(select(UserPasskey).where(UserPasskey.user_id == user.id)))
-        .scalars()
-        .all()
-    )
+    passkeys = (await db.execute(select(UserPasskey).where(UserPasskey.user_id == user.id))).scalars().all()
     if not passkeys:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -212,14 +205,12 @@ async def vault_unlock_passkey_verify(
         .first()
     )
     if not passkey:
-        try:
+        with contextlib.suppress(HTTPException):
             consume_challenge(
                 payload.challenge_id,
                 expected_purpose="vault",
                 expected_user_id=user.id,
             )
-        except HTTPException:
-            pass
         vault_limiter.record_failure(rate_key)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

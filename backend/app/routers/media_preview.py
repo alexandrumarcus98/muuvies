@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 from fastapi import Depends, HTTPException, Query, Response, status
 
@@ -26,15 +26,13 @@ async def get_media_preview(
     title: str = Query(..., min_length=1, max_length=300),
     category: str = Query("all", max_length=32),
     session: dict = Depends(get_current_session),
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Return cached TMDB metadata and up to 5 still-frame filenames for a non-adult movie/TV title."""
     session_key = str(session.get("sub") or "")
     try:
         enforce_tmdb_rate_limit(session_key)
     except TmdbRateLimitError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)
-        ) from exc
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
 
     response.headers["Cache-Control"] = "private, max-age=300"
     if is_blocked_adult_query(title, category):

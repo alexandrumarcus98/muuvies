@@ -1,11 +1,10 @@
 import ipaddress
 import json
 import time
-from typing import Optional, Dict, Tuple
 
 from argon2 import PasswordHasher
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import Request, HTTPException, status, Depends
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,7 +45,7 @@ def decrypt_text(cipher_text: str) -> str:
 
 
 # Session Token Management (Signed + Authenticated via Fernet)
-_user_token_version_floors: Dict[str, int] = {}
+_user_token_version_floors: dict[str, int] = {}
 
 
 def set_user_token_version(username: str, version: int) -> None:
@@ -60,7 +59,7 @@ def create_session_token(
     email: str = "",
     role: str = "user",
     vault_unlocked: bool = False,
-    vault_exp: Optional[int] = None,
+    vault_exp: int | None = None,
     ver: int = 1,
 ) -> str:
     now = int(time.time())
@@ -78,7 +77,7 @@ def create_session_token(
     return encrypt_text(json.dumps(payload))
 
 
-def decode_session_token(token: str) -> Optional[dict]:
+def decode_session_token(token: str) -> dict | None:
     try:
         data_str = decrypt_text(token)
         payload = json.loads(data_str)
@@ -90,10 +89,9 @@ def decode_session_token(token: str) -> Optional[dict]:
         if min_ver is not None and int(payload.get("ver", 1)) < min_ver:
             return None
         # Check vault expiration
-        if payload.get("vault_unlocked"):
-            if payload.get("vault_exp", 0) < now:
-                payload["vault_unlocked"] = False
-                payload["vault_exp"] = 0
+        if payload.get("vault_unlocked") and payload.get("vault_exp", 0) < now:
+            payload["vault_unlocked"] = False
+            payload["vault_exp"] = 0
         return payload
     except InvalidToken, Exception:
         return None
@@ -101,13 +99,11 @@ def decode_session_token(token: str) -> Optional[dict]:
 
 # Login Rate Limiting (In-Memory Sliding Window with Bounded Key Table)
 class LoginRateLimiter:
-    def __init__(
-        self, max_attempts: int = 5, window_seconds: int = 300, max_keys: int = 4096
-    ):
+    def __init__(self, max_attempts: int = 5, window_seconds: int = 300, max_keys: int = 4096):
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
         self.max_keys = max(1, int(max_keys))
-        self.attempts: Dict[str, list] = {}
+        self.attempts: dict[str, list] = {}
 
     def _prune_stale(self, now: float) -> None:
         cutoff = now - self.window_seconds
@@ -121,7 +117,7 @@ class LoginRateLimiter:
         for key in stale_keys:
             self.attempts.pop(key, None)
 
-    def is_rate_limited(self, ip: str) -> Tuple[bool, int]:
+    def is_rate_limited(self, ip: str) -> tuple[bool, int]:
         now = time.time()
         stamps = self.attempts.get(ip)
         if not stamps:
@@ -139,14 +135,8 @@ class LoginRateLimiter:
     def record_failure(self, ip: str):
         now = time.time()
         existing = self.attempts.get(ip)
-        fresh = (
-            [t for t in existing if now - t < self.window_seconds] if existing else []
-        )
-        if (
-            not fresh
-            and ip not in self.attempts
-            and len(self.attempts) >= self.max_keys
-        ):
+        fresh = [t for t in existing if now - t < self.window_seconds] if existing else []
+        if not fresh and ip not in self.attempts and len(self.attempts) >= self.max_keys:
             self._prune_stale(now)
             while len(self.attempts) >= self.max_keys:
                 oldest_key = next(iter(self.attempts), None)
@@ -173,7 +163,7 @@ _TRUSTED_PROXY_NETS = (
 )
 
 
-def is_trusted_proxy_ip(ip_str: Optional[str]) -> bool:
+def is_trusted_proxy_ip(ip_str: str | None) -> bool:
     """Return True only for loopback and Docker bridge proxies (never WireGuard 10.0.0.0/8 or public peers)."""
     raw = (ip_str or "").strip()
     if not raw:
@@ -187,7 +177,7 @@ def is_trusted_proxy_ip(ip_str: Optional[str]) -> bool:
     return any(addr in net for net in _TRUSTED_PROXY_NETS)
 
 
-def _parse_valid_ip(candidate: str) -> Optional[str]:
+def _parse_valid_ip(candidate: str) -> str | None:
     raw = (candidate or "").strip()
     if not raw:
         return None
@@ -220,7 +210,7 @@ def get_client_ip(request: Request) -> str:
     return peer_ip
 
 
-def extract_session_token(request: Request) -> Optional[str]:
+def extract_session_token(request: Request) -> str | None:
     token = request.cookies.get(settings.COOKIE_NAME)
     if not token:
         auth_header = request.headers.get("Authorization")
@@ -230,18 +220,16 @@ def extract_session_token(request: Request) -> Optional[str]:
 
 
 async def _validate_session_against_db(
-    payload: Optional[dict],
-    db: Optional[AsyncSession] = None,
-) -> Optional[dict]:
+    payload: dict | None,
+    db: AsyncSession | None = None,
+) -> dict | None:
     if not payload:
         return None
     username = (payload.get("sub") or "").strip()
     if not username:
         return None
 
-    stmt = select(User.is_active, User.token_version, User.role).where(
-        User.username == username
-    )
+    stmt = select(User.is_active, User.token_version, User.role).where(User.username == username)
     if db is not None:
         row = (await db.execute(stmt)).first()
     else:
@@ -286,8 +274,8 @@ async def get_current_session(
 
 async def get_current_user_optional(
     request: Request,
-    db: Optional[AsyncSession] = None,
-) -> Optional[dict]:
+    db: AsyncSession | None = None,
+) -> dict | None:
     token = extract_session_token(request)
     if not token:
         return None

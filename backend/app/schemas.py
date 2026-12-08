@@ -1,5 +1,6 @@
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -8,7 +9,7 @@ class RegisterRequest(BaseModel):
     username: str
     email: str
     password: str
-    invite_code: Optional[str] = None
+    invite_code: str | None = None
 
 
 class AuthConfigResponse(BaseModel):
@@ -58,7 +59,7 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     success: bool
     username: str
-    email: Optional[str] = None
+    email: str | None = None
     role: str = "user"
     vault_unlocked: bool
     message: str
@@ -76,31 +77,31 @@ class VaultStatusResponse(BaseModel):
 
 class PasskeyOptionsResponse(BaseModel):
     challenge_id: str
-    options: Dict[str, Any]
+    options: dict[str, Any]
 
 
 class PasskeyRegisterVerifyRequest(BaseModel):
     challenge_id: str = Field(..., min_length=8, max_length=256)
-    credential: Dict[str, Any]
+    credential: dict[str, Any]
     device_name: str = Field(default="Passkey", max_length=128)
 
 
 class PasskeyAuthVerifyRequest(BaseModel):
     challenge_id: str = Field(..., min_length=8, max_length=256)
-    credential: Dict[str, Any]
+    credential: dict[str, Any]
 
 
 class PasskeyInfo(BaseModel):
     id: int
     device_name: str
-    transports: List[str] = Field(default_factory=list)
+    transports: list[str] = Field(default_factory=list)
     sign_count: int = 0
     created_at: datetime
-    last_used_at: Optional[datetime] = None
+    last_used_at: datetime | None = None
 
 
 class PasskeyListResponse(BaseModel):
-    passkeys: List[PasskeyInfo] = Field(default_factory=list)
+    passkeys: list[PasskeyInfo] = Field(default_factory=list)
 
 
 # Search & AI
@@ -126,28 +127,28 @@ class SearchResultItem(BaseModel):
     title: str
     category: str
     indexer: str
-    sources: List[str] = Field(default_factory=list)
-    best_source: Optional[str] = None
+    sources: list[str] = Field(default_factory=list)
+    best_source: str | None = None
     size: int
     size_formatted: str
     seeders: int
     leechers: int
-    download_url: Optional[str] = None
-    magnet_url: Optional[str] = None
-    info_hash: Optional[str] = None
-    publish_date: Optional[str] = None
+    download_url: str | None = None
+    magnet_url: str | None = None
+    info_hash: str | None = None
+    publish_date: str | None = None
     already_grabbed: bool = False
     can_grab: bool = True
     in_library: bool = False
-    library_item_title: Optional[str] = None
-    library_item_id: Optional[str] = None
-    quality_score: Optional[int] = None
-    muuvies_score: Optional[float] = None
-    badges: List[QualityBadge] = Field(default_factory=list)
+    library_item_title: str | None = None
+    library_item_id: str | None = None
+    quality_score: int | None = None
+    muuvies_score: float | None = None
+    badges: list[QualityBadge] = Field(default_factory=list)
     ai_pick: bool = False
-    ai_analysis: Optional[str] = None
-    preview_token: Optional[str] = None
-    res: Optional[str] = None
+    ai_analysis: str | None = None
+    preview_token: str | None = None
+    res: str | None = None
 
 
 class AdultPreviewImage(BaseModel):
@@ -156,17 +157,17 @@ class AdultPreviewImage(BaseModel):
 
 
 class AdultPreviewResponse(BaseModel):
-    images: List[AdultPreviewImage] = Field(default_factory=list)
+    images: list[AdultPreviewImage] = Field(default_factory=list)
     source: str
 
 
 class SmartRankingSummary(BaseModel):
     ai_active: bool
-    query_intent: Optional[str] = None
-    recommended_guid: Optional[str] = None
-    recommended_title: Optional[str] = None
-    recommendation_reason: Optional[str] = None
-    model_used: Optional[str] = None
+    query_intent: str | None = None
+    recommended_guid: str | None = None
+    recommended_title: str | None = None
+    recommendation_reason: str | None = None
+    model_used: str | None = None
 
 
 class CuratorCandidateInput(BaseModel):
@@ -176,10 +177,10 @@ class CuratorCandidateInput(BaseModel):
     size_formatted: str = ""
     seeders: int = 0
     indexer: str = "Unknown"
-    sources: List[str] = Field(default_factory=list)
-    quality_score: Optional[int] = None
-    muuvies_score: Optional[float] = None
-    badges: List[QualityBadge] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    quality_score: int | None = None
+    muuvies_score: float | None = None
+    badges: list[QualityBadge] = Field(default_factory=list)
     in_library: bool = False
 
 
@@ -187,12 +188,12 @@ class CuratorRequest(BaseModel):
     query: str
     category: str = "All"
     format_filter: str = "all"
-    candidates: List[CuratorCandidateInput] = Field(default_factory=list)
+    candidates: list[CuratorCandidateInput] = Field(default_factory=list)
 
 
 class CuratorResponse(BaseModel):
-    ai_ranking: Optional[SmartRankingSummary] = None
-    ratings: Dict[str, str] = Field(default_factory=dict)
+    ai_ranking: SmartRankingSummary | None = None
+    ratings: dict[str, str] = Field(default_factory=dict)
     cached: bool = False
 
 
@@ -205,34 +206,34 @@ class SearchResponse(BaseModel):
     page_size: int = 20
     total_pages: int = 1
     total_found: int = 0
-    results: List[SearchResultItem]
-    ai_ranking: Optional[SmartRankingSummary] = None
+    results: list[SearchResultItem]
+    ai_ranking: SmartRankingSummary | None = None
     vault_active: bool = False  # True if stealth mode active
     deep_active: bool = False
     partial: bool = False
-    slow_indexers: List[str] = Field(default_factory=list)
-    skipped_indexers: List[str] = Field(default_factory=list)
-    duration_ms: Optional[int] = None
+    slow_indexers: list[str] = Field(default_factory=list)
+    skipped_indexers: list[str] = Field(default_factory=list)
+    duration_ms: int | None = None
 
 
 class SearchSuggestionItem(BaseModel):
     title: str
     category: str = "Media"  # Movie, TV Series, History
-    year: Optional[int] = None
+    year: int | None = None
     source: str = "library"  # library, history, trending
 
 
 class SearchSuggestionsResponse(BaseModel):
     query: str
-    suggestions: List[SearchSuggestionItem]
+    suggestions: list[SearchSuggestionItem]
 
 
 # Grabbing
 class QuickGrabRequest(BaseModel):
     title: str
-    download_url: Optional[str] = None
-    magnet_url: Optional[str] = None
-    info_hash: Optional[str] = None
+    download_url: str | None = None
+    magnet_url: str | None = None
+    info_hash: str | None = None
     category: str = "Movies"  # Movies, TV Shows, adult
     indexer: str = "Unknown"
     size: int = 0
@@ -245,21 +246,21 @@ class ArrMonitorRequest(BaseModel):
     category: str = "Movies"  # Movies, TV Shows, adult
     indexer: str = "Unknown"
     size: int = 0
-    guid: Optional[str] = None
-    download_url: Optional[str] = None
-    magnet_url: Optional[str] = None
-    info_hash: Optional[str] = None
-    year: Optional[int] = None
-    tmdb_id: Optional[int] = None
-    tvdb_id: Optional[int] = None
+    guid: str | None = None
+    download_url: str | None = None
+    magnet_url: str | None = None
+    info_hash: str | None = None
+    year: int | None = None
+    tmdb_id: int | None = None
+    tvdb_id: int | None = None
 
 
 class GrabResponse(BaseModel):
     success: bool
     target: str  # qbittorrent, radarr, sonarr, whisparr
     message: str
-    info_hash: Optional[str] = None
-    history_id: Optional[int] = None
+    info_hash: str | None = None
+    history_id: int | None = None
 
 
 class GrabHistoryItem(BaseModel):
@@ -271,7 +272,7 @@ class GrabHistoryItem(BaseModel):
     size_formatted: str
     target: str
     status: str
-    info_hash: Optional[str] = None
+    info_hash: str | None = None
     created_at: datetime
 
 
@@ -297,7 +298,7 @@ class TorrentQueueItem(BaseModel):
 
 
 class QueueActionRequest(BaseModel):
-    hashes: List[str]
+    hashes: list[str]
     action: str  # pause, resume, delete
     delete_files: bool = False
 
@@ -306,16 +307,16 @@ class QueueActionRequest(BaseModel):
 class ServiceStatus(BaseModel):
     name: str
     connected: bool
-    status_code: Optional[int] = None
-    latency_ms: Optional[float] = None
-    version: Optional[str] = None
+    status_code: int | None = None
+    latency_ms: float | None = None
+    version: str | None = None
     url: str
     launcher_url: str
     protected_by_vault: bool = False
 
 
 class TelemetryResponse(BaseModel):
-    services: List[ServiceStatus]
+    services: list[ServiceStatus]
     download_speed_bps: int
     upload_speed_bps: int
     download_speed_formatted: str
@@ -331,17 +332,17 @@ class TelemetryResponse(BaseModel):
 
 # Settings
 class SettingsUpdateRequest(BaseModel):
-    gemini_api_key: Optional[str] = None
-    github_token: Optional[str] = None
-    ai_provider: Optional[str] = None
-    prowlarr_api_key: Optional[str] = None
-    radarr_api_key: Optional[str] = None
-    sonarr_api_key: Optional[str] = None
-    whisparr_api_key: Optional[str] = None
-    cross_seed_api_key: Optional[str] = None
-    qbittorrent_password: Optional[str] = None
-    vault_pin: Optional[str] = None
-    sentry_dsn: Optional[str] = None
+    gemini_api_key: str | None = None
+    github_token: str | None = None
+    ai_provider: str | None = None
+    prowlarr_api_key: str | None = None
+    radarr_api_key: str | None = None
+    sonarr_api_key: str | None = None
+    whisparr_api_key: str | None = None
+    cross_seed_api_key: str | None = None
+    qbittorrent_password: str | None = None
+    vault_pin: str | None = None
+    sentry_dsn: str | None = None
 
 
 class SettingsResponse(BaseModel):
@@ -377,4 +378,4 @@ class PlaybackProgressResponse(BaseModel):
     duration_seconds: float = 0.0
     progress_pct: float = 0.0
     completed: bool = False
-    updated_at: Optional[datetime] = None
+    updated_at: datetime | None = None

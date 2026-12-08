@@ -1,10 +1,12 @@
-import os
-import secrets
+import logging
 from pathlib import Path
 from urllib.parse import urlparse
+
 from cryptography.fernet import Fernet
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_config_logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -115,20 +117,13 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def _auto_enable_email_verification(self) -> "Settings":
-        if (
-            "REQUIRE_EMAIL_VERIFICATION" not in self.model_fields_set
-            and (self.RESEND_API_KEY or "").strip()
-        ):
+    def _auto_enable_email_verification(self) -> Settings:
+        if "REQUIRE_EMAIL_VERIFICATION" not in self.model_fields_set and (self.RESEND_API_KEY or "").strip():
             self.REQUIRE_EMAIL_VERIFICATION = True
         return self
 
     def get_allowed_emails_set(self) -> set[str]:
-        return {
-            e.strip().lower()
-            for e in (self.ALLOWED_EMAILS or "").split(",")
-            if e.strip()
-        }
+        return {e.strip().lower() for e in (self.ALLOWED_EMAILS or "").split(",") if e.strip()}
 
     def get_webauthn_rp_id(self, request_host: str = "") -> str:
         """Resolve WebAuthn RP ID from WEBAUTHN_RP_ID, dev/test host, or PUBLIC_BASE_URL."""
@@ -150,8 +145,8 @@ class Settings(BaseSettings):
                 k = self.FERNET_KEY.encode("utf-8")
                 Fernet(k)  # test validity
                 return k
-            except Exception:
-                pass
+            except Exception as exc:
+                _config_logger.debug("Configured FERNET_KEY invalid, falling back to key file: %s", exc)
         # Fall back to a stable key file in DATA_DIR or generate one
         key_file = Path(self.DATA_DIR) / ".fernet_key"
         if key_file.exists():
@@ -160,8 +155,8 @@ class Settings(BaseSettings):
         try:
             Path(self.DATA_DIR).mkdir(parents=True, exist_ok=True)
             key_file.write_bytes(new_key)
-        except Exception:
-            pass
+        except Exception as exc:
+            _config_logger.debug("Could not persist generated Fernet key to %s: %s", key_file, exc)
         return new_key
 
 

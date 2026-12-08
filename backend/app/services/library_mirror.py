@@ -6,9 +6,10 @@ import asyncio
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Sequence
+from collections.abc import Sequence
+from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from backend.app.database import engine
 from backend.app.services.arr_client import (
@@ -112,25 +113,12 @@ async def ensure_library_mirror_schema(force: bool = False) -> None:
                 """
             )
         )
-        cols = [
-            r[1]
-            for r in (
-                await conn.execute(text("PRAGMA table_info(library_items)"))
-            ).fetchall()
-        ]
+        cols = [r[1] for r in (await conn.execute(text("PRAGMA table_info(library_items)"))).fetchall()]
         if "file_path" not in cols:
-            await conn.execute(
-                text("ALTER TABLE library_items ADD COLUMN file_path TEXT DEFAULT ''")
-            )
+            await conn.execute(text("ALTER TABLE library_items ADD COLUMN file_path TEXT DEFAULT ''"))
         if "size_bytes" not in cols:
-            await conn.execute(
-                text("ALTER TABLE library_items ADD COLUMN size_bytes BIGINT DEFAULT 0")
-            )
-        await conn.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_library_items_service ON library_items (service)"
-            )
-        )
+            await conn.execute(text("ALTER TABLE library_items ADD COLUMN size_bytes BIGINT DEFAULT 0"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_library_items_service ON library_items (service)"))
         await conn.execute(
             text(
                 """
@@ -157,9 +145,7 @@ def reset_schema_flag() -> None:
     _SCHEMA_READY = False
 
 
-async def replace_service_library_items(
-    service: str, items: List[Dict[str, Any]]
-) -> int:
+async def replace_service_library_items(service: str, items: list[dict[str, Any]]) -> int:
     """Replace all mirrored library rows for one *arr service and rebuild the FTS5 index."""
     await ensure_library_mirror_schema()
     svc = service.strip().lower()
@@ -173,15 +159,8 @@ async def replace_service_library_items(
         ext_id = it.get("id")
         if ext_id is None:
             ext_id = idx + 1
-        clean_title = str(
-            it.get("clean_title") or re.sub(r"[^a-zA-Z0-9]", "", title.lower())
-        )
-        size_val = (
-            it.get("size_bytes")
-            or it.get("sizeOnDisk")
-            or (it.get("statistics") or {}).get("sizeOnDisk")
-            or 0
-        )
+        clean_title = str(it.get("clean_title") or re.sub(r"[^a-zA-Z0-9]", "", title.lower()))
+        size_val = it.get("size_bytes") or it.get("sizeOnDisk") or (it.get("statistics") or {}).get("sizeOnDisk") or 0
         rows.append(
             {
                 "service": svc,
@@ -198,30 +177,26 @@ async def replace_service_library_items(
         )
 
     async with engine.begin() as conn:
-        await conn.execute(
-            text("DELETE FROM library_items WHERE service = :svc"), {"svc": svc}
-        )
+        await conn.execute(text("DELETE FROM library_items WHERE service = :svc"), {"svc": svc})
         if rows:
             await conn.execute(
                 text(
                     """
                     INSERT OR REPLACE INTO library_items
-                        (service, external_id, title, clean_title, year, has_file, monitored, file_path, size_bytes, updated_at)
+                        (service, external_id, title, clean_title, year, has_file,
+                         monitored, file_path, size_bytes, updated_at)
                     VALUES
-                        (:service, :external_id, :title, :clean_title, :year, :has_file, :monitored, :file_path, :size_bytes, :updated_at)
+                        (:service, :external_id, :title, :clean_title, :year, :has_file,
+                         :monitored, :file_path, :size_bytes, :updated_at)
                     """
                 ),
                 rows,
             )
-        await conn.execute(
-            text("INSERT INTO library_items_fts(library_items_fts) VALUES('rebuild')")
-        )
+        await conn.execute(text("INSERT INTO library_items_fts(library_items_fts) VALUES('rebuild')"))
     return len(rows)
 
 
-async def update_library_item_file_path(
-    service: str, external_id: int, file_path: str
-) -> None:
+async def update_library_item_file_path(service: str, external_id: int, file_path: str) -> None:
     """Persist an on-demand resolved media file_path back into library_items."""
     await ensure_library_mirror_schema()
     async with engine.begin() as conn:
@@ -239,7 +214,7 @@ async def update_library_item_file_path(
         )
 
 
-async def sync_library_mirror() -> Dict[str, int]:
+async def sync_library_mirror() -> dict[str, int]:
     """Fetch Radarr, Sonarr, and Whisparr libraries concurrently and mirror them into SQLite."""
     await ensure_library_mirror_schema()
     async with _SYNC_LOCK:
@@ -249,20 +224,18 @@ async def sync_library_mirror() -> Dict[str, int]:
             whisparr_client.fetch_library_titles_with_status(),
             return_exceptions=True,
         )
-        counts: Dict[str, int] = {}
-        for svc_name, res in zip(("radarr", "sonarr", "whisparr"), results):
+        counts: dict[str, int] = {}
+        for svc_name, res in zip(("radarr", "sonarr", "whisparr"), results, strict=True):
             if isinstance(res, tuple):
                 ok, items = res
                 if ok:
-                    counts[svc_name] = await replace_service_library_items(
-                        svc_name, items
-                    )
+                    counts[svc_name] = await replace_service_library_items(svc_name, items)
         return counts
 
 
-def _extract_fts_tokens(texts: Sequence[str], max_tokens: int = 16) -> List[str]:
+def _extract_fts_tokens(texts: Sequence[str], max_tokens: int = 16) -> list[str]:
     """Extract clean alphanumeric search tokens suitable for safe FTS5 MATCH expressions."""
-    tokens: List[str] = []
+    tokens: list[str] = []
     seen = set()
     for raw in texts:
         if not raw:
@@ -270,10 +243,9 @@ def _extract_fts_tokens(texts: Sequence[str], max_tokens: int = 16) -> List[str]
         for tok in re.findall(r"[a-zA-Z0-9]{2,}", str(raw).lower()):
             if tok in _NOISE_TOKENS or tok in seen:
                 continue
-            if re.fullmatch(r"(19|20)\d{2}", tok):
+            if re.fullmatch(r"(19|20)\d{2}", tok) and len(tokens) >= 6:
                 # Years help disambiguate less than title words if lots of tokens exist; keep only if short
-                if len(tokens) >= 6:
-                    continue
+                continue
             seen.add(tok)
             tokens.append(tok)
             if len(tokens) >= max_tokens:
@@ -285,7 +257,7 @@ async def query_library_fts(
     query_terms: Sequence[str] | str,
     vault_unlocked: bool = False,
     limit: int = 40,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Query the local SQLite FTS5 library mirror in <2ms without network round-trips."""
     await ensure_library_mirror_schema()
 
@@ -295,26 +267,26 @@ async def query_library_fts(
         return []
 
     fts_expr = " OR ".join(f'"{tok}"*' for tok in tokens)
-    allowed_services = (
-        ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
-    )
-    svc_placeholders = ", ".join(f"'{s}'" for s in allowed_services)
+    allowed_services = ["radarr", "sonarr", "whisparr"] if vault_unlocked else ["radarr", "sonarr"]
 
     sql = text(
-        f"""
+        """
         SELECT l.service, l.external_id, l.title, l.clean_title, l.year, l.has_file, l.monitored
         FROM library_items_fts f
         JOIN library_items l ON l.id = f.rowid
         WHERE library_items_fts MATCH :fts_expr
-          AND l.service IN ({svc_placeholders})
+          AND l.service IN :services
         ORDER BY bm25(library_items_fts)
         LIMIT :limit
         """
-    )
+    ).bindparams(bindparam("services", expanding=True))
 
     try:
         async with engine.connect() as conn:
-            res = await conn.execute(sql, {"fts_expr": fts_expr, "limit": int(limit)})
+            res = await conn.execute(
+                sql,
+                {"fts_expr": fts_expr, "services": allowed_services, "limit": int(limit)},
+            )
             rows = res.fetchall()
     except Exception as exc:
         logger.debug("FTS5 mirror query skipped or failed: %s", exc)
@@ -336,25 +308,21 @@ async def query_library_fts(
 
 async def get_library_overview_from_mirror(
     vault_unlocked: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Return Radarr/Sonarr/(Whisparr) items from the local SQLite mirror (<2ms)."""
     await ensure_library_mirror_schema()
-    allowed_services = (
-        ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
-    )
-    svc_placeholders = ", ".join(f"'{s}'" for s in allowed_services)
+    allowed_services = ["radarr", "sonarr", "whisparr"] if vault_unlocked else ["radarr", "sonarr"]
+    mirror_sql = text(
+        """
+        SELECT service, external_id, title, clean_title, year, has_file, monitored
+        FROM library_items
+        WHERE service IN :services
+        ORDER BY title ASC
+        """
+    ).bindparams(bindparam("services", expanding=True))
 
     async with engine.connect() as conn:
-        res = await conn.execute(
-            text(
-                f"""
-                SELECT service, external_id, title, clean_title, year, has_file, monitored
-                FROM library_items
-                WHERE service IN ({svc_placeholders})
-                ORDER BY title ASC
-                """
-            )
-        )
+        res = await conn.execute(mirror_sql, {"services": allowed_services})
         rows = res.fetchall()
 
     # Cold-start convenience: if mirror is empty on first request, try one live sync
@@ -362,21 +330,12 @@ async def get_library_overview_from_mirror(
         counts = await sync_library_mirror()
         if any(counts.values()):
             async with engine.connect() as conn:
-                res = await conn.execute(
-                    text(
-                        f"""
-                        SELECT service, external_id, title, clean_title, year, has_file, monitored
-                        FROM library_items
-                        WHERE service IN ({svc_placeholders})
-                        ORDER BY title ASC
-                        """
-                    )
-                )
+                res = await conn.execute(mirror_sql, {"services": allowed_services})
                 rows = res.fetchall()
 
-    movies: List[Dict[str, Any]] = []
-    shows: List[Dict[str, Any]] = []
-    adult: List[Dict[str, Any]] = []
+    movies: list[dict[str, Any]] = []
+    shows: list[dict[str, Any]] = []
+    adult: list[dict[str, Any]] = []
 
     for svc, ext_id, title, clean_title, year, has_file, monitored in rows:
         item = {
@@ -408,10 +367,8 @@ _SUGGEST_YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
 _SUGGEST_RES_RE = re.compile(r"\b(2160p|4k|uhd|1080p|720p)\b", re.IGNORECASE)
 
 
-def _extract_year_and_res(
-    title: str, explicit_year: Any = None
-) -> tuple[Optional[int], Optional[str]]:
-    year: Optional[int] = None
+def _extract_year_and_res(title: str, explicit_year: Any = None) -> tuple[int | None, str | None]:
+    year: int | None = None
     if isinstance(explicit_year, int) and explicit_year > 1900:
         year = explicit_year
     else:
@@ -419,7 +376,7 @@ def _extract_year_and_res(
         if ym:
             year = int(ym.group(1))
     rm = _SUGGEST_RES_RE.search(title or "")
-    res: Optional[str] = None
+    res: str | None = None
     if rm:
         raw_res = rm.group(1).upper()
         res = "2160p" if raw_res in {"2160P", "4K", "UHD"} else raw_res.lower()
@@ -430,7 +387,7 @@ async def suggest_local_prefix(
     query: str,
     vault_unlocked: bool = False,
     limit: int = 8,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Fast (<15ms) local SQLite FTS5 + grab_history prefix autocomplete with Vault isolation."""
     norm_q = _normalize_title(query or "")
     if len(norm_q) < 2:
@@ -439,12 +396,9 @@ async def suggest_local_prefix(
     await ensure_library_mirror_schema()
     tokens = [tok for tok in re.findall(r"[a-z0-9]+", norm_q) if tok][:8]
     like_pat = f"%{norm_q}%"
-    allowed_services = (
-        ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
-    )
-    svc_placeholders = ", ".join(f"'{s}'" for s in allowed_services)
+    allowed_services = ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
 
-    suggestions: List[Dict[str, Any]] = []
+    suggestions: list[dict[str, Any]] = []
     seen_norm: set[str] = set()
 
     def _push(title: str, source: str, explicit_year: Any = None) -> None:
@@ -468,17 +422,21 @@ async def suggest_local_prefix(
                 try:
                     res = await conn.execute(
                         text(
-                            f"""
+                            """
                             SELECT l.title, l.year
                             FROM library_items_fts f
                             JOIN library_items l ON l.id = f.rowid
                             WHERE library_items_fts MATCH :fts_expr
-                              AND lower(l.service) IN ({svc_placeholders})
+                              AND lower(l.service) IN :services
                             ORDER BY bm25(library_items_fts)
                             LIMIT :limit
                             """
-                        ),
-                        {"fts_expr": fts_expr, "limit": int(limit)},
+                        ).bindparams(bindparam("services", expanding=True)),
+                        {
+                            "fts_expr": fts_expr,
+                            "services": list(allowed_services),
+                            "limit": int(limit),
+                        },
                     )
                     lib_rows = res.fetchall()
                 except Exception:
@@ -487,16 +445,20 @@ async def suggest_local_prefix(
             if not lib_rows:
                 res = await conn.execute(
                     text(
-                        f"""
+                        """
                         SELECT title, year
                         FROM library_items
-                        WHERE lower(service) IN ({svc_placeholders})
+                        WHERE lower(service) IN :services
                           AND (lower(title) LIKE :like_pat OR lower(clean_title) LIKE :like_pat)
                         ORDER BY title ASC
                         LIMIT :limit
                         """
-                    ),
-                    {"like_pat": like_pat, "limit": int(limit)},
+                    ).bindparams(bindparam("services", expanding=True)),
+                    {
+                        "services": list(allowed_services),
+                        "like_pat": like_pat,
+                        "limit": int(limit),
+                    },
                 )
                 lib_rows = res.fetchall()
 
@@ -504,27 +466,32 @@ async def suggest_local_prefix(
                 _push(row[0], "library", explicit_year=row[1])
 
             if len(suggestions) < limit:
-                vault_clause = ""
-                if not vault_unlocked:
-                    vault_clause = (
-                        "AND lower(category) NOT IN ('adult', 'xxx') "
-                        "AND lower(category) NOT LIKE '%adult%' "
-                        "AND lower(category) NOT LIKE '%xxx%' "
-                        "AND lower(target) != 'whisparr'"
-                    )
                 hist_sql = text(
-                    f"""
+                    """
                     SELECT title
                     FROM grab_history
                     WHERE lower(title) LIKE :like_pat
-                      {vault_clause}
+                      AND (
+                        :vault_unlocked = 1
+                        OR (
+                          lower(category) NOT IN ('adult', 'xxx')
+                          AND lower(category) NOT LIKE '%adult%'
+                          AND lower(category) NOT LIKE '%xxx%'
+                          AND lower(target) != 'whisparr'
+                        )
+                      )
                     ORDER BY created_at DESC
                     LIMIT :limit
                     """
                 )
                 hist_rows = (
                     await conn.execute(
-                        hist_sql, {"like_pat": like_pat, "limit": int(limit * 2)}
+                        hist_sql,
+                        {
+                            "like_pat": like_pat,
+                            "vault_unlocked": 1 if vault_unlocked else 0,
+                            "limit": int(limit * 2),
+                        },
                     )
                 ).fetchall()
                 for row in hist_rows:
@@ -537,24 +504,22 @@ async def suggest_local_prefix(
     return suggestions
 
 
-async def get_library_audit_rows(vault_unlocked: bool = False) -> List[Dict[str, Any]]:
+async def get_library_audit_rows(vault_unlocked: bool = False) -> list[dict[str, Any]]:
     """Return mirrored library rows with file_path and size_bytes for duplicate/heavy-file audit."""
     await ensure_library_mirror_schema()
-    allowed_services = (
-        ("radarr", "sonarr", "whisparr") if vault_unlocked else ("radarr", "sonarr")
-    )
-    svc_placeholders = ", ".join(f"'{s}'" for s in allowed_services)
+    allowed_services = ["radarr", "sonarr", "whisparr"] if vault_unlocked else ["radarr", "sonarr"]
     try:
         async with engine.connect() as conn:
             res = await conn.execute(
                 text(
-                    f"""
+                    """
                     SELECT service, external_id, title, clean_title, year, has_file, file_path, size_bytes
                     FROM library_items
-                    WHERE lower(service) IN ({svc_placeholders})
+                    WHERE lower(service) IN :services
                     ORDER BY service ASC, title ASC
                     """
-                )
+                ).bindparams(bindparam("services", expanding=True)),
+                {"services": allowed_services},
             )
             return [
                 {

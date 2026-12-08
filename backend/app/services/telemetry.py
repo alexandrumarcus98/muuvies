@@ -1,27 +1,24 @@
 import asyncio
 import time
-from typing import List, Dict, Any
 
 from backend.app.config import settings
 from backend.app.schemas import ServiceStatus, TelemetryResponse
-from backend.app.services.cache import telemetry_cache
-from backend.app.services.qbittorrent import (
-    qb_client,
-    format_bytes,
-    format_speed,
-)
-from backend.app.services.prowlarr import prowlarr_client
 from backend.app.services.arr_client import (
     radarr_client,
     sonarr_client,
     whisparr_client,
 )
+from backend.app.services.cache import telemetry_cache
 from backend.app.services.cross_seed import cross_seed_client
+from backend.app.services.prowlarr import prowlarr_client
+from backend.app.services.qbittorrent import (
+    format_bytes,
+    format_speed,
+    qb_client,
+)
 
 
-async def probe_service(
-    name: str, check_coro, url: str, launcher_url: str, protected: bool = False
-) -> ServiceStatus:
+async def probe_service(name: str, check_coro, url: str, launcher_url: str, protected: bool = False) -> ServiceStatus:
     start = time.time()
     try:
         ok, ver, code = await check_coro()
@@ -46,9 +43,7 @@ async def probe_service(
         )
 
 
-async def _fetch_live_telemetry(
-    vault_unlocked: bool = False, include_infra: bool = False
-) -> TelemetryResponse:
+async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: bool = False) -> TelemetryResponse:
     """include_infra adds the seedbox host and Jellyfin web URL; only pass it for admins."""
 
     # Service probes
@@ -122,11 +117,7 @@ async def _fetch_live_telemetry(
         active_queue = [
             t
             for t in active_queue
-            if not (
-                (cat := (t.get("category") or "").lower()) == "adult"
-                or cat.startswith("adult-")
-                or "xxx" in cat
-            )
+            if not ((cat := (t.get("category") or "").lower()) == "adult" or cat.startswith("adult-") or "xxx" in cat)
         ]
 
     dl_speed = transfer_info.get("dl_info_speed", 0)
@@ -144,14 +135,10 @@ async def _fetch_live_telemetry(
         download_speed_formatted=format_speed(dl_speed),
         upload_speed_formatted=format_speed(up_speed),
         free_disk_space_bytes=free_disk_bytes,
-        free_disk_space_formatted=format_bytes(free_disk_bytes)
-        if free_disk_bytes > 0
-        else "Seedbox",
+        free_disk_space_formatted=format_bytes(free_disk_bytes) if free_disk_bytes > 0 else "Seedbox",
         seedbox_host=settings.SEEDBOX_HOST if include_infra else "",
         jellyfin_web_url=(
-            f"{settings.JELLYFIN_URL.rstrip('/')}/web/#/home"
-            if include_infra and settings.JELLYFIN_URL
-            else ""
+            f"{settings.JELLYFIN_URL.rstrip('/')}/web/#/home" if include_infra and settings.JELLYFIN_URL else ""
         ),
         vault_unlocked=vault_unlocked,
         active_torrents_count=len(active_queue),

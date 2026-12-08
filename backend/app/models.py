@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -17,7 +18,7 @@ Base = declarative_base()
 
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class User(Base):
@@ -99,12 +100,8 @@ class GrabHistory(Base):
     category = Column(String(64), default="Movies", nullable=False)
     indexer = Column(String(128), default="Unknown", nullable=False)
     size = Column(BigInteger, default=0, nullable=False)
-    target = Column(
-        String(64), default="qbittorrent", nullable=False
-    )  # qbittorrent, radarr, sonarr, whisparr
-    status = Column(
-        String(64), default="grabbed", nullable=False
-    )  # grabbed, downloading, completed
+    target = Column(String(64), default="qbittorrent", nullable=False)  # qbittorrent, radarr, sonarr, whisparr
+    status = Column(String(64), default="grabbed", nullable=False)  # grabbed, downloading, completed
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
 
@@ -114,9 +111,7 @@ class SearchLog(Base):
     id = Column(Integer, primary_key=True, index=True)
     query = Column(String(512), nullable=False)
     category = Column(String(64), default="All", nullable=False)
-    parsed_filters = Column(
-        Text, default="{}", nullable=False
-    )  # JSON string of extracted filters
+    parsed_filters = Column(Text, default="{}", nullable=False)  # JSON string of extracted filters
     ai_used = Column(Boolean, default=False, nullable=False)
     result_count = Column(Integer, default=0, nullable=False)
     duration_ms = Column(Integer, nullable=True)
@@ -135,9 +130,7 @@ class EncryptedSetting(Base):
 
 class PlaybackProgress(Base):
     __tablename__ = "playback_progress"
-    __table_args__ = (
-        UniqueConstraint("user_id", "item_id", name="uq_playback_user_item"),
-    )
+    __table_args__ = (UniqueConstraint("user_id", "item_id", name="uq_playback_user_item"),)
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(

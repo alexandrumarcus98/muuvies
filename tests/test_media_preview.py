@@ -14,9 +14,7 @@ from backend.app.services import tmdb as tmdb_svc
 
 
 def _fake_jpeg() -> bytes:
-    return b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + (
-        b"\x00" * 512
-    )
+    return b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + (b"\x00" * 512)
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -24,9 +22,7 @@ async def _reset_tmdb_state(monkeypatch):
     await init_db()
     tmdb_svc.clear_tmdb_caches()
     monkeypatch.setattr(settings, "TMDB_READ_ONLY_API_KEY", "tmdb-test-token.abc.def")
-    monkeypatch.setattr(
-        settings, "ADULT_INDEXER_KEYWORDS", "secretvault,pornolab,xxxclub"
-    )
+    monkeypatch.setattr(settings, "ADULT_INDEXER_KEYWORDS", "secretvault,pornolab,xxxclub")
     yield
     tmdb_svc.clear_tmdb_caches()
 
@@ -130,29 +126,19 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
                 },
             )
         if "image.tmdb.org/t/p/w780/frame01.jpg" in url:
-            return httpx.Response(
-                200, headers={"Content-Type": "image/jpeg"}, content=_fake_jpeg()
-            )
+            return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=_fake_jpeg())
         if "image.tmdb.org/t/p/w342/poster123.jpg" in url:
-            return httpx.Response(
-                200, headers={"Content-Type": "image/jpeg"}, content=_fake_jpeg()
-            )
+            return httpx.Response(200, headers={"Content-Type": "image/jpeg"}, content=_fake_jpeg())
         return httpx.Response(404)
 
     mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     monkeypatch.setattr(tmdb_svc, "get_search_client", lambda: mock_client)
 
     try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as client:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             # 1. Unauthenticated requests are rejected (401)
-            assert (
-                await client.get("/api/media/preview?title=Dune")
-            ).status_code == 401
-            assert (
-                await client.get("/api/media/preview/img/frame01.jpg")
-            ).status_code == 401
+            assert (await client.get("/api/media/preview?title=Dune")).status_code == 401
+            assert (await client.get("/api/media/preview/img/frame01.jpg")).status_code == 401
 
             # Sign in
             assert (
@@ -167,21 +153,15 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
 
             # 2. Adult title or category never hits TMDB
             calls.clear()
-            adult_cat = await client.get(
-                "/api/media/preview?title=Some+Title&category=Adult"
-            )
+            adult_cat = await client.get("/api/media/preview?title=Some+Title&category=Adult")
             assert adult_cat.status_code == 200
             assert adult_cat.json() == {"found": False, "preview": None}
 
-            adult_kw = await client.get(
-                "/api/media/preview?title=Studio.XXX.Release.2160p&category=All"
-            )
+            adult_kw = await client.get("/api/media/preview?title=Studio.XXX.Release.2160p&category=All")
             assert adult_kw.status_code == 200
             assert adult_kw.json() == {"found": False, "preview": None}
 
-            adult_custom = await client.get(
-                "/api/media/preview?title=secretvault.release&category=All"
-            )
+            adult_custom = await client.get("/api/media/preview?title=secretvault.release&category=All")
             assert adult_custom.status_code == 200
             assert adult_custom.json() == {"found": False, "preview": None}
             assert calls == []
@@ -227,16 +207,12 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
 
             # 4. Misses are negative-cached
             calls.clear()
-            miss1 = await client.get(
-                "/api/media/preview?title=NonexistentFilmTitleXYZ&category=Movies"
-            )
+            miss1 = await client.get("/api/media/preview?title=NonexistentFilmTitleXYZ&category=Movies")
             assert miss1.status_code == 200
             assert miss1.json() == {"found": False, "preview": None}
             assert len(calls) == 1
 
-            miss2 = await client.get(
-                "/api/media/preview?title=NonexistentFilmTitleXYZ&category=Movies"
-            )
+            miss2 = await client.get("/api/media/preview?title=NonexistentFilmTitleXYZ&category=Movies")
             assert miss2.status_code == 200
             assert miss2.json() == {"found": False, "preview": None}
             assert len(calls) == 1
@@ -250,18 +226,12 @@ async def test_media_preview_auth_caching_adult_guard_and_image_proxy(monkeypatc
             assert img_ok.headers.get("referrer-policy") == "no-referrer"
             assert len(calls) == 1
 
-            img_cached = await client.get(
-                "/api/media/preview/img/frame01.jpg?size=w780"
-            )
+            img_cached = await client.get("/api/media/preview/img/frame01.jpg?size=w780")
             assert img_cached.status_code == 200
             assert len(calls) == 1
 
-            assert (
-                await client.get("/api/media/preview/img/frame01.jpg?size=original")
-            ).status_code == 404
-            assert (
-                await client.get("/api/media/preview/img/bad..name.jpg")
-            ).status_code == 404
+            assert (await client.get("/api/media/preview/img/frame01.jpg?size=original")).status_code == 404
+            assert (await client.get("/api/media/preview/img/bad..name.jpg")).status_code == 404
 
             # 6. Missing API key fails closed cleanly
             tmdb_svc.clear_tmdb_caches()

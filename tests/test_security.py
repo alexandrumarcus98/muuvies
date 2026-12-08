@@ -1,14 +1,14 @@
-import pytest
 import time
+
 from backend.app.security import (
-    hash_secret,
-    verify_secret,
-    encrypt_text,
-    decrypt_text,
+    LoginRateLimiter,
+    check_vault_unlocked,
     create_session_token,
     decode_session_token,
-    check_vault_unlocked,
-    LoginRateLimiter,
+    decrypt_text,
+    encrypt_text,
+    hash_secret,
+    verify_secret,
 )
 
 
@@ -42,17 +42,13 @@ def test_session_token_vault_state(monkeypatch):
 
     # Unlocked session
     now = int(time.time())
-    token_unlocked = create_session_token(
-        "admin", vault_unlocked=True, vault_exp=now + 1800
-    )
+    token_unlocked = create_session_token("admin", vault_unlocked=True, vault_exp=now + 1800)
     payload_unlocked = decode_session_token(token_unlocked)
     assert payload_unlocked is not None
     assert check_vault_unlocked(payload_unlocked) is True
 
     # Expired vault session
-    token_expired_vault = create_session_token(
-        "admin", vault_unlocked=True, vault_exp=now - 10
-    )
+    token_expired_vault = create_session_token("admin", vault_unlocked=True, vault_exp=now - 10)
     payload_expired = decode_session_token(token_expired_vault)
     assert payload_expired is not None
     assert check_vault_unlocked(payload_expired) is False

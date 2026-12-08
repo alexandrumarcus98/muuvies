@@ -5,7 +5,7 @@ import math
 import re
 import time
 import unicodedata
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import sentry_sdk
 from fastapi import BackgroundTasks, Depends, HTTPException, Query, Request, status
@@ -34,10 +34,10 @@ from backend.app.services.adult_preview import (
     supports_poster_fallback,
 )
 from backend.app.services.cache import (
+    _PROWLARR_CACHE,
     CACHE_TTL_SECONDS,
     MAX_CACHE_ENTRIES,
     POPULAR_MEDIA_CATALOGUE,
-    _PROWLARR_CACHE,
     make_search_cache_key,
     search_cache,
 )
@@ -47,10 +47,6 @@ from backend.app.services.prowlarr import (
     _search_meta_var,
     prowlarr_client,
 )
-from backend.app.services.streaming import (
-    PREVIEW_TOKEN_TTL_SECONDS,
-    create_preview_token,
-)
 from backend.app.services.search_scoring import (
     _build_dedup_key,
     _normalize_title,
@@ -59,21 +55,25 @@ from backend.app.services.search_scoring import (
     fuse_deep_search_lists,
     matches_format_filter,
 )
+from backend.app.services.streaming import (
+    PREVIEW_TOKEN_TTL_SECONDS,
+    create_preview_token,
+)
 
 expand_search_queries = expand_deep_queries
 
 __all__ = [
-    "router",
-    "suggest_router",
-    "_PROWLARR_CACHE",
     "CACHE_TTL_SECONDS",
     "MAX_CACHE_ENTRIES",
-    "_normalize_title",
+    "_PROWLARR_CACHE",
     "_build_dedup_key",
+    "_normalize_title",
     "deduplicate_and_score_results",
     "expand_deep_queries",
     "expand_search_queries",
     "fuse_deep_search_lists",
+    "router",
+    "suggest_router",
 ]
 
 router = user_router(prefix="/api/search", tags=["Unified Search"])
@@ -87,9 +87,9 @@ async def _record_search_log(
     ai_used: bool,
     result_count: int,
     vault_scoped: bool = False,
-    duration_ms: Optional[int] = None,
-    indexer_timings: Optional[Dict[str, int]] = None,
-    timed_out_indexers: Optional[List[str]] = None,
+    duration_ms: int | None = None,
+    indexer_timings: dict[str, int] | None = None,
+    timed_out_indexers: list[str] | None = None,
 ) -> None:
     """Persist search log asynchronously in a detached DB session.
 
@@ -101,9 +101,7 @@ async def _record_search_log(
             log_entry = SearchLog(
                 query=query,
                 category=category,
-                parsed_filters=json.dumps(
-                    {"ai_smart_search": ai_smart_search, "vault": bool(vault_scoped)}
-                ),
+                parsed_filters=json.dumps({"ai_smart_search": ai_smart_search, "vault": bool(vault_scoped)}),
                 ai_used=ai_used,
                 result_count=result_count,
                 duration_ms=duration_ms,
@@ -112,8 +110,8 @@ async def _record_search_log(
             )
             session.add(log_entry)
             await session.commit()
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.getLogger("muuvies.search").debug("Search log write skipped: %s", exc)
 
 
 def _not_vault_scoped():
@@ -121,25 +119,17 @@ def _not_vault_scoped():
     return ~SearchLog.parsed_filters.like('%"vault": true%')
 
 
-def _mint_preview_token_for_row(row: Dict[str, Any], session: dict) -> Optional[str]:
+def _mint_preview_token_for_row(row: dict[str, Any], session: dict) -> str | None:
     """Mint a per-response Fernet preview token without mutating cached result dicts."""
     if not check_vault_unlocked(session) or not is_adult_item(row):
         return None
-    preview_indexer = canonical_preview_indexer(
-        str(row.get("preview_indexer") or row.get("indexer") or "")
-    )
+    preview_indexer = canonical_preview_indexer(str(row.get("preview_indexer") or row.get("indexer") or ""))
     if preview_indexer is None:
         return None
     raw_info = str(row.get("info_url") or "").strip()
     raw_poster = str(row.get("poster_url") or "").strip()
-    info_url = (
-        raw_info
-        if (raw_info and is_allowed_page_url(raw_info, preview_indexer))
-        else None
-    )
-    poster_url = (
-        raw_poster if (raw_poster and is_allowed_image_url(raw_poster)) else None
-    )
+    info_url = raw_info if (raw_info and is_allowed_page_url(raw_info, preview_indexer)) else None
+    poster_url = raw_poster if (raw_poster and is_allowed_image_url(raw_poster)) else None
     if not info_url and not (poster_url and supports_poster_fallback(preview_indexer)):
         return None
     return create_preview_token(
@@ -155,7 +145,7 @@ def _mint_preview_token_for_row(row: Dict[str, Any], session: dict) -> Optional[
     )
 
 
-def has_resolvable_download(item: Dict[str, Any]) -> bool:
+def has_resolvable_download(item: dict[str, Any]) -> bool:
     """Return True if a Prowlarr release has a download URL, magnet URI, or infoHash."""
     return any(
         str(item.get(k) or "").strip()
@@ -170,7 +160,7 @@ def has_resolvable_download(item: Dict[str, Any]) -> bool:
     )
 
 
-async def _load_grab_history(vault_unlocked: bool, db: Optional[AsyncSession] = None):
+async def _load_grab_history(vault_unlocked: bool, db: AsyncSession | None = None):
     stmt = select(GrabHistory.info_hash, GrabHistory.title)
     if not vault_unlocked:
         stmt = stmt.where(GrabHistory.category != "adult")
@@ -181,21 +171,19 @@ async def _load_grab_history(vault_unlocked: bool, db: Optional[AsyncSession] = 
 
 
 def _annotate_actionable_releases(
-    raw_results: List[Dict[str, Any]],
+    raw_results: list[dict[str, Any]],
     grabbed_hashes: set[str],
     grabbed_titles: set[str],
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Filter ungrabbable releases and mark releases already present in GrabHistory."""
-    actionable: List[Dict[str, Any]] = []
+    actionable: list[dict[str, Any]] = []
     for item in raw_results:
         if not has_resolvable_download(item):
             continue
         item["can_grab"] = True
         ih = item.get("info_hash")
         title = item.get("title", "")
-        item["already_grabbed"] = bool(
-            (ih and ih.lower() in grabbed_hashes) or (title.lower() in grabbed_titles)
-        )
+        item["already_grabbed"] = bool((ih and ih.lower() in grabbed_hashes) or (title.lower() in grabbed_titles))
         actionable.append(item)
     return actionable
 
@@ -208,7 +196,7 @@ def _prowlarr_cache_key(
     category: str,
     vault_unlocked: bool,
     format_filter: str = "all",
-) -> Tuple[str, str, bool, str]:
+) -> tuple[str, str, bool, str]:
     """Canonical TTL cache key keeping qualifiers (e.g. 2160p/4k), format filter, and Adult Vault state distinct."""
     decomposed = unicodedata.normalize("NFKD", query or "")
     ascii_lower = decomposed.encode("ascii", "ignore").decode("ascii").lower()
@@ -223,17 +211,15 @@ async def _fetch_prowlarr_with_cache(
     vault_unlocked: bool,
     limit: int,
     format_filter: str = "all",
-) -> List[Dict[str, Any]]:
-    key = _prowlarr_cache_key(
-        query, category, vault_unlocked, format_filter=format_filter
-    )
+) -> list[dict[str, Any]]:
+    key = _prowlarr_cache_key(query, category, vault_unlocked, format_filter=format_filter)
     deep_mode = _search_deep_var.get()
     if not deep_mode:
         cached = _PROWLARR_CACHE.get(key)
         if cached is not None:
             return [dict(item) for item in cached]
 
-    search_kwargs: Dict[str, Any] = {
+    search_kwargs: dict[str, Any] = {
         "query": query,
         "category": category,
         "vault_unlocked": vault_unlocked,
@@ -257,12 +243,12 @@ async def _fetch_prowlarr_with_cache(
 
 
 async def _fetch_deep_search_lists(
-    queries: List[str],
+    queries: list[str],
     category: str,
     vault_unlocked: bool,
     limit: int,
     format_filter: str = "all",
-) -> List[Tuple[str, List[Dict[str, Any]]]]:
+) -> list[tuple[str, list[dict[str, Any]]]]:
     """Execute uncached expanded queries with Semaphore(2) and 200ms stagger to avoid 429."""
     sem = asyncio.Semaphore(2)
     uncached_order = (
@@ -271,36 +257,28 @@ async def _fetch_deep_search_lists(
         else [
             q
             for q in queries
-            if _PROWLARR_CACHE.get(
-                _prowlarr_cache_key(
-                    q, category, vault_unlocked, format_filter=format_filter
-                )
-            )
+            if _PROWLARR_CACHE.get(_prowlarr_cache_key(q, category, vault_unlocked, format_filter=format_filter))
             is None
         ]
     )
     stagger_index = {q: idx for idx, q in enumerate(uncached_order)}
 
-    async def _run_one(q: str) -> List[Dict[str, Any]]:
+    async def _run_one(q: str) -> list[dict[str, Any]]:
         delay_idx = stagger_index.get(q)
         if delay_idx is None:
-            return await _fetch_prowlarr_with_cache(
-                q, category, vault_unlocked, limit, format_filter=format_filter
-            )
+            return await _fetch_prowlarr_with_cache(q, category, vault_unlocked, limit, format_filter=format_filter)
         if delay_idx > 0:
             await asyncio.sleep(0.2 * delay_idx)
         async with sem:
-            return await _fetch_prowlarr_with_cache(
-                q, category, vault_unlocked, limit, format_filter=format_filter
-            )
+            return await _fetch_prowlarr_with_cache(q, category, vault_unlocked, limit, format_filter=format_filter)
 
     raw_lists = await asyncio.gather(
         *[_run_one(q) for q in queries],
         return_exceptions=True,
     )
     logger = logging.getLogger("muuvies.search")
-    collected: List[Tuple[str, List[Dict[str, Any]]]] = []
-    for q, res in zip(queries, raw_lists):
+    collected: list[tuple[str, list[dict[str, Any]]]] = []
+    for q, res in zip(queries, raw_lists, strict=True):
         if isinstance(res, Exception):
             logger.warning("Deep search sub-query '%s' failed: %s", q, res)
             continue
@@ -313,11 +291,11 @@ async def _execute_live_search(
     category: str,
     vault_unlocked: bool,
     limit: int,
-    db: Optional[AsyncSession] = None,
+    db: AsyncSession | None = None,
     deep: bool = False,
     format_filter: str = "all",
-    meta_sink: Optional[Dict[str, Any]] = None,
-) -> Tuple[List[Dict[str, Any]], Optional[SmartRankingSummary]]:
+    meta_sink: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], SmartRankingSummary | None]:
     """Run Prowlarr lookup (cached) + FTS5 mirror + WSM/RRF deduplication + heuristic scoring."""
     history_coro = _load_grab_history(vault_unlocked=vault_unlocked, db=db)
     mirror_coro = query_library_fts(query_terms=query, vault_unlocked=vault_unlocked)
@@ -326,9 +304,7 @@ async def _execute_live_search(
     meta_tok = _search_meta_var.set(meta_sink)
     try:
         if deep:
-            history_res, library_matches = await asyncio.gather(
-                history_coro, mirror_coro
-            )
+            history_res, library_matches = await asyncio.gather(history_coro, mirror_coro)
         else:
             prowlarr_coro = _fetch_prowlarr_with_cache(
                 query=query,
@@ -352,17 +328,10 @@ async def _execute_live_search(
             history_aliases = [
                 row[1]
                 for row in history_rows
-                if row[1]
-                and (
-                    norm_q in _normalize_title(row[1])
-                    or _normalize_title(row[1]) in norm_q
-                )
+                if row[1] and (norm_q in _normalize_title(row[1]) or _normalize_title(row[1]) in norm_q)
             ]
             local_aliases = [
-                *[
-                    str(m.get("clean_title") or m.get("title") or "")
-                    for m in library_matches
-                ],
+                *[str(m.get("clean_title") or m.get("title") or "") for m in library_matches],
                 *history_aliases,
             ]
             queries = expand_deep_queries(
@@ -378,11 +347,9 @@ async def _execute_live_search(
                 limit=limit,
                 format_filter=format_filter,
             )
-            ranked_lists: List[List[Dict[str, Any]]] = []
+            ranked_lists: list[list[dict[str, Any]]] = []
             for sub_q, raw_sub in sub_lists:
-                actionable_sub = _annotate_actionable_releases(
-                    raw_sub, grabbed_hashes, grabbed_titles
-                )
+                actionable_sub = _annotate_actionable_releases(raw_sub, grabbed_hashes, grabbed_titles)
                 scored_sub = deduplicate_and_score_results(
                     query=sub_q,
                     raw_results=actionable_sub,
@@ -392,9 +359,7 @@ async def _execute_live_search(
                     ranked_lists.append(scored_sub)
             merged_results = fuse_deep_search_lists(ranked_lists, k=60, wsm_weight=0.35)
         else:
-            actionable_results = _annotate_actionable_releases(
-                raw_results, grabbed_hashes, grabbed_titles
-            )
+            actionable_results = _annotate_actionable_releases(raw_results, grabbed_hashes, grabbed_titles)
             merged_results = deduplicate_and_score_results(
                 query=query,
                 raw_results=actionable_results,
@@ -404,11 +369,7 @@ async def _execute_live_search(
         _search_deep_var.reset(deep_tok)
         _search_meta_var.reset(meta_tok)
 
-    score_query = (
-        f"{query} {format_filter}"
-        if (format_filter or "all").strip().lower() == "2160p"
-        else query
-    )
+    score_query = f"{query} {format_filter}" if (format_filter or "all").strip().lower() == "2160p" else query
     return ai_assistant.enrich_and_score_heuristically(
         query=score_query,
         releases=merged_results,
@@ -420,7 +381,7 @@ async def _execute_live_search(
 async def get_local_suggest(
     q: str = Query(""),
     session: dict = Depends(get_current_session),
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Ultra-fast (<15ms) local SQLite FTS5 + grab_history prefix autocomplete."""
     vault_unlocked = check_vault_unlocked(session)
     return await suggest_local_prefix(query=q, vault_unlocked=vault_unlocked, limit=8)
@@ -436,7 +397,7 @@ async def get_search_suggestions(
     """Instant Instagram/TikTok-style autocomplete suggestions (<5ms)."""
     vault_unlocked = check_vault_unlocked(session)
     q_clean = q.strip().lower()
-    matches: List[SearchSuggestionItem] = []
+    matches: list[SearchSuggestionItem] = []
     seen_titles = set()
 
     for item in POPULAR_MEDIA_CATALOGUE:
@@ -455,12 +416,8 @@ async def get_search_suggestions(
                 break
 
     if len(matches) < 8:
-        escaped_q = (
-            q_clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        )
-        stmt = select(SearchLog.query, SearchLog.category).where(
-            SearchLog.query.ilike(f"%{escaped_q}%", escape="\\")
-        )
+        escaped_q = q_clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        stmt = select(SearchLog.query, SearchLog.category).where(SearchLog.query.ilike(f"%{escaped_q}%", escape="\\"))
         if not vault_unlocked:
             stmt = stmt.where(SearchLog.category != "Adult").where(_not_vault_scoped())
         stmt = stmt.order_by(SearchLog.created_at.desc()).limit(10)
@@ -549,7 +506,7 @@ async def perform_search(
     )
 
     async def _bg_refresh_factory():
-        bg_meta: Dict[str, Any] = {}
+        bg_meta: dict[str, Any] = {}
         refreshed = await _execute_live_search(
             query=payload.query,
             category=payload.category,
@@ -561,17 +518,11 @@ async def perform_search(
             meta_sink=bg_meta,
         )
         # Never overwrite cached hits with a transient empty or timed-out partial result set.
-        return (
-            refreshed
-            if (refreshed[0] and not bg_meta.get("timed_out_indexers"))
-            else None
-        )
+        return refreshed if (refreshed[0] and not bg_meta.get("timed_out_indexers")) else None
 
     started_mono = time.monotonic()
-    search_meta: Dict[str, Any] = {}
-    cached_entry, cache_status = search_cache.get_swr(
-        cache_key, refresh_factory=_bg_refresh_factory
-    )
+    search_meta: dict[str, Any] = {}
+    cached_entry, _cache_status = search_cache.get_swr(cache_key, refresh_factory=_bg_refresh_factory)
 
     if cached_entry is not None:
         all_enriched, ai_summary = cached_entry
@@ -597,8 +548,7 @@ async def perform_search(
                 payload.query,
                 payload.category,
                 payload.ai_smart_search,
-                payload.ai_smart_search
-                or (ai_summary is not None and ai_summary.ai_active),
+                payload.ai_smart_search or (ai_summary is not None and ai_summary.ai_active),
                 len(all_enriched),
                 check_vault_unlocked(session),
                 duration_ms_log,
@@ -607,9 +557,7 @@ async def perform_search(
             )
 
     # Server-Side Format Filter & Sorting
-    sorted_items = [
-        item for item in all_enriched if matches_format_filter(item, normalized_fmt)
-    ]
+    sorted_items = [item for item in all_enriched if matches_format_filter(item, normalized_fmt)]
     sort_by = payload.sort_by.lower()
     if sort_by == "seeders":
         sorted_items.sort(key=lambda r: r.get("seeders", 0), reverse=True)
@@ -623,11 +571,7 @@ async def perform_search(
         sorted_items.sort(
             key=lambda r: (
                 1 if r.get("ai_pick") else 0,
-                float(
-                    r.get("muuvies_score")
-                    if r.get("muuvies_score") is not None
-                    else r.get("quality_score", 0)
-                ),
+                float(r.get("muuvies_score") if r.get("muuvies_score") is not None else r.get("quality_score", 0)),
                 r.get("seeders", 0),
             ),
             reverse=True,
@@ -639,10 +583,7 @@ async def perform_search(
         visible_guids = {r.get("guid") for r in sorted_items}
         if not sorted_items:
             visible_ai_summary = None
-        elif (
-            ai_summary.recommended_guid
-            and ai_summary.recommended_guid not in visible_guids
-        ):
+        elif ai_summary.recommended_guid and ai_summary.recommended_guid not in visible_guids:
             _, visible_ai_summary = ai_assistant.enrich_and_score_heuristically(
                 query=f"{payload.query} {normalized_fmt}".strip(),
                 releases=sorted_items,
@@ -662,9 +603,7 @@ async def perform_search(
     result_items = [
         SearchResultItem(
             **r,
-            preview_token=_mint_preview_token_for_row(r, session)
-            if vault_unlocked
-            else None,
+            preview_token=_mint_preview_token_for_row(r, session) if vault_unlocked else None,
         )
         for r in paged_slice
     ]
@@ -727,22 +666,18 @@ async def curate_search_results(
         if cached_entry is not None:
             cache_key = deep_key
 
-    candidates: List[Dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
     if payload.candidates:
         candidates = [c.model_dump() for c in payload.candidates]
     elif cached_entry is not None:
         candidates = cached_entry[0]
 
     # Strip Adult / Vault / Whisparr items even if category="All" and Vault is unlocked
-    candidates = [
-        c
-        for c in candidates
-        if not is_adult_item(c) and matches_format_filter(c, normalized_fmt)
-    ]
+    candidates = [c for c in candidates if not is_adult_item(c) and matches_format_filter(c, normalized_fmt)]
     if not candidates:
         return CuratorResponse(ai_ranking=None, ratings={}, cached=False)
 
-    lib_matches: List[Dict[str, Any]] = []
+    lib_matches: list[dict[str, Any]] = []
     try:
         # Never load Whisparr items when preparing context for external AI providers
         lib_matches = await query_library_fts(payload.query, vault_unlocked=False)
@@ -753,18 +688,14 @@ async def curate_search_results(
             category=payload.category,
         )
     except Exception as exc:
-        logging.getLogger("muuvies.search").warning(
-            "Curator fallback triggered after error: %s", exc
-        )
+        logging.getLogger("muuvies.search").warning("Curator fallback triggered after error: %s", exc)
         sentry_sdk.add_breadcrumb(
             category="ai.curator",
             message="Curator route degraded to heuristic fallback",
             level="warning",
             data={"error": str(exc)[:200]},
         )
-        _, summary = ai_assistant.enrich_and_score_heuristically(
-            payload.query, candidates, lib_matches
-        )
+        _, summary = ai_assistant.enrich_and_score_heuristically(payload.query, candidates, lib_matches)
         ratings_map, cached_hit = {}, False
 
     # Merge AI recommendation back into cached search results so subsequent page switches keep it

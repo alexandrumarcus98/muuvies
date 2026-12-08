@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
 import sentry_sdk
 from sentry_sdk.integrations.fastapi import FastApiIntegration
@@ -52,9 +52,7 @@ def _is_vault_or_adult_payload(raw_value: Any) -> bool:
             return True
         if "category=adult" in lowered:
             return True
-        if any(host in lowered for host in get_preview_privacy_hosts()):
-            return True
-        return False
+        return any(host in lowered for host in get_preview_privacy_hosts())
     if isinstance(raw_value, dict):
         cat = str(raw_value.get("category", "")).strip().lower()
         if cat == "adult":
@@ -68,12 +66,10 @@ def _is_vault_or_adult_payload(raw_value: Any) -> bool:
 def _scrub_mapping(obj: Any) -> Any:
     """Recursively redact secrets and cookies inside Sentry event dictionaries."""
     if isinstance(obj, dict):
-        cleaned: Dict[str, Any] = {}
+        cleaned: dict[str, Any] = {}
         for k, v in obj.items():
             key_lower = str(k).lower()
-            if key_lower in _SENSITIVE_HEADERS or any(
-                frag in key_lower for frag in _SENSITIVE_FIELD_FRAGMENTS
-            ):
+            if key_lower in _SENSITIVE_HEADERS or any(frag in key_lower for frag in _SENSITIVE_FIELD_FRAGMENTS):
                 cleaned[k] = "[Filtered]"
             else:
                 cleaned[k] = _scrub_mapping(v)
@@ -83,9 +79,7 @@ def _scrub_mapping(obj: Any) -> Any:
     return obj
 
 
-def scrub_sentry_event(
-    event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None
-) -> Optional[Dict[str, Any]]:
+def scrub_sentry_event(event: dict[str, Any], hint: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Strip PII, session cookies, decrypted secrets, and drop Adult Vault events."""
     req = event.get("request")
     if isinstance(req, dict):
@@ -103,8 +97,7 @@ def scrub_sentry_event(
         headers = req.get("headers")
         if isinstance(headers, dict):
             req["headers"] = {
-                k: ("[Filtered]" if str(k).lower() in _SENSITIVE_HEADERS else v)
-                for k, v in headers.items()
+                k: ("[Filtered]" if str(k).lower() in _SENSITIVE_HEADERS else v) for k, v in headers.items()
             }
         if data is not None:
             if isinstance(data, str):
@@ -113,8 +106,8 @@ def scrub_sentry_event(
                     if _is_vault_or_adult_payload(parsed):
                         return None
                     req["data"] = json.dumps(_scrub_mapping(parsed))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logging.getLogger("muuvies.observability").debug("Sentry data scrub parse skipped: %s", exc)
             else:
                 req["data"] = _scrub_mapping(data)
 
@@ -144,14 +137,12 @@ def scrub_sentry_event(
     return event
 
 
-def scrub_sentry_transaction(
-    event: Dict[str, Any], hint: Optional[Dict[str, Any]] = None
-) -> Optional[Dict[str, Any]]:
+def scrub_sentry_transaction(event: dict[str, Any], hint: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """Apply identical Vault & PII scrubbing to Sentry performance transactions."""
     return scrub_sentry_event(event, hint)
 
 
-def init_sentry(dsn: Optional[str]) -> bool:
+def init_sentry(dsn: str | None) -> bool:
     """Initialize Sentry FastAPI SDK if a non-empty DSN is provided; otherwise no-op."""
     cleaned_dsn = (dsn or "").strip()
     if not cleaned_dsn:
@@ -159,7 +150,7 @@ def init_sentry(dsn: Optional[str]) -> bool:
 
     from sentry_sdk.consts import DEFAULT_OPTIONS
 
-    init_kwargs: Dict[str, Any] = {
+    init_kwargs: dict[str, Any] = {
         "dsn": cleaned_dsn,
         "traces_sample_rate": 0.2,
         "before_send": scrub_sentry_event,
@@ -168,10 +159,7 @@ def init_sentry(dsn: Optional[str]) -> bool:
             FastApiIntegration(),
         ],
     }
-    if (
-        "send_default_pii" in DEFAULT_OPTIONS
-        and "data_collection" not in DEFAULT_OPTIONS
-    ):
+    if "send_default_pii" in DEFAULT_OPTIONS and "data_collection" not in DEFAULT_OPTIONS:
         init_kwargs["send_default_pii"] = False
     if "before_send_transaction" in DEFAULT_OPTIONS:
         init_kwargs["before_send_transaction"] = scrub_sentry_transaction

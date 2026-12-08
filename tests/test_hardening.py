@@ -1,13 +1,13 @@
-"""Comprehensive regression tests for SSRF, session revocation, rate limiting, SFTP/streaming, Vault privacy, and RBAC."""
+"""Regression tests for SSRF, session revocation, rate limiting, SFTP/streaming, Vault privacy, and RBAC."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -21,8 +21,6 @@ from backend.app.config import settings
 from backend.app.database import AsyncSessionLocal, init_db
 from backend.app.main import app
 from backend.app.models import EncryptedSetting, User, utcnow
-from backend.app.routers import grab as grab_router
-from backend.app.routers import queue as queue_router
 from backend.app.routers.stream import _public_base_url
 from backend.app.security import (
     LoginRateLimiter,
@@ -37,9 +35,9 @@ from backend.app.services.passkeys import resolve_rp_and_origins
 from backend.app.services.prowlarr import prowlarr_client
 from backend.app.services.qbittorrent import QBittorrentClient, qb_client
 from backend.app.services.streaming import (
-    _SFTPPool,
     _get_ssh_credentials,
     _resolve_seedbox_sftp_path,
+    _SFTPPool,
     create_stream_token,
     resolve_local_media_path,
     verify_stream_token,
@@ -106,9 +104,7 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
                     "category": "Movies",
                 },
             )
-            assert res_q.status_code == 400, (
-                f"Expected 400 for {bad_url}, got {res_q.status_code}"
-            )
+            assert res_q.status_code == 400, f"Expected 400 for {bad_url}, got {res_q.status_code}"
 
             res_a = await client.post(
                 "/api/grab/arr",
@@ -118,32 +114,19 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
                     "category": "Movies",
                 },
             )
-            assert res_a.status_code == 400, (
-                f"Expected 400 for {bad_url}, got {res_a.status_code}"
-            )
+            assert res_a.status_code == 400, f"Expected 400 for {bad_url}, got {res_a.status_code}"
 
     # Direct ArrClient.push_release() validation
-    assert (
-        await radarr_client.push_release(
-            "Test", "http://169.254.169.254/latest/meta-data/"
-        )
-        is False
-    )
+    assert await radarr_client.push_release("Test", "http://169.254.169.254/latest/meta-data/") is False
 
     # Redirect hop validation + streaming size cap with real httpx.AsyncClient + MockTransport
     qb = QBittorrentClient()
 
     def _redirect_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            302, headers={"Location": "http://169.254.169.254/latest/meta-data/"}
-        )
+        return httpx.Response(302, headers={"Location": "http://169.254.169.254/latest/meta-data/"})
 
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(_redirect_handler)
-    ) as real_http:
-        monkeypatch.setattr(
-            "backend.app.services.qbittorrent.get_search_client", lambda: real_http
-        )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_redirect_handler)) as real_http:
+        monkeypatch.setattr("backend.app.services.qbittorrent.get_search_client", lambda: real_http)
         mag, data, err = await qb._resolve_torrent_payload(
             "http://seedbox-tunnel:9696/prowlarr/1/download?apikey=secret"
         )
@@ -162,25 +145,15 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
     )
 
     def _ext_to_prowlarr_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            302, headers={"Location": "http://seedbox-tunnel:9696/api/v1/indexer"}
-        )
+        return httpx.Response(302, headers={"Location": "http://seedbox-tunnel:9696/api/v1/indexer"})
 
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(_ext_to_prowlarr_handler)
-    ) as real_http:
-        monkeypatch.setattr(
-            "backend.app.services.qbittorrent.get_search_client", lambda: real_http
-        )
-        mag, data, err = await qb._resolve_torrent_payload(
-            "https://tracker.public.example/dl/1.torrent"
-        )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_ext_to_prowlarr_handler)) as real_http:
+        monkeypatch.setattr("backend.app.services.qbittorrent.get_search_client", lambda: real_http)
+        mag, data, err = await qb._resolve_torrent_payload("https://tracker.public.example/dl/1.torrent")
         assert mag is None and data is None and err is not None
 
     # Oversized .torrent stream is aborted via MAX_TORRENT_BYTES
-    monkeypatch.setattr(
-        url_safety, "validate_download_url", AsyncMock(return_value=(True, ""))
-    )
+    monkeypatch.setattr(url_safety, "validate_download_url", AsyncMock(return_value=(True, "")))
     monkeypatch.setattr(
         "backend.app.services.qbittorrent.validate_download_url",
         AsyncMock(return_value=(True, "")),
@@ -190,15 +163,9 @@ async def test_ssrf_blocks_internal_urls_redirects_and_oversized_torrents(monkey
     def _oversized_handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"d8:announce3:url" + b"A" * 200)
 
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(_oversized_handler)
-    ) as real_http:
-        monkeypatch.setattr(
-            "backend.app.services.qbittorrent.get_search_client", lambda: real_http
-        )
-        mag, data, err = await qb._resolve_torrent_payload(
-            "http://seedbox-tunnel:9696/prowlarr/big?apikey=secret"
-        )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_oversized_handler)) as real_http:
+        monkeypatch.setattr("backend.app.services.qbittorrent.get_search_client", lambda: real_http)
+        mag, data, err = await qb._resolve_torrent_payload("http://seedbox-tunnel:9696/prowlarr/big?apikey=secret")
         assert mag is None and data is None and err is not None
 
 
@@ -236,9 +203,7 @@ async def test_session_logout_revocation_suspension_and_role_demotion_persist():
         out = await client.post("/api/auth/logout", headers=leaked_headers)
         assert out.status_code == 200
         _user_token_version_floors.clear()  # Simulate container restart
-        assert (
-            await client.get("/api/auth/me", headers=leaked_headers)
-        ).status_code == 401
+        assert (await client.get("/api/auth/me", headers=leaked_headers)).status_code == 401
 
         # 2. Re-login, then demote role in DB -> /api/settings immediately returns 403
         login2 = await client.post(
@@ -251,22 +216,14 @@ async def test_session_logout_revocation_suspension_and_role_demotion_persist():
         assert (await client.get("/api/settings", headers=h2)).status_code == 200
 
         async with AsyncSessionLocal() as db:
-            u = (
-                (await db.execute(select(User).where(User.username == uname)))
-                .scalars()
-                .first()
-            )
+            u = (await db.execute(select(User).where(User.username == uname))).scalars().first()
             u.role = "user"
             await db.commit()
         assert (await client.get("/api/settings", headers=h2)).status_code == 403
 
         # 3. Suspend user in DB -> existing session immediately returns 401
         async with AsyncSessionLocal() as db:
-            u = (
-                (await db.execute(select(User).where(User.username == uname)))
-                .scalars()
-                .first()
-            )
+            u = (await db.execute(select(User).where(User.username == uname))).scalars().first()
             u.is_active = False
             await db.commit()
         _user_token_version_floors.clear()
@@ -306,9 +263,7 @@ def test_rate_limiter_ip_trust_and_memory_bound():
 
 
 @pytest.mark.asyncio
-async def test_streaming_sftp_fail_closed_and_encrypted_tokens(
-    tmp_path: Path, monkeypatch
-):
+async def test_streaming_sftp_fail_closed_and_encrypted_tokens(tmp_path: Path, monkeypatch):
     # 1. resolve_local_media_path fails closed when STREAM_MEDIA_ROOT is empty
     sample_mp4 = tmp_path / "movie.mp4"
     sample_mp4.write_bytes(b"DATA")
@@ -332,38 +287,28 @@ async def test_streaming_sftp_fail_closed_and_encrypted_tokens(
         _resolve_seedbox_sftp_path("/home/seedboxuser/media/Movies/film.mkv")
         == "/home/seedboxuser/media/Movies/film.mkv"
     )
-    assert (
-        _resolve_seedbox_sftp_path("/home/seedboxuser/torrents/film.mkv")
-        == "/home/seedboxuser/torrents/film.mkv"
-    )
+    assert _resolve_seedbox_sftp_path("/home/seedboxuser/torrents/film.mkv") == "/home/seedboxuser/torrents/film.mkv"
 
     # 3. _get_ssh_credentials & _SFTPPool fail closed without known_hosts
     ssh_dir = tmp_path / "ssh_no_kh"
     ssh_dir.mkdir()
     (ssh_dir / "id_ed25519").write_text("PRIVATE KEY", encoding="utf-8")
     monkeypatch.setattr(Path, "home", lambda: tmp_path / "no_home")
-    with patch("backend.app.services.streaming.Path") as mock_path:
-        # Directly test missing known_hosts via temporary home
-        pass
     fake_home = tmp_path / "home_test"
     (fake_home / ".ssh").mkdir(parents=True)
     (fake_home / ".ssh" / "id_ed25519").write_text("PRIVATE KEY", encoding="utf-8")
     monkeypatch.setattr(Path, "home", lambda: fake_home)
     # Only if /home/appuser/.ssh doesn't exist in test env; verify no known_hosts returns None
-    if not Path("/home/appuser/.ssh/known_hosts").is_file():
+    if not await asyncio.to_thread(Path("/home/appuser/.ssh/known_hosts").is_file):
         assert _get_ssh_credentials() == (None, None)
         pool = _SFTPPool()
         assert await pool.acquire() is None
 
     # 4. Stream token is Fernet-encrypted (file_path is not cleartext or base64-readable)
     secret_path = "/home/seedboxuser/media/Movies/SecretFilm.2026.mkv"
-    tok = create_stream_token(
-        {"item_id": "radarr:1", "is_adult": False, "file_path": secret_path}
-    )
+    tok = create_stream_token({"item_id": "radarr:1", "is_adult": False, "file_path": secret_path})
     assert "SecretFilm" not in tok
-    assert (
-        base64.urlsafe_b64encode(b"SecretFilm").decode("ascii").rstrip("=") not in tok
-    )
+    assert base64.urlsafe_b64encode(b"SecretFilm").decode("ascii").rstrip("=") not in tok
     decoded = verify_stream_token(tok)
     assert decoded is not None and decoded["file_path"] == secret_path
 
@@ -372,15 +317,9 @@ async def test_streaming_sftp_fail_closed_and_encrypted_tokens(
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         monkeypatch.setattr(settings, "JELLYFIN_URL", "https://seedbox.local/jellyfin")
         monkeypatch.setattr(settings, "JELLYFIN_API_KEY", "jfkey")
-        hls_tok = create_stream_token(
-            {"item_id": "radarr:1", "is_adult": False, "jf_id": "jf1"}
-        )
-        assert (
-            await client.get(f"/api/stream/hls/{hls_tok}/..%2fSystem/Info.m3u8")
-        ).status_code == 400
-        assert (
-            await client.get(f"/api/stream/hls/{hls_tok}/System/Info.json")
-        ).status_code == 400
+        hls_tok = create_stream_token({"item_id": "radarr:1", "is_adult": False, "jf_id": "jf1"})
+        assert (await client.get(f"/api/stream/hls/{hls_tok}/..%2fSystem/Info.m3u8")).status_code == 400
+        assert (await client.get(f"/api/stream/hls/{hls_tok}/System/Info.json")).status_code == 400
 
 
 def test_proxy_header_spoofing_protection(monkeypatch):
@@ -395,7 +334,7 @@ def test_proxy_header_spoofing_protection(monkeypatch):
     )
     assert _public_base_url(spoofed_req) == "https://media.example.com"
 
-    rp_id, origins = resolve_rp_and_origins(spoofed_req)
+    rp_id, _origins = resolve_rp_and_origins(spoofed_req)
     assert (
         rp_id == "evil.attacker.com" or rp_id == "media.example.com"
     )  # verify evil.attacker.com not trusted when PUBLIC_BASE_URL set
@@ -457,9 +396,7 @@ async def test_vault_pin_persistence_and_dynamic_service_settings(monkeypatch):
             ok_unlock = await client.post("/api/vault/unlock", json={"pin": "8426"})
             assert ok_unlock.status_code == 200
         finally:
-            restore_res = await client.post(
-                "/api/settings", json={"vault_pin": orig_pin}
-            )
+            restore_res = await client.post("/api/settings", json={"vault_pin": orig_pin})
             assert restore_res.status_code == 200
 
 
@@ -489,9 +426,7 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
                 "password": settings.ADMIN_PASSWORD,
             },
         )
-        assert (
-            await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
-        ).status_code == 200
+        assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
 
         captured = []
 
@@ -547,10 +482,7 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
         assert len(captured) == 1
         sent_titles = [c["title"] for c in captured[0]["candidates_summary"]]
         assert sent_titles == ["Safe.Movie.2026.2160p.REMUX-Framestor"]
-        assert all(
-            "Safe Movie Secret Vault" not in str(it)
-            for it in captured[0]["library_items"]
-        )
+        assert all("Safe Movie Secret Vault" not in str(it) for it in captured[0]["library_items"])
 
         # Query mentioning adult tracker token must not call external LLM even when category="All"
         captured.clear()
@@ -581,9 +513,7 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
             diag_captured.append(kwargs.get("user_content_override", ""))
             return {"summary": "OK", "recommended_actions": ["Check"]}, "MockLLM"
 
-        monkeypatch.setattr(
-            ai_assistant, "_dispatch_llm_providers", AsyncMock(side_effect=_fake_diag)
-        )
+        monkeypatch.setattr(ai_assistant, "_dispatch_llm_providers", AsyncMock(side_effect=_fake_diag))
         await ai_assistant.diagnose_maintenance_issues(
             {
                 "issue_count": 3,
@@ -662,9 +592,7 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
 
         valid_hash = "a" * 40
         for act in ("pause", "resume", "delete"):
-            q_res = await std_client.post(
-                "/api/queue/action", json={"hashes": [valid_hash], "action": act}
-            )
+            q_res = await std_client.post("/api/queue/action", json={"hashes": [valid_hash], "action": act})
             assert q_res.status_code == 403
 
         m_res = await std_client.post(
@@ -729,12 +657,8 @@ async def test_vault_ai_isolation_grab_category_validation_and_rbac(monkeypatch)
                     ]
                 ),
             ),
-            patch.object(
-                watchdog.radarr_client, "get_queue", AsyncMock(return_value=[])
-            ),
-            patch.object(
-                watchdog.sonarr_client, "get_queue", AsyncMock(return_value=[])
-            ),
+            patch.object(watchdog.radarr_client, "get_queue", AsyncMock(return_value=[])),
+            patch.object(watchdog.sonarr_client, "get_queue", AsyncMock(return_value=[])),
         ):
             watchdog.clear_watchdog_cache()
             st_res = await std_client.get("/api/maintenance/status?refresh=true")

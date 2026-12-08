@@ -7,8 +7,9 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from backend.app.config import settings
-from backend.app.database import init_db
+from backend.app.database import AsyncSessionLocal, init_db
 from backend.app.main import app
+from backend.app.models import GrabHistory
 from backend.app.routers.search import (
     _PROWLARR_CACHE,
     CACHE_TTL_SECONDS,
@@ -20,8 +21,6 @@ from backend.app.routers.search import (
     expand_deep_queries,
     fuse_deep_search_lists,
 )
-from backend.app.database import AsyncSessionLocal
-from backend.app.models import GrabHistory
 from backend.app.services.cache import search_cache
 from backend.app.services.library_mirror import replace_service_library_items
 
@@ -132,9 +131,7 @@ def test_deduplicate_dht_max_public_vs_sum_private_and_source_promotion():
         info_hash=h,
         download_url="https://private-tracker.example/download/999",
     )
-    results = deduplicate_and_score_results(
-        "Inception", [pub1, pub2, priv], category="movie"
-    )
+    results = deduplicate_and_score_results("Inception", [pub1, pub2, priv], category="movie")
     assert len(results) == 1
     merged = results[0]
     # Public trackers take max(100, 140) = 140 instead of 240, then add distinct private 25 -> 165
@@ -178,15 +175,9 @@ def test_wsm_4k_private_bonus_and_avi_remux_penalties():
         info_hash="d" * 40,
         download_url="https://knaben.org/dl/3",
     )
-    scored = deduplicate_and_score_results(
-        "Interstellar", [legacy_avi, heavy_remux, good_4k_private], category="movie"
-    )
+    scored = deduplicate_and_score_results("Interstellar", [legacy_avi, heavy_remux, good_4k_private], category="movie")
     assert [r["guid"] for r in scored] == ["good-4k", "remux", "avi"]
-    assert (
-        scored[0]["muuvies_score"]
-        > scored[1]["muuvies_score"]
-        > scored[2]["muuvies_score"]
-    )
+    assert scored[0]["muuvies_score"] > scored[1]["muuvies_score"] > scored[2]["muuvies_score"]
 
 
 def test_dynamic_gaussian_profiles_and_relevance_fallback():
@@ -206,9 +197,7 @@ def test_dynamic_gaussian_profiles_and_relevance_fallback():
         size_gb=3.0,
         info_hash="f" * 40,
     )
-    movie_ranked = deduplicate_and_score_results(
-        "Dune Part Two", [movie_3gb, movie_20gb], category="movie"
-    )
+    movie_ranked = deduplicate_and_score_results("Dune Part Two", [movie_3gb, movie_20gb], category="movie")
     assert movie_ranked[0]["guid"] == "m20"
 
     adult_4gb = _release(
@@ -229,9 +218,7 @@ def test_dynamic_gaussian_profiles_and_relevance_fallback():
         info_hash="2" * 40,
         category="Adult",
     )
-    adult_ranked = deduplicate_and_score_results(
-        "sumiko smile 2160p", [adult_25gb, adult_4gb], category="adult"
-    )
+    adult_ranked = deduplicate_and_score_results("sumiko smile 2160p", [adult_25gb, adult_4gb], category="adult")
     assert adult_ranked[0]["guid"] == "a4"
 
     # Relevance fallback keeps results if strict >= 0.55 token overlap drops everything
@@ -244,9 +231,7 @@ def test_dynamic_gaussian_profiles_and_relevance_fallback():
         info_hash="3" * 40,
         category="TV",
     )
-    tv_ranked = deduplicate_and_score_results(
-        "Severance S02E01", [unrelated], category="tv"
-    )
+    tv_ranked = deduplicate_and_score_results("Severance S02E01", [unrelated], category="tv")
     assert len(tv_ranked) == 1
     assert tv_ranked[0]["guid"] == "fallback"
 
@@ -344,9 +329,7 @@ def test_prowlarr_cache_ttl_fifo_and_vault_isolation():
         _PROWLARR_CACHE.set((f"q{i}", "movie", False), [{"guid": f"g{i}"}])
     assert len(_PROWLARR_CACHE._cache) == MAX_CACHE_ENTRIES
     assert _PROWLARR_CACHE.get(("q0", "movie", False)) is None
-    assert (
-        _PROWLARR_CACHE.get((f"q{MAX_CACHE_ENTRIES + 4}", "movie", False)) is not None
-    )
+    assert _PROWLARR_CACHE.get((f"q{MAX_CACHE_ENTRIES + 4}", "movie", False)) is not None
     _PROWLARR_CACHE.clear()
 
 
@@ -427,9 +410,7 @@ async def test_api_search_deep_mode_staggers_and_fuses():
 
             # Re-sorting uses cached Prowlarr lists without firing new upstream calls
             calls_before = len(calls)
-            res_sorted = await client.get(
-                "/api/search?q=Arrival&category=Movies&deep=true&sort_by=seeders"
-            )
+            res_sorted = await client.get("/api/search?q=Arrival&category=Movies&deep=true&sort_by=seeders")
             assert res_sorted.status_code == 200
             assert len(calls) == calls_before
 
@@ -502,17 +483,13 @@ async def test_local_fts5_suggest_and_vault_isolation():
         assert "Solaris 1972 2160p" in locked_titles
         assert "Solaris History 1080p" in locked_titles
         assert not any("XXX" in t or "Vault" in t for t in locked_titles)
-        lib_entry = next(
-            it for it in locked_items if it["title"] == "Solaris 1972 2160p"
-        )
+        lib_entry = next(it for it in locked_items if it["title"] == "Solaris 1972 2160p")
         assert lib_entry["source"] == "library"
         assert lib_entry["year"] == 1972
         assert lib_entry["res"] == "2160p"
 
         # Unlock Adult Vault -> whisparr & adult history appear
-        pin_res = await client.post(
-            "/api/vault/unlock", json={"pin": settings.VAULT_PIN}
-        )
+        pin_res = await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
         assert pin_res.status_code == 200
         unlocked_res = await client.get("/api/suggest?q=sola")
         assert unlocked_res.status_code == 200

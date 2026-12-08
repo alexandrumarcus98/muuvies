@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -27,12 +25,8 @@ from backend.app.services.watchdog import (
 @pytest.fixture(autouse=True)
 def reset_watchdog_cache(monkeypatch):
     clear_watchdog_cache()
-    monkeypatch.setattr(
-        settings, "PRIVATE_TRACKERS", "private-tracker.example,privatetracker"
-    )
-    monkeypatch.setattr(
-        settings, "ADULT_INDEXER_KEYWORDS", "vaultforum,vault-forum,vault-gallery"
-    )
+    monkeypatch.setattr(settings, "PRIVATE_TRACKERS", "private-tracker.example,privatetracker")
+    monkeypatch.setattr(settings, "ADULT_INDEXER_KEYWORDS", "vaultforum,vault-forum,vault-gallery")
     yield
     clear_watchdog_cache()
 
@@ -288,9 +282,7 @@ def test_library_duplicate_and_heavy_file_audit_with_seeding_protection(tmp_path
         },
     ]
 
-    dups, heavy, reclaimable_gb, seeding_locked_gb = (
-        _audit_library_duplicates_and_heavy_files(library_rows, torrents)
-    )
+    dups, heavy, reclaimable_gb, seeding_locked_gb = _audit_library_duplicates_and_heavy_files(library_rows, torrents)
     assert len(dups) == 1
     assert dups[0]["normalized_title"] == "oppenheimer"
     assert dups[0]["count"] == 2
@@ -302,21 +294,15 @@ def test_library_duplicate_and_heavy_file_audit_with_seeding_protection(tmp_path
     assert heavy_by_id[4]["safe_to_delete"] is False
     assert heavy_by_id[4]["hardlink_count"] >= 2
 
-    assert (
-        reclaimable_gb >= 50.0
-    )  # 50 GB heavy orphan (+ non-seeding copy if applicable)
+    assert reclaimable_gb >= 50.0  # 50 GB heavy orphan (+ non-seeding copy if applicable)
     assert seeding_locked_gb == 55.0
 
 
 @pytest.mark.asyncio
 async def test_collect_maintenance_status_caches_120s_and_isolates_vault():
     qb_queue_mock = AsyncMock(return_value=[])
-    qb_disk_mock = AsyncMock(
-        return_value=40 * 1024**3
-    )  # < 50 GB triggers low_disk_space
-    prowlarr_mock = AsyncMock(
-        return_value={"reachable": True, "indexers": [], "statuses": [], "health": []}
-    )
+    qb_disk_mock = AsyncMock(return_value=40 * 1024**3)  # < 50 GB triggers low_disk_space
+    prowlarr_mock = AsyncMock(return_value={"reachable": True, "indexers": [], "statuses": [], "health": []})
     audit_mock = AsyncMock(return_value=[])
     radarr_mock = AsyncMock(return_value=[])
     sonarr_mock = AsyncMock(return_value=[])
@@ -335,9 +321,7 @@ async def test_collect_maintenance_status_caches_120s_and_isolates_vault():
     with (
         patch.object(watchdog.qb_client, "get_queue", qb_queue_mock),
         patch.object(watchdog.qb_client, "get_disk_free_space", qb_disk_mock),
-        patch.object(
-            watchdog.prowlarr_client, "get_health_and_indexer_status", prowlarr_mock
-        ),
+        patch.object(watchdog.prowlarr_client, "get_health_and_indexer_status", prowlarr_mock),
         patch.object(watchdog, "get_library_audit_rows", audit_mock),
         patch.object(watchdog.radarr_client, "get_queue", radarr_mock),
         patch.object(watchdog.sonarr_client, "get_queue", sonarr_mock),
@@ -346,9 +330,7 @@ async def test_collect_maintenance_status_caches_120s_and_isolates_vault():
         locked_first = await collect_maintenance_status(vault_unlocked=False)
         locked_second = await collect_maintenance_status(vault_unlocked=False)
         assert locked_first is locked_second
-        assert (
-            qb_queue_mock.await_count == 1
-        )  # Served from 120s TTL cache on second call
+        assert qb_queue_mock.await_count == 1  # Served from 120s TTL cache on second call
         assert whisparr_mock.await_count == 0
         assert locked_first["low_disk_space"] is True
         assert locked_first["arr_warnings"] == []
@@ -388,9 +370,7 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
                 AsyncMock(
                     return_value={
                         "reachable": True,
-                        "indexers": [
-                            {"id": 1, "name": "PrivateTracker", "enable": True}
-                        ],
+                        "indexers": [{"id": 1, "name": "PrivateTracker", "enable": True}],
                         "statuses": [
                             {
                                 "indexerId": 1,
@@ -401,9 +381,7 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
                     }
                 ),
             ),
-            patch.object(
-                watchdog, "get_library_audit_rows", AsyncMock(return_value=[])
-            ),
+            patch.object(watchdog, "get_library_audit_rows", AsyncMock(return_value=[])),
             patch.object(
                 watchdog.radarr_client,
                 "get_queue",
@@ -420,9 +398,7 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
                     ]
                 ),
             ),
-            patch.object(
-                watchdog.sonarr_client, "get_queue", AsyncMock(return_value=[])
-            ),
+            patch.object(watchdog.sonarr_client, "get_queue", AsyncMock(return_value=[])),
         ):
             status_res = await client.get("/api/maintenance/status")
             assert status_res.status_code == 200
@@ -458,17 +434,13 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
             body = res.json()
             assert body["ok"] is True
             assert body["search_triggered"] is True
-            del_mock.assert_awaited_once_with(
-                queue_id=77, remove_from_client=True, blocklist=True
-            )
+            del_mock.assert_awaited_once_with(queue_id=77, remove_from_client=True, blocklist=True)
             search_mock.assert_awaited_once_with(media_id=501, episode_ids=None)
 
         # AI triage (heuristic fallback when external LLM providers return None)
         from backend.app.ai_assistant import ai_assistant
 
-        with patch.object(
-            ai_assistant, "_dispatch_llm_providers", AsyncMock(return_value=None)
-        ):
+        with patch.object(ai_assistant, "_dispatch_llm_providers", AsyncMock(return_value=None)):
             triage = await client.post(
                 "/api/maintenance/ai-triage",
                 json={
@@ -514,9 +486,7 @@ async def test_maintenance_endpoints_auth_vault_blacklist_and_ai_triage():
                 "recommended_actions": ["Replace stalled release."],
             }, "MockGemini"
 
-        with patch.object(
-            ai_assistant, "_dispatch_llm_providers", side_effect=fake_dispatch
-        ):
+        with patch.object(ai_assistant, "_dispatch_llm_providers", side_effect=fake_dispatch):
             llm_triage = await client.post(
                 "/api/maintenance/ai-triage",
                 json={
@@ -585,9 +555,7 @@ async def test_watchdog_proactive_alert_emails_deduplicated_by_cooldown(monkeypa
             ],
         }
 
-    async def fake_send_email(
-        to_email: str, subject: str, html_body: str, text_body: str = ""
-    ) -> bool:
+    async def fake_send_email(to_email: str, subject: str, html_body: str, text_body: str = "") -> bool:
         sent_emails.append((to_email, subject, html_body, text_body))
         return True
 
@@ -610,9 +578,7 @@ async def test_watchdog_proactive_alert_emails_deduplicated_by_cooldown(monkeypa
     assert len(sent_emails) == 1
 
     # After 6-hour cooldown expires -> re-notifies cleanly
-    sent_3 = await check_and_send_watchdog_alerts(
-        now=base_ts + ALERT_COOLDOWN_SECONDS + 1
-    )
+    sent_3 = await check_and_send_watchdog_alerts(now=base_ts + ALERT_COOLDOWN_SECONDS + 1)
     assert sent_3 == 1
     assert len(sent_emails) == 2
     clear_watchdog_alert_state()
@@ -649,20 +615,17 @@ def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecti
         },
     ]
 
-    _, _, rec_locked, seed_locked = _audit_library_duplicates_and_heavy_files(
-        [], torrents, vault_unlocked=False
-    )
+    _, _, rec_locked, seed_locked = _audit_library_duplicates_and_heavy_files([], torrents, vault_unlocked=False)
     assert rec_locked == 10.0
     assert seed_locked == 20.0
 
-    _, _, rec_unlocked, seed_unlocked = _audit_library_duplicates_and_heavy_files(
-        [], torrents, vault_unlocked=True
-    )
+    _, _, rec_unlocked, seed_unlocked = _audit_library_duplicates_and_heavy_files([], torrents, vault_unlocked=True)
     assert rec_unlocked == 15.0
     assert seed_unlocked == 20.0
 
     # Cross-seeded duplicate payload sharing content_path counts once as seeding-locked
-    cross_seeded = torrents + [
+    cross_seeded = [
+        *torrents,
         {
             "name": "Private.Seeding.Movie.2025.2160p",
             "state": "pausedUP",
@@ -673,9 +636,7 @@ def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecti
             "content_path": "/downloads/Private.Seeding.Movie.2025.2160p",
         },
     ]
-    _, _, rec_cross, seed_cross = _audit_library_duplicates_and_heavy_files(
-        [], cross_seeded, vault_unlocked=False
-    )
+    _, _, rec_cross, seed_cross = _audit_library_duplicates_and_heavy_files([], cross_seeded, vault_unlocked=False)
     assert rec_cross == 10.0
     assert seed_cross == 20.0
 
@@ -691,9 +652,7 @@ def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecti
             "size_bytes": 10 * 1024**3,
         }
     ]
-    _, _, rec_dir, seed_dir = _audit_library_duplicates_and_heavy_files(
-        lib_rows, torrents[:1], vault_unlocked=False
-    )
+    _, _, rec_dir, seed_dir = _audit_library_duplicates_and_heavy_files(lib_rows, torrents[:1], vault_unlocked=False)
     assert rec_dir == 0.0
     assert seed_dir == 0.0
 
@@ -730,7 +689,5 @@ def test_untracked_torrents_count_toward_reclaimable_and_seeding_locked_respecti
             "content_path": "/downloads",
         },
     ]
-    _, _, rec_root, _ = _audit_library_duplicates_and_heavy_files(
-        lib_rows, root_torrents, vault_unlocked=False
-    )
+    _, _, rec_root, _ = _audit_library_duplicates_and_heavy_files(lib_rows, root_torrents, vault_unlocked=False)
     assert rec_root == 20.0

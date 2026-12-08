@@ -11,7 +11,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 # qBittorrent /api/v2/torrents/pieceStates: 0 = missing, 1 = downloading, 2 = have.
@@ -58,7 +59,7 @@ def _bencode_end(data: bytes, i: int) -> int:
     raise ValueError("invalid bencode")
 
 
-def torrent_info_hash(data: bytes) -> Optional[str]:
+def torrent_info_hash(data: bytes) -> str | None:
     """SHA-1 v1 info-hash (lowercase hex) of a .torrent file, or None if malformed."""
     try:
         if not data or data[:1] != b"d":
@@ -77,7 +78,7 @@ def torrent_info_hash(data: bytes) -> Optional[str]:
     return None
 
 
-def magnet_info_hash(uri: str) -> Optional[str]:
+def magnet_info_hash(uri: str) -> str | None:
     """Lowercase hex v1 info-hash from a magnet URI (hex or base32 btih), or None."""
     try:
         parsed = urlparse(uri or "")
@@ -96,7 +97,7 @@ def magnet_info_hash(uri: str) -> Optional[str]:
     return None
 
 
-def normalize_info_hash(value: Optional[str]) -> Optional[str]:
+def normalize_info_hash(value: str | None) -> str | None:
     """Return a lowercase 40-hex info-hash, or None for anything else."""
     v = (value or "").strip()
     if _HEX40.match(v):
@@ -112,13 +113,13 @@ def normalize_info_hash(value: Optional[str]) -> Optional[str]:
 
 
 def pick_stream_file(
-    files: Sequence[Dict[str, Any]],
-) -> Optional[Tuple[int, Dict[str, Any]]]:
+    files: Sequence[dict[str, Any]],
+) -> tuple[int, dict[str, Any]] | None:
     """Pick the main video in a torrent's file list (qBittorrent /torrents/files).
 
     Returns (position in torrent order, file entry): the largest non-sample video.
     """
-    best: Optional[Tuple[Tuple[int, int], int, Dict[str, Any]]] = None
+    best: tuple[tuple[int, int], int, dict[str, Any]] | None = None
     for pos, f in enumerate(files):
         name = str(f.get("name") or "")
         lower = name.lower()
@@ -133,7 +134,7 @@ def pick_stream_file(
     return best[1], best[2]
 
 
-def file_offset(files: Sequence[Dict[str, Any]], pos: int) -> int:
+def file_offset(files: Sequence[dict[str, Any]], pos: int) -> int:
     """Byte offset of files[pos] inside the torrent's concatenated payload."""
     return sum(int(f.get("size") or 0) for f in files[:pos])
 
@@ -149,7 +150,7 @@ def available_end(
     offset: int,
     piece_size: int,
     piece_states: Sequence[int],
-) -> Optional[int]:
+) -> int | None:
     """Clamp a requested file byte range to what is already downloaded.
 
     ``start``/``end`` are inclusive file positions, ``offset`` is the file's
@@ -172,9 +173,7 @@ def available_end(
     return min(end, p * piece_size - offset - 1)
 
 
-def contiguous_fraction(
-    size: int, offset: int, piece_size: int, piece_states: Sequence[int]
-) -> float:
+def contiguous_fraction(size: int, offset: int, piece_size: int, piece_states: Sequence[int]) -> float:
     """Share of the file (0..1) that is playable from the start without a gap."""
     if size <= 0 or piece_size <= 0:
         return 0.0
@@ -184,7 +183,7 @@ def contiguous_fraction(
     return round((end + 1) / size, 4)
 
 
-def describe_states(piece_states: List[int]) -> str:
+def describe_states(piece_states: list[int]) -> str:
     """Tiny summary for logs: '120/800 pieces'."""
     have = sum(1 for s in piece_states if s == PIECE_HAVE)
     return f"{have}/{len(piece_states)} pieces"

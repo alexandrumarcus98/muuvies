@@ -47,7 +47,42 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 target-version = "py315"
+line-length = 120
 extend-exclude = [".venv", "frontend", "data"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.Form",
+    "fastapi.File",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Intentional dev defaults for local startup and production-warning checks
+"backend/app/config.py" = ["S105"]
+"backend/app/main.py" = ["S105"]
+# httpcore.AsyncNetworkBackend interface requires the `timeout` parameter name
+"backend/app/services/http_clients.py" = ["ASYNC109"]
+# `token_kind != "stream"` compares a token type label, not a password
+"backend/app/services/streaming.py" = ["S105"]
+# BitTorrent v1 info-hash protocol requires SHA-1
+"backend/app/services/torrent_stream.py" = ["S324"]
+# pytest assertions are standard in test suites
+"tests/**/*.py" = ["S101"]
+# Mock signatures for httpx/httpcore require the `timeout` kwarg
+"tests/test_adult_preview.py" = ["S101", "ASYNC109"]
+"tests/test_search.py" = ["S101", "ASYNC109"]
+# Test fixtures check secret_path / dyn-qb-password strings directly
+"tests/test_hardening.py" = ["S101", "S105"]
+# BitTorrent v1 info-hash test vector requires SHA-1
+"tests/test_torrent_stream.py" = ["S101", "S324"]
+# Monkeypatched SSH credential path strings that are never opened on disk
+"tests/test_stream.py" = ["S101", "S108"]

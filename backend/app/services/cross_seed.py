@@ -1,5 +1,3 @@
-import httpx
-from typing import Optional, Dict, Any, Tuple
 from backend.app.config import settings
 from backend.app.services.http_clients import get_search_client, get_telemetry_client
 
@@ -21,7 +19,7 @@ class CrossSeedClient:
     def api_key(self, value: str) -> None:
         settings.CROSS_SEED_API_KEY = value
 
-    def _get_headers(self) -> Dict[str, str]:
+    def _get_headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json"}
         if self.api_key:
             headers["X-Api-Key"] = self.api_key
@@ -30,7 +28,7 @@ class CrossSeedClient:
     def _url(self, path: str) -> str:
         return f"{self.base_url}{path}"
 
-    async def check_health(self) -> Tuple[bool, Optional[str], Optional[int]]:
+    async def check_health(self) -> tuple[bool, str | None, int | None]:
         try:
             client = get_telemetry_client()
             res = await client.get(
@@ -52,9 +50,7 @@ class CrossSeedClient:
         except Exception:
             return False, None, None
 
-    async def trigger_search(
-        self, info_hash: Optional[str] = None, path: Optional[str] = None
-    ) -> bool:
+    async def trigger_search(self, info_hash: str | None = None, path: str | None = None) -> bool:
         """Triggers cross-seed search webhook for newly completed release."""
         if not info_hash and not path:
             return False

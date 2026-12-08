@@ -1,3 +1,4 @@
+from datetime import UTC
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -94,8 +95,10 @@ async def test_search_filters_linkless_dmca_stub_torrents():
 
 @pytest.mark.asyncio
 async def test_prowlarr_partial_results_and_4k_2160p_expansion(monkeypatch):
-    import httpx
     from unittest.mock import MagicMock
+
+    import httpx
+
     from backend.app.services.prowlarr import ProwlarrClient, expand_resolution_queries
 
     assert expand_resolution_queries("sumiko smile 4k") == [
@@ -164,21 +167,14 @@ async def test_prowlarr_partial_results_and_4k_2160p_expansion(monkeypatch):
 
     mock_http = MagicMock()
     mock_http.get = AsyncMock(side_effect=fake_get)
-    monkeypatch.setattr(
-        "backend.app.services.prowlarr.get_search_client", lambda: mock_http
-    )
+    monkeypatch.setattr("backend.app.services.prowlarr.get_search_client", lambda: mock_http)
 
     # Vault locked must block Adult immediately
-    assert (
-        await client.search("sumiko smile 4k", category="Adult", vault_unlocked=False)
-        == []
-    )
+    assert await client.search("sumiko smile 4k", category="Adult", vault_unlocked=False) == []
 
     # Vault unlocked preserves partial results from Knaben even though 1337x timed out,
     # and skips YTS (Movies-only).
-    results = await client.search(
-        "sumiko smile 4k", category="Adult", vault_unlocked=True
-    )
+    results = await client.search("sumiko smile 4k", category="Adult", vault_unlocked=True)
     assert len(results) == 1
     assert results[0]["guid"] == "knaben-1"
     assert results[0]["indexer"] == "Knaben"
@@ -190,6 +186,7 @@ async def test_prowlarr_custom_category_adult_indexer_omits_category_filter(
     monkeypatch,
 ):
     from unittest.mock import MagicMock
+
     from backend.app.services.prowlarr import ProwlarrClient
 
     monkeypatch.setattr(settings, "ADULT_INDEXER_KEYWORDS", "customvault")
@@ -219,9 +216,7 @@ async def test_prowlarr_custom_category_adult_indexer_omits_category_filter(
 
     mock_http = MagicMock()
     mock_http.get = AsyncMock(side_effect=fake_get)
-    monkeypatch.setattr(
-        "backend.app.services.prowlarr.get_search_client", lambda: mock_http
-    )
+    monkeypatch.setattr("backend.app.services.prowlarr.get_search_client", lambda: mock_http)
 
     await client.search("test release", category="Adult", vault_unlocked=True)
     assert seen_params
@@ -251,7 +246,7 @@ async def test_4k_query_heuristic_ranking_and_empty_cache_guard():
     from backend.app.services.cache import search_cache
 
     search_cache.clear()
-    enriched, summary = ai_assistant.enrich_and_score_heuristically(
+    _enriched, summary = ai_assistant.enrich_and_score_heuristically(
         query="sumiko smile 2160p",
         releases=[
             {
@@ -335,9 +330,7 @@ async def test_search_does_not_call_llm_and_ai_pick_curates_on_demand():
         recommendation_reason="Selected on demand via AI Pick.",
         model_used="Gemini Test",
     )
-    mock_curate = AsyncMock(
-        return_value=(fake_summary, {"rel-1": "Selected on demand"}, False)
-    )
+    mock_curate = AsyncMock(return_value=(fake_summary, {"rel-1": "Selected on demand"}, False))
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -355,9 +348,7 @@ async def test_search_does_not_call_llm_and_ai_pick_curates_on_demand():
             ),
             patch.object(ai_assistant, "curate_top_candidates", mock_curate),
         ):
-            search_res = await client.get(
-                "/api/search?q=DuneOnDemandTest&category=Movies"
-            )
+            search_res = await client.get("/api/search?q=DuneOnDemandTest&category=Movies")
             assert search_res.status_code == 200
             assert mock_curate.await_count == 0
             candidates = search_res.json()["results"]
@@ -457,9 +448,7 @@ async def test_format_filter_and_adult_indexer_discovery(monkeypatch):
         },
     ]
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         assert (
             await client.post(
                 "/api/auth/login",
@@ -481,9 +470,7 @@ async def test_format_filter_and_adult_indexer_discovery(monkeypatch):
         )
         assert locked.status_code == 404
 
-        assert (
-            await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
-        ).status_code == 200
+        assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
 
         with patch(
             "backend.app.services.prowlarr.prowlarr_client.search",
@@ -557,9 +544,7 @@ def test_underscore_resolutions_tv_profiles_and_preview_indexer_adult_flag(monke
         **small_ep,
         "size": int(8.0 * (1024**3)),
     }
-    assert _compute_wsm_components(small_ep, 1.0, "TV Shows") > _compute_wsm_components(
-        bloated_ep, 1.0, "TV Shows"
-    )
+    assert _compute_wsm_components(small_ep, 1.0, "TV Shows") > _compute_wsm_components(bloated_ep, 1.0, "TV Shows")
 
     monkeypatch.setattr(
         settings,
@@ -589,8 +574,9 @@ def test_underscore_resolutions_tv_profiles_and_preview_indexer_adult_flag(monke
 @pytest.mark.asyncio
 async def test_curator_uses_format_filter_cache_key():
     """Formatted searches cache under format_filter and curator reads/updates the same key."""
-    from httpx import ASGITransport, AsyncClient
     from unittest.mock import AsyncMock, patch
+
+    from httpx import ASGITransport, AsyncClient
 
     from backend.app.config import settings
     from backend.app.main import app
@@ -625,9 +611,7 @@ async def test_curator_uses_format_filter_cache_key():
         },
     ]
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         assert (
             await client.post(
                 "/api/auth/login",
@@ -677,9 +661,7 @@ async def test_curator_uses_format_filter_cache_key():
             assert c_res.status_code == 200
             assert c_res.json()["ai_ranking"]["recommended_guid"] == "m-1080"
 
-        fmt_key = make_search_cache_key(
-            "Blade Runner", "Movies", False, format_filter="1080p"
-        )
+        fmt_key = make_search_cache_key("Blade Runner", "Movies", False, format_filter="1080p")
         updated = search_cache.get(fmt_key)
         assert updated is not None
         assert updated[1].recommended_guid == "m-1080"
@@ -691,10 +673,12 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(
 ):
     import asyncio
     import json
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from unittest.mock import MagicMock
-    from httpx import AsyncClient, ASGITransport
+
+    from httpx import ASGITransport, AsyncClient
     from sqlalchemy import select
+
     from backend.app.config import settings
     from backend.app.database import AsyncSessionLocal
     from backend.app.main import app
@@ -707,7 +691,7 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(
     monkeypatch.setattr(prowlarr_client, "_indexer_cache", None)
     monkeypatch.setattr(prowlarr_client, "_disabled_cache", None)
 
-    future_till = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    future_till = (datetime.now(UTC) + timedelta(minutes=30)).isoformat()
     queried_indexers = []
 
     async def _fake_get(url: str, **kwargs):
@@ -770,9 +754,7 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(
 
     fake_client = MagicMock()
     fake_client.get = _fake_get
-    monkeypatch.setattr(
-        "backend.app.services.prowlarr.get_search_client", lambda: fake_client
-    )
+    monkeypatch.setattr("backend.app.services.prowlarr.get_search_client", lambda: fake_client)
     monkeypatch.setattr(settings, "SEARCH_DEADLINE_SECONDS", 0.15)
     monkeypatch.setattr(settings, "SEARCH_INDEXER_TIMEOUT_SECONDS", 2.0)
 
@@ -807,9 +789,7 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(
         assert 4 not in queried_indexers
         assert 3 not in queried_indexers
         # Partial results from a timed-out search must not pollute _PROWLARR_CACHE
-        assert (
-            _PROWLARR_CACHE.get(("dune deadline test", "movies", False, "all")) is None
-        )
+        assert _PROWLARR_CACHE.get(("dune deadline test", "movies", False, "all")) is None
 
         # Locked vault session must never expose adult slow-indexer names in skipped_indexers
         monkeypatch.setattr(
@@ -838,9 +818,7 @@ async def test_prowlarr_deadline_returns_partial_results_and_skips_disabled(
         row = (
             (
                 await session.execute(
-                    select(SearchLog)
-                    .where(SearchLog.query == "Dune Deadline Test")
-                    .order_by(SearchLog.id.desc())
+                    select(SearchLog).where(SearchLog.query == "Dune Deadline Test").order_by(SearchLog.id.desc())
                 )
             )
             .scalars()

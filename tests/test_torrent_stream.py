@@ -98,13 +98,9 @@ async def _login(client: AsyncClient) -> None:
 async def test_quick_grab_stream_option_sets_sequential_and_returns_hash(monkeypatch):
     add_mock = AsyncMock(return_value=AddResult(True, None, 200, "ab" * 20))
     monkeypatch.setattr(grab_router.qb_client, "add_torrent_with_status", add_mock)
-    monkeypatch.setattr(
-        grab_router.cross_seed_client, "trigger_search", AsyncMock(return_value=True)
-    )
+    monkeypatch.setattr(grab_router.cross_seed_client, "trigger_search", AsyncMock(return_value=True))
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         await _login(client)
         res = await client.post(
             "/api/grab/quick",
@@ -148,22 +144,16 @@ async def test_stream_mode_hides_adult_torrents_while_locked(monkeypatch):
             ]
         ),
     )
-    enable = AsyncMock(
-        return_value={"seq_dl": True, "f_l_piece_prio": True, "progress": 0.1}
-    )
+    enable = AsyncMock(return_value={"seq_dl": True, "f_l_piece_prio": True, "progress": 0.1})
     monkeypatch.setattr(stream_router.qb_client, "enable_stream_mode", enable)
 
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         await _login(client)
         locked = await client.post(f"/api/stream/qb/{adult_hash}/stream-mode")
         assert locked.status_code == 404
         enable.assert_not_awaited()
 
-        assert (
-            await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})
-        ).status_code == 200
+        assert (await client.post("/api/vault/unlock", json={"pin": settings.VAULT_PIN})).status_code == 200
         unlocked = await client.post(f"/api/stream/qb/{adult_hash}/stream-mode")
         assert unlocked.status_code == 200
         assert unlocked.json() == {

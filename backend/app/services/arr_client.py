@@ -1,7 +1,8 @@
 import asyncio
 import logging
 import re
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Any
+
 from backend.app.config import settings
 from backend.app.services.http_clients import get_search_client, get_telemetry_client
 from backend.app.services.url_safety import (
@@ -37,7 +38,7 @@ _PAREN_YEAR_RE = re.compile(r"\s*\(((?:19|20)\d{2})\)")
 _TRAILING_YEAR_RE = re.compile(r"\s+((?:19|20)\d{2})$")
 
 
-def _clean_release_title(title: str) -> Tuple[str, Optional[int]]:
+def _clean_release_title(title: str) -> tuple[str, int | None]:
     """Extract a clean media title (and optional trailing year) from a scene release name."""
     cleaned = _BRACKET_TAG_RE.sub(" ", title or "")
     cleaned = _PAREN_YEAR_RE.sub(r" \1", cleaned)
@@ -48,7 +49,7 @@ def _clean_release_title(title: str) -> Tuple[str, Optional[int]]:
     cleaned = _RELEASE_TAIL_RE.sub("", cleaned).strip()
     cleaned = re.sub(r"[\s\-]+$", "", cleaned).strip()
 
-    extracted_year: Optional[int] = None
+    extracted_year: int | None = None
     year_match = _TRAILING_YEAR_RE.search(cleaned)
     if year_match:
         extracted_year = int(year_match.group(1))
@@ -59,11 +60,11 @@ def _clean_release_title(title: str) -> Tuple[str, Optional[int]]:
 def _build_lookup_candidates(
     title: str,
     is_sonarr: bool = False,
-    tmdb_id: Optional[int] = None,
-    tvdb_id: Optional[int] = None,
-) -> Tuple[List[str], Optional[int]]:
+    tmdb_id: int | None = None,
+    tvdb_id: int | None = None,
+) -> tuple[list[str], int | None]:
     """Return ordered, deduplicated *arr lookup terms and any extracted release year."""
-    candidates: List[str] = []
+    candidates: list[str] = []
     if is_sonarr and tvdb_id:
         candidates.append(f"tvdb:{int(tvdb_id)}")
     elif not is_sonarr and tmdb_id:
@@ -90,7 +91,7 @@ class ArrClient:
         api_key: str = "",
         root_folder: str = "",
         *,
-        settings_prefix: Optional[str] = None,
+        settings_prefix: str | None = None,
     ):
         self.name = service_name
         self._settings_prefix = settings_prefix
@@ -101,9 +102,7 @@ class ArrClient:
     @property
     def base_url(self) -> str:
         if self._settings_prefix:
-            return str(
-                getattr(settings, f"{self._settings_prefix}_URL", "") or ""
-            ).rstrip("/")
+            return str(getattr(settings, f"{self._settings_prefix}_URL", "") or "").rstrip("/")
         return self._static_base_url
 
     @base_url.setter
@@ -129,9 +128,7 @@ class ArrClient:
     @property
     def root_folder(self) -> str:
         if self._settings_prefix:
-            return str(
-                getattr(settings, f"{self._settings_prefix}_ROOT_FOLDER", "") or ""
-            )
+            return str(getattr(settings, f"{self._settings_prefix}_ROOT_FOLDER", "") or "")
         return self._static_root_folder
 
     @root_folder.setter
@@ -141,7 +138,7 @@ class ArrClient:
         else:
             self._static_root_folder = value
 
-    def _get_headers(self) -> Dict[str, str]:
+    def _get_headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json"}
         if self.api_key:
             headers["X-Api-Key"] = self.api_key
@@ -150,7 +147,7 @@ class ArrClient:
     def _url(self, path: str) -> str:
         return f"{self.base_url}{path}"
 
-    async def check_health(self) -> Tuple[bool, Optional[str], Optional[int]]:
+    async def check_health(self) -> tuple[bool, str | None, int | None]:
         if not self.base_url or not self.api_key:
             return False, "Not Configured", None
         try:
@@ -182,28 +179,24 @@ class ArrClient:
                 for f in files:
                     if isinstance(f, dict) and f.get("path"):
                         return str(f["path"])
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("%s series episode file lookup failed: %s", self.name, exc)
         return ""
 
     async def fetch_library_titles_with_status(
         self,
-    ) -> Tuple[bool, List[Dict[str, Any]]]:
+    ) -> tuple[bool, list[dict[str, Any]]]:
         """Returns (reachable_ok, library_items) without masking offline errors as empty libraries."""
         if not self.api_key or not self.base_url:
             return False, []
         is_sonarr = self.name.lower() == "sonarr"
-        endpoints = (
-            ["/api/v3/series"] if is_sonarr else ["/api/v3/movie", "/api/v3/series"]
-        )
+        endpoints = ["/api/v3/series"] if is_sonarr else ["/api/v3/movie", "/api/v3/series"]
         try:
             client = get_search_client()
             res = None
             used_series = False
             for ep in endpoints:
-                res = await client.get(
-                    self._url(ep), headers=self._get_headers(), timeout=5.0
-                )
+                res = await client.get(self._url(ep), headers=self._get_headers(), timeout=5.0)
                 if res.status_code == 200:
                     used_series = ep.endswith("/series")
                     break
@@ -211,15 +204,12 @@ class ArrClient:
                     break
             if res is not None and res.status_code == 200:
                 items = res.json() or []
-                series_path_map: Dict[Any, str] = {}
+                series_path_map: dict[Any, str] = {}
                 if used_series:
                     series_ids_needed = [
                         it.get("id")
                         for it in items
-                        if int(
-                            (it.get("statistics") or {}).get("episodeFileCount") or 0
-                        )
-                        > 0
+                        if int((it.get("statistics") or {}).get("episodeFileCount") or 0) > 0
                         and it.get("id") is not None
                     ]
                     if series_ids_needed:
@@ -227,9 +217,7 @@ class ArrClient:
 
                         async def _get_ep_path(series_id: Any) -> str:
                             async with sem:
-                                return await self._fetch_series_episode_file_path(
-                                    client, series_id
-                                )
+                                return await self._fetch_series_episode_file_path(client, series_id)
 
                         fetched_paths = await asyncio.gather(
                             *(_get_ep_path(sid) for sid in series_ids_needed),
@@ -237,7 +225,7 @@ class ArrClient:
                         )
                         series_path_map = {
                             sid: (p if isinstance(p, str) else "")
-                            for sid, p in zip(series_ids_needed, fetched_paths)
+                            for sid, p in zip(series_ids_needed, fetched_paths, strict=True)
                         }
 
                 results = []
@@ -245,22 +233,14 @@ class ArrClient:
                     if used_series:
                         stats = it.get("statistics") or {}
                         ep_count = int(stats.get("episodeFileCount") or 0)
-                        file_path = (
-                            series_path_map.get(it.get("id"), "")
-                            if ep_count > 0
-                            else ""
-                        )
+                        file_path = series_path_map.get(it.get("id"), "") if ep_count > 0 else ""
                         has_file = bool(ep_count > 0 or file_path)
-                        size_bytes = int(
-                            stats.get("sizeOnDisk") or it.get("sizeOnDisk") or 0
-                        )
+                        size_bytes = int(stats.get("sizeOnDisk") or it.get("sizeOnDisk") or 0)
                     else:
                         movie_file = it.get("movieFile") or {}
                         file_path = str(movie_file.get("path") or "")
                         has_file = bool(it.get("hasFile") or file_path)
-                        size_bytes = int(
-                            it.get("sizeOnDisk") or movie_file.get("size") or 0
-                        )
+                        size_bytes = int(it.get("sizeOnDisk") or movie_file.get("size") or 0)
                     results.append(
                         {
                             "title": it.get("title", ""),
@@ -274,8 +254,8 @@ class ArrClient:
                         }
                     )
                 return True, results
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("%s library fetch failed: %s", self.name, exc)
         return False, []
 
     async def fetch_item_file_path(self, external_id: int) -> str:
@@ -296,8 +276,8 @@ class ArrClient:
                     fp = str((data.get("movieFile") or {}).get("path") or "")
                     if fp:
                         return fp
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("%s movie lookup %s failed: %s", self.name, external_id, exc)
         # Sonarr or Whisparr v2 series/episodefile mode
         try:
             res_ep = await client.get(
@@ -309,22 +289,18 @@ class ArrClient:
                 fp = str((res_ep.json() or {}).get("path") or "")
                 if fp:
                     return fp
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("%s episodefile lookup %s failed: %s", self.name, external_id, exc)
         return await self._fetch_series_episode_file_path(client, external_id)
 
-    async def get_library_titles(self) -> List[Dict[str, Any]]:
+    async def get_library_titles(self) -> list[dict[str, Any]]:
         """Returns existing library items (title, year, id, hasFile)."""
         _, items = await self.fetch_library_titles_with_status()
         return items
 
-    async def lookup(self, term: str) -> List[Dict[str, Any]]:
+    async def lookup(self, term: str) -> list[dict[str, Any]]:
         """Performs metadata lookup for title."""
-        endpoint = (
-            "/api/v3/series/lookup"
-            if self.name.lower() == "sonarr"
-            else "/api/v3/movie/lookup"
-        )
+        endpoint = "/api/v3/series/lookup" if self.name.lower() == "sonarr" else "/api/v3/movie/lookup"
         try:
             client = get_search_client()
             res = await client.get(
@@ -335,19 +311,19 @@ class ArrClient:
             )
             if res.status_code == 200:
                 return res.json()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("%s metadata lookup %r failed: %s", self.name, term, exc)
         return []
 
     async def add_and_monitor(
         self,
         title: str,
-        year: Optional[int] = None,
-        tmdb_id: Optional[int] = None,
-        tvdb_id: Optional[int] = None,
-        download_url: Optional[str] = None,
+        year: int | None = None,
+        tmdb_id: int | None = None,
+        tvdb_id: int | None = None,
+        download_url: str | None = None,
         protocol: str = "torrent",
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """Adds and monitors title in *arr, triggering search or release grab."""
         if not self.api_key:
             return False, f"{self.name} API key not configured"
@@ -361,7 +337,7 @@ class ArrClient:
         )
 
         # Lookup cleaned title (or external ID) first to obtain canonical metadata
-        lookup_results: List[Dict[str, Any]] = []
+        lookup_results: list[dict[str, Any]] = []
         for term in candidates:
             lookup_results = await self.lookup(term)
             if lookup_results:
@@ -371,11 +347,7 @@ class ArrClient:
 
         expected_year = year or extracted_year
         item = next(
-            (
-                r
-                for r in lookup_results
-                if expected_year and r.get("year") == expected_year
-            ),
+            (r for r in lookup_results if expected_year and r.get("year") == expected_year),
             lookup_results[0],
         )
         # Check if already added
@@ -391,7 +363,7 @@ class ArrClient:
 
         endpoint = "/api/v3/series" if is_sonarr else "/api/v3/movie"
 
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "title": item.get("title", title),
             "qualityProfileId": 1,
             "rootFolderPath": self.root_folder,
@@ -438,9 +410,9 @@ class ArrClient:
             error_detail = res.text[:200]
             return False, f"Failed adding to {self.name}: {error_detail}"
         except Exception as e:
-            return False, f"Error communicating with {self.name}: {str(e)}"
+            return False, f"Error communicating with {self.name}: {e!s}"
 
-    async def get_queue(self, page_size: int = 100) -> List[Dict[str, Any]]:
+    async def get_queue(self, page_size: int = 100) -> list[dict[str, Any]]:
         """Fetch active *arr queue records including tracked download status messages."""
         if not self.api_key or not self.base_url:
             return []
@@ -459,13 +431,9 @@ class ArrClient:
             )
             if res.status_code == 200:
                 payload = res.json()
-                return (
-                    list(payload.get("records") or [])
-                    if isinstance(payload, dict)
-                    else list(payload or [])
-                )
-        except Exception:
-            pass
+                return list(payload.get("records") or []) if isinstance(payload, dict) else list(payload or [])
+        except Exception as exc:
+            logger.debug("%s queue lookup failed: %s", self.name, exc)
         return []
 
     async def delete_queue_item(
@@ -473,7 +441,7 @@ class ArrClient:
         queue_id: int,
         remove_from_client: bool = True,
         blocklist: bool = True,
-    ) -> Tuple[bool, Optional[str]]:
+    ) -> tuple[bool, str | None]:
         """Remove a stalled/failed queue entry and optionally blocklist its release."""
         if not self.api_key or not self.base_url:
             return False, f"{self.name} API key not configured"
@@ -496,16 +464,16 @@ class ArrClient:
 
     async def trigger_search(
         self,
-        media_id: Optional[int] = None,
-        episode_ids: Optional[List[int]] = None,
-    ) -> Tuple[bool, Optional[str]]:
+        media_id: int | None = None,
+        episode_ids: list[int] | None = None,
+    ) -> tuple[bool, str | None]:
         """Trigger a replacement *arr search command after blacklisting a bad queue entry."""
         if not self.api_key or not self.base_url:
             return False, f"{self.name} API key not configured"
         svc = self.name.lower()
         if svc == "sonarr":
             if episode_ids:
-                cmd: Dict[str, Any] = {
+                cmd: dict[str, Any] = {
                     "name": "EpisodeSearch",
                     "episodeIds": [int(e) for e in episode_ids],
                 }
@@ -514,10 +482,7 @@ class ArrClient:
             else:
                 cmd = {"name": "MissingEpisodeSearch"}
         else:
-            if media_id:
-                cmd = {"name": "MoviesSearch", "movieIds": [int(media_id)]}
-            else:
-                cmd = {"name": "MissingMoviesSearch"}
+            cmd = {"name": "MoviesSearch", "movieIds": [int(media_id)]} if media_id else {"name": "MissingMoviesSearch"}
         try:
             client = get_search_client()
             res = await client.post(
@@ -532,9 +497,7 @@ class ArrClient:
         except Exception as exc:
             return False, f"{self.name} search command failed: {exc}"
 
-    async def push_release(
-        self, title: str, download_url: str, protocol: str = "torrent"
-    ) -> bool:
+    async def push_release(self, title: str, download_url: str, protocol: str = "torrent") -> bool:
         """Pushes release to *arr /api/v3/release/push to trigger download client and hardlinks."""
         clean_url = (download_url or "").strip()
         if not clean_url or has_control_chars(clean_url):

@@ -77,10 +77,7 @@ async def test_public_trending_and_backdrop_proxy_mocked(monkeypatch):
             assert items[0]["title"] == "Dune: Part Two"
             assert items[0]["director"] == "Denis Villeneuve"
             assert items[0]["year"] == "2024"
-            assert (
-                items[0]["imageSrc"]
-                == "/api/public/backdrop/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg"
-            )
+            assert items[0]["imageSrc"] == "/api/public/backdrop/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg"
 
             img_res = await client.get(items[0]["imageSrc"])
             assert img_res.status_code == 200

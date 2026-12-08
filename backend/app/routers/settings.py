@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,10 +9,9 @@ from backend.app.observability import init_sentry
 from backend.app.routers._access import admin_router
 from backend.app.schemas import SettingsResponse, SettingsUpdateRequest
 from backend.app.security import (
-    require_admin,
     encrypt_text,
-    decrypt_text,
     hash_secret,
+    require_admin,
 )
 from backend.app.services.prowlarr import prowlarr_client
 from backend.app.services.qbittorrent import qb_client
@@ -32,27 +31,20 @@ async def get_settings_status(
 
     return SettingsResponse(
         ai_provider=settings.AI_PROVIDER,
-        gemini_api_key_configured=bool(settings.GEMINI_API_KEY)
-        or overrides.get("gemini_api_key", False),
+        gemini_api_key_configured=bool(settings.GEMINI_API_KEY) or overrides.get("gemini_api_key", False),
         gemini_model=settings.GEMINI_MODEL,
-        github_token_configured=bool(settings.GITHUB_TOKEN)
-        or overrides.get("github_token", False),
+        github_token_configured=bool(settings.GITHUB_TOKEN) or overrides.get("github_token", False),
         github_model=settings.GITHUB_MODEL,
         seedbox_host=settings.SEEDBOX_HOST,
         seedbox_user=settings.SEEDBOX_USER,
         qbittorrent_configured=bool(settings.QBITTORRENT_URL),
-        prowlarr_configured=bool(settings.PROWLARR_API_KEY)
-        or overrides.get("prowlarr_api_key", False),
-        radarr_configured=bool(settings.RADARR_API_KEY)
-        or overrides.get("radarr_api_key", False),
-        sonarr_configured=bool(settings.SONARR_API_KEY)
-        or overrides.get("sonarr_api_key", False),
-        whisparr_configured=bool(settings.WHISPARR_API_KEY)
-        or overrides.get("whisparr_api_key", False),
+        prowlarr_configured=bool(settings.PROWLARR_API_KEY) or overrides.get("prowlarr_api_key", False),
+        radarr_configured=bool(settings.RADARR_API_KEY) or overrides.get("radarr_api_key", False),
+        sonarr_configured=bool(settings.SONARR_API_KEY) or overrides.get("sonarr_api_key", False),
+        whisparr_configured=bool(settings.WHISPARR_API_KEY) or overrides.get("whisparr_api_key", False),
         cross_seed_configured=bool(settings.CROSS_SEED_URL),
         vault_pin_configured=True,
-        sentry_configured=bool(settings.SENTRY_DSN)
-        or overrides.get("sentry_dsn", False),
+        sentry_configured=bool(settings.SENTRY_DSN) or overrides.get("sentry_dsn", False),
     )
 
 

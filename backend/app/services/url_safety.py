@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
-from typing import Tuple, Union
 from urllib.parse import urlparse
 
 from backend.app.config import settings
@@ -41,10 +40,9 @@ def is_valid_magnet_uri(value: str) -> bool:
     return raw.lower().startswith("magnet:") and not has_control_chars(raw)
 
 
-def _is_disallowed_ip(ip: Union[ipaddress.IPv4Address, ipaddress.IPv6Address]) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        if _is_disallowed_ip(ip.ipv4_mapped):
-            return True
+def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None and _is_disallowed_ip(ip.ipv4_mapped):
+        return True
     return bool(
         ip.is_private
         or ip.is_loopback
@@ -86,9 +84,7 @@ def is_prowlarr_origin(url: str) -> bool:
 
         if scheme == p_scheme and host == p_host and port == p_port:
             return True
-        if host == "seedbox-tunnel" and port == p_port:
-            return True
-        return False
+        return bool(host == "seedbox-tunnel" and port == p_port)
     except ValueError:
         return False
 
@@ -97,7 +93,7 @@ async def validate_download_url(
     url: str,
     *,
     allow_prowlarr: bool = True,
-) -> Tuple[bool, str]:
+) -> tuple[bool, str]:
     """Validate HTTP(S) torrent download URLs against SSRF and internal network targets."""
     raw = (url or "").strip()
     if not raw or has_control_chars(raw):

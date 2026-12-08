@@ -1,15 +1,17 @@
+import contextlib
 import hashlib
 import hmac
 import re
 import secrets
-from datetime import timedelta, timezone
-from typing import Union
+from datetime import UTC, timedelta
 from urllib.parse import urlparse
+
 from fastapi import Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import select, func, or_
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from webauthn.helpers.structs import UserVerificationRequirement
 
 from backend.app.config import settings
 from backend.app.database import get_db
@@ -28,24 +30,23 @@ from backend.app.schemas import (
     RegisterRequest,
     ResendVerificationRequest,
     ResetPasswordRequest,
-    UserResponse,
     VerificationSentResponse,
     VerifyEmailRequest,
 )
 from backend.app.security import (
+    check_vault_unlocked,
     create_session_token,
     decode_session_token,
     extract_session_token,
     get_client_ip,
     get_current_session,
+    hash_secret,
     is_trusted_proxy_ip,
     login_limiter,
     register_limiter,
     resend_limiter,
     set_user_token_version,
     verify_secret,
-    hash_secret,
-    check_vault_unlocked,
 )
 from backend.app.services.email_service import (
     send_password_reset_email,
@@ -61,7 +62,6 @@ from backend.app.services.passkeys import (
     verify_authentication_payload,
     verify_registration_payload,
 )
-from webauthn.helpers.structs import UserVerificationRequirement
 
 router = public_router(prefix="/api/auth", tags=["Authentication"])
 verify_router = public_router(tags=["Authentication"])
@@ -155,7 +155,7 @@ async def _verify_user_by_token(raw_token: str, db: AsyncSession) -> User:
 
     expires_at = user.verification_expires_at
     if expires_at is not None and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
+        expires_at = expires_at.replace(tzinfo=UTC)
 
     if expires_at is None or expires_at < utcnow():
         user.verification_token_hash = None
@@ -185,7 +185,7 @@ async def get_auth_config():
     )
 
 
-@router.post("/register", response_model=Union[LoginResponse, VerificationSentResponse])
+@router.post("/register", response_model=LoginResponse | VerificationSentResponse)
 async def register(
     payload: RegisterRequest,
     request: Request,
@@ -209,9 +209,7 @@ async def register(
     expected_invite = (settings.REGISTRATION_INVITE_CODE or "").strip()
     if expected_invite:
         provided_invite = (payload.invite_code or "").strip()
-        if not provided_invite or not hmac.compare_digest(
-            provided_invite, expected_invite
-        ):
+        if not provided_invite or not hmac.compare_digest(provided_invite, expected_invite):
             register_limiter.record_failure(ip)
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -222,7 +220,9 @@ async def register(
     if len(uname) < 3 or not re.match(r"^[a-zA-Z0-9_-]+$", uname):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username must be at least 3 characters and contain only letters, numbers, hyphens, and underscores.",
+            detail=(
+                "Username must be at least 3 characters and contain only letters, numbers, hyphens, and underscores."
+            ),
         )
 
     # Validate email
@@ -248,9 +248,7 @@ async def register(
         )
 
     # Check for existing username (case-insensitive) or email
-    stmt = select(User).where(
-        or_(func.lower(User.username) == uname.lower(), User.email == email)
-    )
+    stmt = select(User).where(or_(func.lower(User.username) == uname.lower(), User.email == email))
     existing = (await db.execute(stmt)).scalars().first()
     if existing:
         if existing.username.lower() == uname.lower():
@@ -283,12 +281,12 @@ async def register(
         db.add(new_user)
         try:
             await db.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             await db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Username or email is already registered.",
-            )
+            ) from exc
         await db.refresh(new_user)
 
         verify_url = _build_verify_url(request, raw_token)
@@ -303,12 +301,12 @@ async def register(
     db.add(new_user)
     try:
         await db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username or email is already registered.",
-        )
+        ) from exc
     await db.refresh(new_user)
 
     # Issue signed session token
@@ -332,13 +330,9 @@ async def verify_email_redirect(
     try:
         user = await _verify_user_by_token(token, db)
     except HTTPException:
-        return RedirectResponse(
-            url="/login?verify_error=1", status_code=status.HTTP_302_FOUND
-        )
+        return RedirectResponse(url="/login?verify_error=1", status_code=status.HTTP_302_FOUND)
 
-    redirect = RedirectResponse(
-        url="/login?verified=1", status_code=status.HTTP_302_FOUND
-    )
+    redirect = RedirectResponse(url="/login?verified=1", status_code=status.HTTP_302_FOUND)
     _issue_session_cookie(redirect, user)
     return redirect
 
@@ -454,7 +448,7 @@ async def reset_password(
 
     expires_at = user.reset_expires_at
     if expires_at is not None and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
+        expires_at = expires_at.replace(tzinfo=UTC)
 
     if expires_at is None or expires_at < utcnow():
         user.reset_token_hash = None
@@ -504,9 +498,7 @@ async def login(
     login_ident = payload.username.strip().lower()
 
     # Query strictly against DB by username (case-insensitive) OR email
-    stmt = select(User).where(
-        or_(func.lower(User.username) == login_ident, User.email == login_ident)
-    )
+    stmt = select(User).where(or_(func.lower(User.username) == login_ident, User.email == login_ident))
     res = await db.execute(stmt)
     user = res.scalars().first()
 
@@ -560,11 +552,7 @@ async def logout(
         payload = decode_session_token(token)
         username = (payload.get("sub") or "").strip() if payload else ""
         if username:
-            user = (
-                (await db.execute(select(User).where(User.username == username)))
-                .scalars()
-                .first()
-            )
+            user = (await db.execute(select(User).where(User.username == username))).scalars().first()
             if user:
                 next_ver = int(getattr(user, "token_version", 1) or 1) + 1
                 user.token_version = next_ver
@@ -611,11 +599,7 @@ def _to_passkey_info(pk: UserPasskey) -> PasskeyInfo:
 
 async def _require_active_db_user(session: dict, db: AsyncSession) -> User:
     username = (session.get("sub") or "").strip()
-    user = (
-        (await db.execute(select(User).where(User.username == username)))
-        .scalars()
-        .first()
-    )
+    user = (await db.execute(select(User).where(User.username == username))).scalars().first()
     if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -642,9 +626,7 @@ async def list_passkeys(
     rows = (
         (
             await db.execute(
-                select(UserPasskey)
-                .where(UserPasskey.user_id == user.id)
-                .order_by(UserPasskey.created_at.desc())
+                select(UserPasskey).where(UserPasskey.user_id == user.id).order_by(UserPasskey.created_at.desc())
             )
         )
         .scalars()
@@ -661,11 +643,7 @@ async def passkey_register_options(
 ):
     """Generate WebAuthn registration options excluding already-registered credentials."""
     user = await _require_active_db_user(session, db)
-    existing = (
-        (await db.execute(select(UserPasskey).where(UserPasskey.user_id == user.id)))
-        .scalars()
-        .all()
-    )
+    existing = (await db.execute(select(UserPasskey).where(UserPasskey.user_id == user.id))).scalars().all()
     challenge_id, options = build_registration_options(request, user, existing)
     return PasskeyOptionsResponse(challenge_id=challenge_id, options=options)
 
@@ -693,13 +671,7 @@ async def passkey_register_verify(
         ) from exc
 
     duplicate = (
-        (
-            await db.execute(
-                select(UserPasskey).where(
-                    UserPasskey.credential_id == verified["credential_id"]
-                )
-            )
-        )
+        (await db.execute(select(UserPasskey).where(UserPasskey.credential_id == verified["credential_id"])))
         .scalars()
         .first()
     )
@@ -807,31 +779,17 @@ async def passkey_login_verify(
         )
 
     cred_id = extract_credential_id(payload.credential)
-    passkey = (
-        (
-            await db.execute(
-                select(UserPasskey).where(UserPasskey.credential_id == cred_id)
-            )
-        )
-        .scalars()
-        .first()
-    )
+    passkey = (await db.execute(select(UserPasskey).where(UserPasskey.credential_id == cred_id))).scalars().first()
     if not passkey:
-        try:
+        with contextlib.suppress(HTTPException):
             consume_challenge(payload.challenge_id, expected_purpose="login")
-        except HTTPException:
-            pass
         login_limiter.record_failure(ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Passkey is not recognized on this node.",
         )
 
-    user = (
-        (await db.execute(select(User).where(User.id == passkey.user_id)))
-        .scalars()
-        .first()
-    )
+    user = (await db.execute(select(User).where(User.id == passkey.user_id))).scalars().first()
     try:
         new_sign_count = verify_authentication_payload(
             request,

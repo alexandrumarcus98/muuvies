@@ -25,9 +25,7 @@ async def setup_curator_db():
 
 
 @pytest.mark.asyncio
-async def test_curator_graceful_heuristic_fallback_on_503_connect_and_gaierror(
-    monkeypatch, caplog
-):
+async def test_curator_graceful_heuristic_fallback_on_503_connect_and_gaierror(monkeypatch, caplog):
     err_503 = genai_errors.ServerError(
         503,
         {
@@ -39,9 +37,7 @@ async def test_curator_graceful_heuristic_fallback_on_503_connect_and_gaierror(
         },
     )
     fake_gemini = SimpleNamespace(
-        aio=SimpleNamespace(
-            models=SimpleNamespace(generate_content=AsyncMock(side_effect=err_503))
-        )
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=AsyncMock(side_effect=err_503)))
     )
 
     monkeypatch.setattr(settings, "AI_PROVIDER", "auto")
@@ -109,7 +105,8 @@ async def test_curator_graceful_heuristic_fallback_on_503_connect_and_gaierror(
         assert body["ai_ranking"]["model_used"] == "Heuristic Rules Engine"
         assert body["ai_ranking"]["recommended_guid"] == "cand-remux-1"
 
-        # Even if curate_top_candidates itself hits an unexpected query_library_fts/gaierror exception, route still returns 200
+        # Even if curate_top_candidates itself hits an unexpected query_library_fts/gaierror,
+        # the route still returns 200.
         monkeypatch.setattr(
             "backend.app.routers.search.query_library_fts",
             AsyncMock(side_effect=socket.gaierror(-2, "DNS failed")),

@@ -1,9 +1,10 @@
 import pytest
 import pytest_asyncio
+
 from backend.app.ai_assistant import (
-    parse_release_attributes,
-    check_library_duplicate,
     ai_assistant,
+    check_library_duplicate,
+    parse_release_attributes,
 )
 from backend.app.database import init_db
 
@@ -36,15 +37,11 @@ def test_check_library_duplicate():
         {"title": "The Dark Knight", "year": 2008, "has_file": False},
     ]
 
-    matched, note = check_library_duplicate(
-        "Interstellar.2014.1080p.BluRay.x264", library_items
-    )
+    matched, note = check_library_duplicate("Interstellar.2014.1080p.BluRay.x264", library_items)
     assert matched is True
     assert "Interstellar" in note
 
-    not_matched, note2 = check_library_duplicate(
-        "Oppenheimer.2023.2160p.Remux", library_items
-    )
+    not_matched, note2 = check_library_duplicate("Oppenheimer.2023.2160p.Remux", library_items)
     assert not_matched is False
     assert note2 is None
 
@@ -90,9 +87,11 @@ async def test_ai_ranking_heuristic_fallback():
 @pytest.mark.asyncio
 async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
     from types import SimpleNamespace
-    from unittest.mock import AsyncMock, MagicMock
+    from unittest.mock import AsyncMock
+
     from google.genai import errors as genai_errors
     from httpx import ASGITransport, AsyncClient
+
     from backend.app.config import settings
     from backend.app.main import app
     from backend.app.services.cache import curator_cache, search_cache
@@ -112,16 +111,12 @@ async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
         },
     )
     mock_generate = AsyncMock(side_effect=err_503)
-    fake_gemini_client = SimpleNamespace(
-        aio=SimpleNamespace(models=SimpleNamespace(generate_content=mock_generate))
-    )
+    fake_gemini_client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=mock_generate)))
 
     monkeypatch.setattr(settings, "AI_PROVIDER", "auto")
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini-key")
     monkeypatch.setattr(settings, "AZURE_OPENAI_API_KEY", "test-azure-key")
-    monkeypatch.setattr(
-        settings, "AZURE_OPENAI_ENDPOINT", "https://example.openai.azure.com"
-    )
+    monkeypatch.setattr(settings, "AZURE_OPENAI_ENDPOINT", "https://example.openai.azure.com")
     monkeypatch.setattr(ai_assistant, "_get_gemini_client", lambda: fake_gemini_client)
 
     azure_payload = {
@@ -176,9 +171,7 @@ async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
         assert body["ai_ranking"]["ai_active"] is True
         assert body["ai_ranking"]["model_used"] == "Azure OpenAI (gpt-5-mini)"
         assert body["ai_ranking"]["recommended_guid"] == "rel-dune-1"
-        assert (
-            mock_generate.await_count == 1
-        )  # fast-failed immediately on 503 without retrying remaining Gemini models
+        assert mock_generate.await_count == 1  # fast-failed immediately on 503 without retrying remaining Gemini models
         assert mock_azure.await_count == 1
 
         # Second uncached query during cooldown skips Gemini in 0ms and hits Azure directly
@@ -196,9 +189,7 @@ async def test_gemini_503_cascade_to_azure_and_curator_http_200(monkeypatch):
 
         # If all LLM providers also fail, /api/search/curator still returns HTTP 200 with heuristic fallback
         curator_cache.clear()
-        monkeypatch.setattr(
-            ai_assistant, "_call_azure_openai", AsyncMock(return_value=None)
-        )
+        monkeypatch.setattr(ai_assistant, "_call_azure_openai", AsyncMock(return_value=None))
         monkeypatch.setattr(settings, "GITHUB_TOKEN", "")
         res3 = await client.post(
             "/api/search/curator",

@@ -3,26 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import http.cookiejar
 import ipaddress
-from typing import Any, Iterable, Optional, Tuple
+from collections.abc import Iterable
+from typing import Any
+
 import httpcore
 import httpx
 
 from backend.app.services.url_safety import _is_disallowed_ip
 
-_search_client: Optional[httpx.AsyncClient] = None
-_telemetry_client: Optional[httpx.AsyncClient] = None
-_preview_client: Optional[httpx.AsyncClient] = None
-_bound_loop: Optional[asyncio.AbstractEventLoop] = None
+_search_client: httpx.AsyncClient | None = None
+_telemetry_client: httpx.AsyncClient | None = None
+_preview_client: httpx.AsyncClient | None = None
+_bound_loop: asyncio.AbstractEventLoop | None = None
 
 
 def _build_search_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
         http2=True,
-        limits=httpx.Limits(
-            max_connections=50, max_keepalive_connections=20, keepalive_expiry=30.0
-        ),
+        limits=httpx.Limits(max_connections=50, max_keepalive_connections=20, keepalive_expiry=30.0),
         timeout=httpx.Timeout(connect=5.0, read=15.0, write=10.0, pool=5.0),
         follow_redirects=True,
     )
@@ -31,9 +32,7 @@ def _build_search_client() -> httpx.AsyncClient:
 def _build_telemetry_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
         http2=True,
-        limits=httpx.Limits(
-            max_connections=30, max_keepalive_connections=15, keepalive_expiry=30.0
-        ),
+        limits=httpx.Limits(max_connections=30, max_keepalive_connections=15, keepalive_expiry=30.0),
         timeout=httpx.Timeout(1.5),
         follow_redirects=True,
     )
@@ -50,9 +49,7 @@ def _assert_public_peer_stream(stream: Any) -> None:
     except ValueError as exc:
         raise httpcore.ConnectError("Invalid connected peer IP address.") from exc
     if _is_disallowed_ip(peer_ip):
-        raise httpcore.ConnectError(
-            "Preview connection resolved to a disallowed internal IP address."
-        )
+        raise httpcore.ConnectError("Preview connection resolved to a disallowed internal IP address.")
 
 
 class _SSRFSafeNetworkBackend(httpcore.AsyncNetworkBackend):
@@ -65,9 +62,9 @@ class _SSRFSafeNetworkBackend(httpcore.AsyncNetworkBackend):
         self,
         host: str,
         port: int,
-        timeout: Optional[float] = None,
-        local_address: Optional[str] = None,
-        socket_options: Optional[Iterable[Any]] = None,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[Any] | None = None,
     ) -> httpcore.AsyncNetworkStream:
         stream = await self._inner.connect_tcp(
             host=host,
@@ -86,8 +83,8 @@ class _SSRFSafeNetworkBackend(httpcore.AsyncNetworkBackend):
     async def connect_unix_socket(
         self,
         path: str,
-        timeout: Optional[float] = None,
-        socket_options: Optional[Iterable[Any]] = None,
+        timeout: float | None = None,
+        socket_options: Iterable[Any] | None = None,
     ) -> httpcore.AsyncNetworkStream:
         raise httpcore.ConnectError("Unix socket connections are disallowed.")
 
@@ -100,24 +97,18 @@ def _build_preview_transport(limits: httpx.Limits) -> httpx.AsyncHTTPTransport:
     transport = httpx.AsyncHTTPTransport(http2=True, limits=limits, trust_env=False)
     pool = getattr(transport, "_pool", None)
     inner_backend = getattr(pool, "_network_backend", None)
-    if inner_backend is not None and not isinstance(
-        inner_backend, _SSRFSafeNetworkBackend
-    ):
+    if inner_backend is not None and not isinstance(inner_backend, _SSRFSafeNetworkBackend):
         pool._network_backend = _SSRFSafeNetworkBackend(inner_backend)
     return transport
 
 
 def _build_preview_client(
     *,
-    transport: Optional[httpx.AsyncBaseTransport] = None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> httpx.AsyncClient:
     """Cookie-refusing, non-redirecting pool for Adult Vault preview fetches."""
-    limits = httpx.Limits(
-        max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0
-    )
-    resolved_transport = (
-        transport if transport is not None else _build_preview_transport(limits)
-    )
+    limits = httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0)
+    resolved_transport = transport if transport is not None else _build_preview_transport(limits)
     client = httpx.AsyncClient(
         http2=True,
         limits=limits,
@@ -127,13 +118,11 @@ def _build_preview_client(
         transport=resolved_transport,
     )
     # Attach policy after AsyncClient init (AsyncClient copies a passed CookieJar and resets policy).
-    client.cookies.jar.set_policy(
-        http.cookiejar.DefaultCookiePolicy(allowed_domains=[])
-    )
+    client.cookies.jar.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=[]))
     return client
 
 
-def _current_running_loop() -> Optional[asyncio.AbstractEventLoop]:
+def _current_running_loop() -> asyncio.AbstractEventLoop | None:
     try:
         return asyncio.get_running_loop()
     except RuntimeError:
@@ -151,7 +140,7 @@ def _ensure_loop_match() -> None:
     _bound_loop = loop
 
 
-async def init_http_clients() -> Tuple[httpx.AsyncClient, httpx.AsyncClient]:
+async def init_http_clients() -> tuple[httpx.AsyncClient, httpx.AsyncClient]:
     """Initialize global pooled HTTP clients during FastAPI startup."""
     global _search_client, _telemetry_client, _preview_client, _bound_loop
     _ensure_loop_match()
@@ -169,29 +158,21 @@ async def close_http_clients() -> None:
     """Gracefully close pooled HTTP clients on FastAPI shutdown."""
     global _search_client, _telemetry_client, _preview_client, _bound_loop
     loop = _current_running_loop()
-    can_aclose = _bound_loop is None or (
-        _bound_loop is loop and not _bound_loop.is_closed()
-    )
+    can_aclose = _bound_loop is None or (_bound_loop is loop and not _bound_loop.is_closed())
 
     if _search_client is not None and not _search_client.is_closed and can_aclose:
-        try:
+        with contextlib.suppress(RuntimeError):
             await _search_client.aclose()
-        except RuntimeError:
-            pass
     _search_client = None
 
     if _telemetry_client is not None and not _telemetry_client.is_closed and can_aclose:
-        try:
+        with contextlib.suppress(RuntimeError):
             await _telemetry_client.aclose()
-        except RuntimeError:
-            pass
     _telemetry_client = None
 
     if _preview_client is not None and not _preview_client.is_closed and can_aclose:
-        try:
+        with contextlib.suppress(RuntimeError):
             await _preview_client.aclose()
-        except RuntimeError:
-            pass
     _preview_client = None
     _bound_loop = None
 

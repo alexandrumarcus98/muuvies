@@ -144,9 +144,7 @@ async def test_local_fts5_library_mirror_and_vault_stealth():
     )
 
     matches = await query_library_fts("Dune Part Two 2160p REMUX", vault_unlocked=False)
-    assert any(
-        m["title"] == "Dune: Part Two" and m["has_file"] is True for m in matches
-    )
+    assert any(m["title"] == "Dune: Part Two" and m["has_file"] is True for m in matches)
 
     # Adult Vault item must stay invisible when vault_unlocked=False
     locked_secret = await query_library_fts("Secret Vault Film", vault_unlocked=False)
@@ -167,9 +165,7 @@ async def test_local_fts5_library_mirror_and_vault_stealth():
             },
         )
         assert login.status_code == 200
-        with patch(
-            "backend.app.services.arr_client.radarr_client.fetch_library_titles_with_status"
-        ) as mock_radarr:
+        with patch("backend.app.services.arr_client.radarr_client.fetch_library_titles_with_status") as mock_radarr:
             res = await client.get("/api/library")
             assert res.status_code == 200
             mock_radarr.assert_not_called()
@@ -186,7 +182,7 @@ async def test_candidate_compression_and_curator_caching():
         {
             "guid": f"guid-{i}",
             "title": (
-                f"Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.DV.HDR.TrueHD.Atmos-Framestor"
+                "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX.DV.HDR.TrueHD.Atmos-Framestor"
                 if i == 11
                 else f"Dune.Part.Two.2024.1080p.WEB-DL-GROUP{i}"
             ),
@@ -198,17 +194,13 @@ async def test_candidate_compression_and_curator_caching():
         for i in range(15)
     ]
 
-    enriched, heuristic_summary = ai_assistant.enrich_and_score_heuristically(
-        "Dune Part Two", releases, []
-    )
+    enriched, heuristic_summary = ai_assistant.enrich_and_score_heuristically("Dune Part Two", releases, [])
     assert len(enriched) == 15
     assert heuristic_summary is not None
     assert heuristic_summary.recommended_guid == "guid-11"
     assert heuristic_summary.ai_active is False
 
-    top_originals, compressed, hash_digest = ai_assistant.compress_candidates_for_llm(
-        enriched, top_n=8
-    )
+    top_originals, compressed, hash_digest = ai_assistant.compress_candidates_for_llm(enriched, top_n=8)
     assert len(top_originals) == 8
     assert len(compressed) == 8
     assert len(hash_digest) == 24
@@ -221,16 +213,12 @@ async def test_candidate_compression_and_curator_caching():
         "query_intent": "4K Dolby Vision REMUX",
         "recommended_title": top_originals[0]["title"],
         "recommendation_reason": "Highest bitrate Framestor REMUX with Atmos.",
-        "ratings": [
-            {"title": top_originals[0]["title"], "score": 99, "note": "Reference pick"}
-        ],
+        "ratings": [{"title": top_originals[0]["title"], "score": 99, "note": "Reference pick"}],
     }
     with patch.object(
         ai_assistant,
         "_dispatch_llm_providers",
-        new=AsyncMock(
-            return_value=(llm_payload, "Google Gemini (gemini-3.5-flash-lite)")
-        ),
+        new=AsyncMock(return_value=(llm_payload, "Google Gemini (gemini-3.5-flash-lite)")),
     ) as mock_llm:
         summary1, ratings1, cached1 = await ai_assistant.curate_top_candidates(
             "Dune Part Two", enriched, [], category="Movies"
@@ -297,9 +285,7 @@ async def test_nonblocking_search_and_curator_endpoint():
                 "backend.app.services.prowlarr.prowlarr_client.search",
                 new=AsyncMock(return_value=mock_releases),
             ),
-            patch.object(
-                ai_assistant, "_dispatch_llm_providers", new=AsyncMock()
-            ) as mock_llm,
+            patch.object(ai_assistant, "_dispatch_llm_providers", new=AsyncMock()) as mock_llm,
         ):
             res = await client.post(
                 "/api/search",
@@ -320,15 +306,7 @@ async def test_nonblocking_search_and_curator_endpoint():
         # Verify BackgroundTasks wrote SearchLog cleanly
         async with AsyncSessionLocal() as db:
             row = (
-                (
-                    await db.execute(
-                        select(SearchLog).where(
-                            SearchLog.query == "InceptionTestUnique"
-                        )
-                    )
-                )
-                .scalars()
-                .first()
+                (await db.execute(select(SearchLog).where(SearchLog.query == "InceptionTestUnique"))).scalars().first()
             )
             assert row is not None
             assert row.result_count == 1
@@ -343,9 +321,7 @@ async def test_nonblocking_search_and_curator_endpoint():
         with patch.object(
             ai_assistant,
             "_dispatch_llm_providers",
-            new=AsyncMock(
-                return_value=(llm_payload, "Google Gemini (gemini-3.5-flash-lite)")
-            ),
+            new=AsyncMock(return_value=(llm_payload, "Google Gemini (gemini-3.5-flash-lite)")),
         ):
             cur_res = await client.post(
                 "/api/search/curator",
@@ -375,10 +351,7 @@ def test_sentry_init_set_vs_unset_and_privacy_scrubbing():
         mock_init.assert_called_once()
         kwargs = mock_init.call_args.kwargs
         assert kwargs["traces_sample_rate"] == 0.2
-        if (
-            "send_default_pii" in DEFAULT_OPTIONS
-            and "data_collection" not in DEFAULT_OPTIONS
-        ):
+        if "send_default_pii" in DEFAULT_OPTIONS and "data_collection" not in DEFAULT_OPTIONS:
             assert kwargs["send_default_pii"] is False
         else:
             assert "send_default_pii" not in kwargs
@@ -433,14 +406,14 @@ def test_sentry_init_set_vs_unset_and_privacy_scrubbing():
 
 def test_sentry_skipped_under_pytest_and_test_environment(monkeypatch):
     import os
+
     import sentry_sdk
+
     from backend.app import main as app_main
 
     assert sentry_sdk.get_client().is_active() is False
     assert os.getenv("SENTRY_DSN") == ""
     assert os.getenv("ENVIRONMENT") == "test"
 
-    monkeypatch.setattr(
-        app_main.settings, "SENTRY_DSN", "https://abc@o1.ingest.sentry.io/12345"
-    )
+    monkeypatch.setattr(app_main.settings, "SENTRY_DSN", "https://abc@o1.ingest.sentry.io/12345")
     assert app_main._should_enable_sentry() is False

@@ -9,7 +9,7 @@ import time
 import unicodedata
 from collections import OrderedDict, deque
 from dataclasses import dataclass
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any
 
 from backend.app.config import settings
 from backend.app.services.http_clients import get_search_client
@@ -38,7 +38,7 @@ MAX_RATE_LIMIT_SESSIONS = 512
 _EXT_RE = re.compile(r"\.(?:mkv|mp4|avi|mov|m4v|ts|wmv|iso|webm)$", re.IGNORECASE)
 _BRACKET_RE = re.compile(r"\[[^\]]*\]")
 _SEASON_EP_RE = re.compile(
-    r"\b(?:s\d{1,2}(?:\s*e\d{1,3}(?:[-–e]\d{1,3})*)?|season\s*\d{1,2}|complete\s+series|ep\.?\s*\d{1,3})\b.*$",
+    r"\b(?:s\d{1,2}(?:\s*e\d{1,3}(?:[-\u2013e]\d{1,3})*)?|season\s*\d{1,2}|complete\s+series|ep\.?\s*\d{1,3})\b.*$",
     re.IGNORECASE,
 )
 _NOISE_TAIL_RE = re.compile(
@@ -64,17 +64,17 @@ class TmdbRateLimitError(Exception):
 @dataclass(frozen=True)
 class ParsedMediaQuery:
     title: str
-    year: Optional[int]
+    year: int | None
     kind: str  # "movie" | "tv" | "multi"
 
 
 # In-memory caches & limits (never persisted).
-_preview_cache: "OrderedDict[Tuple[str, str, int], Tuple[float, Optional[Dict[str, Any]]]]" = OrderedDict()
-_image_cache: "OrderedDict[Tuple[str, str], Tuple[float, str, bytes]]" = OrderedDict()
+_preview_cache: OrderedDict[tuple[str, str, int], tuple[float, dict[str, Any] | None]] = OrderedDict()
+_image_cache: OrderedDict[tuple[str, str], tuple[float, str, bytes]] = OrderedDict()
 _image_cache_bytes = 0
-_rate_limit_windows: "OrderedDict[str, Deque[float]]" = OrderedDict()
-_tmdb_semaphore: Optional[asyncio.Semaphore] = None
-_tmdb_semaphore_loop: Optional[asyncio.AbstractEventLoop] = None
+_rate_limit_windows: OrderedDict[str, deque[float]] = OrderedDict()
+_tmdb_semaphore: asyncio.Semaphore | None = None
+_tmdb_semaphore_loop: asyncio.AbstractEventLoop | None = None
 
 
 def clear_tmdb_caches() -> None:
@@ -94,11 +94,7 @@ def _get_tmdb_semaphore() -> asyncio.Semaphore:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         loop = None
-    if (
-        _tmdb_semaphore is None
-        or _tmdb_semaphore_loop is not loop
-        or (loop is not None and loop.is_closed())
-    ):
+    if _tmdb_semaphore is None or _tmdb_semaphore_loop is not loop or (loop is not None and loop.is_closed()):
         _tmdb_semaphore = asyncio.Semaphore(MAX_CONCURRENT_TMDB)
         _tmdb_semaphore_loop = loop
     return _tmdb_semaphore
@@ -125,7 +121,7 @@ def enforce_tmdb_rate_limit(session_key: str) -> None:
     window.append(now)
 
 
-def _tmdb_auth(key: str) -> Tuple[Dict[str, str], Dict[str, str]]:
+def _tmdb_auth(key: str) -> tuple[dict[str, str], dict[str, str]]:
     """Support both TMDB v4 Read Access Token (JWT) and v3 API Key."""
     token = key.strip()
     if "." in token:
@@ -165,17 +161,17 @@ def parse_release_query(raw_title: str, category: str = "all") -> ParsedMediaQue
     text = _NOISE_TAIL_RE.sub("", text)
 
     # Extract year only when it is not the entire title (keeps "1917", "2001 A Space Odyssey").
-    year: Optional[int] = None
+    year: int | None = None
     year_matches = list(_YEAR_RE.finditer(text))
     for match in reversed(year_matches):
-        before = text[: match.start()].strip(" -–:()")
+        before = text[: match.start()].strip(" -\u2013:()")
         if before:
             year = int(match.group(1))
             text = before
             break
 
     text = _PARENS_EMPTY_RE.sub(" ", text)
-    text = text.strip(" -–_:()\"'")
+    text = text.strip(" -\u2013_:()\"'")
     text = _SPACE_RE.sub(" ", text).strip()
 
     if has_season_marker or cat_low in {
@@ -195,8 +191,8 @@ def parse_release_query(raw_title: str, category: str = "all") -> ParsedMediaQue
 
 
 def _get_cached_preview(
-    cache_key: Tuple[str, str, int],
-) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    cache_key: tuple[str, str, int],
+) -> tuple[bool, dict[str, Any] | None]:
     entry = _preview_cache.get(cache_key)
     if entry is None:
         return False, None
@@ -208,12 +204,8 @@ def _get_cached_preview(
     return True, (dict(payload) if payload is not None else None)
 
 
-def _set_cached_preview(
-    cache_key: Tuple[str, str, int], payload: Optional[Dict[str, Any]]
-) -> None:
-    ttl = (
-        PREVIEW_CACHE_TTL_SECONDS if payload is not None else NEGATIVE_CACHE_TTL_SECONDS
-    )
+def _set_cached_preview(cache_key: tuple[str, str, int], payload: dict[str, Any] | None) -> None:
+    ttl = PREVIEW_CACHE_TTL_SECONDS if payload is not None else NEGATIVE_CACHE_TTL_SECONDS
     _preview_cache[cache_key] = (
         time.monotonic() + ttl,
         dict(payload) if payload is not None else None,
@@ -223,7 +215,7 @@ def _set_cached_preview(
         _preview_cache.popitem(last=False)
 
 
-def _get_cached_image(cache_key: Tuple[str, str]) -> Optional[Tuple[bytes, str]]:
+def _get_cached_image(cache_key: tuple[str, str]) -> tuple[bytes, str] | None:
     global _image_cache_bytes
     entry = _image_cache.get(cache_key)
     if entry is None:
@@ -237,7 +229,7 @@ def _get_cached_image(cache_key: Tuple[str, str]) -> Optional[Tuple[bytes, str]]
     return data, mime
 
 
-def _set_cached_image(cache_key: Tuple[str, str], data: bytes, mime: str) -> None:
+def _set_cached_image(cache_key: tuple[str, str], data: bytes, mime: str) -> None:
     global _image_cache_bytes
     size = len(data)
     if size > MAX_IMAGE_CACHE_BYTES:
@@ -253,57 +245,42 @@ def _set_cached_image(cache_key: Tuple[str, str], data: bytes, mime: str) -> Non
 
 
 def _pick_best_tmdb_candidate(
-    results: List[Dict[str, Any]],
+    results: list[dict[str, Any]],
     parsed: ParsedMediaQuery,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     wanted_norm = _normalize_match_str(parsed.title)
-    best: Optional[Dict[str, Any]] = None
-    best_score: Tuple[int, int, float] = (-1, -1, -1.0)
+    best: dict[str, Any] | None = None
+    best_score: tuple[int, int, float] = (-1, -1, -1.0)
 
     for item in results:
         if not isinstance(item, dict):
             continue
         if item.get("adult"):
             continue
-        media_type = str(
-            item.get("media_type")
-            or (parsed.kind if parsed.kind in ("movie", "tv") else "")
-        ).lower()
+        media_type = str(item.get("media_type") or (parsed.kind if parsed.kind in ("movie", "tv") else "")).lower()
         if media_type not in ("movie", "tv"):
             continue
         cand_title = str(item.get("title") or item.get("name") or "").strip()
         if not cand_title:
             continue
         cand_norm = _normalize_match_str(cand_title)
-        orig_norm = _normalize_match_str(
-            str(item.get("original_title") or item.get("original_name") or "")
-        )
+        orig_norm = _normalize_match_str(str(item.get("original_title") or item.get("original_name") or ""))
 
         if cand_norm == wanted_norm or (orig_norm and orig_norm == wanted_norm):
             title_rank = 3
-        elif wanted_norm and (
-            cand_norm.startswith(wanted_norm) or wanted_norm in cand_norm
-        ):
+        elif wanted_norm and (cand_norm.startswith(wanted_norm) or wanted_norm in cand_norm):
             title_rank = 2
         else:
             title_rank = 1
 
         date_str = str(item.get("release_date") or item.get("first_air_date") or "")
-        cand_year = (
-            int(date_str[:4]) if len(date_str) >= 4 and date_str[:4].isdigit() else None
-        )
+        cand_year = int(date_str[:4]) if len(date_str) >= 4 and date_str[:4].isdigit() else None
         if parsed.year and cand_year:
-            year_rank = (
-                2
-                if cand_year == parsed.year
-                else (1 if abs(cand_year - parsed.year) <= 1 else 0)
-            )
+            year_rank = 2 if cand_year == parsed.year else (1 if abs(cand_year - parsed.year) <= 1 else 0)
         else:
             year_rank = 1
 
-        pop = float(item.get("popularity") or 0.0) + min(
-            50.0, float(item.get("vote_count") or 0.0) * 0.05
-        )
+        pop = float(item.get("popularity") or 0.0) + min(50.0, float(item.get("vote_count") or 0.0) * 0.05)
         score = (title_rank, year_rank, pop)
         if score > best_score:
             best_score = score
@@ -313,7 +290,7 @@ def _pick_best_tmdb_candidate(
     return best
 
 
-def _clean_tmdb_filename(raw_path: Optional[str]) -> Optional[str]:
+def _clean_tmdb_filename(raw_path: str | None) -> str | None:
     if not raw_path:
         return None
     name = str(raw_path).strip().lstrip("/")
@@ -324,11 +301,11 @@ def _clean_tmdb_filename(raw_path: Optional[str]) -> Optional[str]:
 
 async def _search_tmdb(
     parsed: ParsedMediaQuery,
-    headers: Dict[str, str],
-    base_params: Dict[str, str],
+    headers: dict[str, str],
+    base_params: dict[str, str],
     *,
     include_year: bool = True,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     client = get_search_client()
     sem = _get_tmdb_semaphore()
     if parsed.kind == "movie":
@@ -372,11 +349,11 @@ async def _search_tmdb(
 async def _fetch_tmdb_backdrops(
     media_type: str,
     tmdb_id: int,
-    primary_backdrop: Optional[str],
-    headers: Dict[str, str],
-    base_params: Dict[str, str],
-) -> List[str]:
-    frames: List[str] = []
+    primary_backdrop: str | None,
+    headers: dict[str, str],
+    base_params: dict[str, str],
+) -> list[str]:
+    frames: list[str] = []
     seen: set[str] = set()
     if primary_backdrop:
         frames.append(primary_backdrop)
@@ -423,9 +400,7 @@ async def _fetch_tmdb_backdrops(
     return frames[:MAX_PREVIEW_FRAMES]
 
 
-async def lookup_media_preview(
-    title: str, category: str = "all"
-) -> Optional[Dict[str, Any]]:
+async def lookup_media_preview(title: str, category: str = "all") -> dict[str, Any] | None:
     """Resolve TMDB metadata and up to 5 still-frame filenames for a non-adult movie/TV query."""
     key = (settings.TMDB_READ_ONLY_API_KEY or "").strip()
     if not key or is_blocked_adult_query(title, category):
@@ -444,9 +419,7 @@ async def lookup_media_preview(
     try:
         results = await _search_tmdb(parsed, headers, base_params, include_year=True)
         if not results and parsed.year and parsed.kind in ("movie", "tv"):
-            results = await _search_tmdb(
-                parsed, headers, base_params, include_year=False
-            )
+            results = await _search_tmdb(parsed, headers, base_params, include_year=False)
     except Exception as exc:
         logger.debug("TMDB search failed: %s", type(exc).__name__)
         return None
@@ -460,26 +433,18 @@ async def lookup_media_preview(
     tmdb_id = int(best["id"])
     matched_title = str(best.get("title") or best.get("name") or parsed.title).strip()
     date_str = str(best.get("release_date") or best.get("first_air_date") or "")
-    matched_year = (
-        date_str[:4] if len(date_str) >= 4 and date_str[:4].isdigit() else None
-    )
+    matched_year = date_str[:4] if len(date_str) >= 4 and date_str[:4].isdigit() else None
     raw_rating = best.get("vote_average")
-    rating = (
-        round(float(raw_rating), 1)
-        if isinstance(raw_rating, (int, float)) and raw_rating > 0
-        else None
-    )
+    rating = round(float(raw_rating), 1) if isinstance(raw_rating, (int, float)) and raw_rating > 0 else None
     overview = str(best.get("overview") or "").strip()
     if len(overview) > 280:
         overview = overview[:277].rstrip() + "…"
 
     poster_file = _clean_tmdb_filename(best.get("poster_path"))
     primary_backdrop = _clean_tmdb_filename(best.get("backdrop_path"))
-    frames = await _fetch_tmdb_backdrops(
-        media_type, tmdb_id, primary_backdrop, headers, base_params
-    )
+    frames = await _fetch_tmdb_backdrops(media_type, tmdb_id, primary_backdrop, headers, base_params)
 
-    payload: Dict[str, Any] = {
+    payload: dict[str, Any] = {
         "tmdb_id": tmdb_id,
         "media_type": media_type,
         "title": matched_title,
@@ -497,9 +462,7 @@ def is_valid_tmdb_filename(filename: str) -> bool:
     return bool(_IMAGE_FILE_RE.fullmatch((filename or "").strip()))
 
 
-async def fetch_tmdb_image(
-    filename: str, size: str = "w780"
-) -> Optional[Tuple[bytes, str]]:
+async def fetch_tmdb_image(filename: str, size: str = "w780") -> tuple[bytes, str] | None:
     """Fetch and cache a TMDB poster/backdrop image via same-origin proxy."""
     clean_file = (filename or "").strip()
     clean_size = (size or "w780").strip()
@@ -515,12 +478,8 @@ async def fetch_tmdb_image(
         client = get_search_client()
         sem = _get_tmdb_semaphore()
         async with sem:
-            resp = await client.get(
-                f"{_TMDB_IMAGE_ROOT}/{clean_size}/{clean_file}", timeout=8.0
-            )
-        content_type = (
-            (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-        )
+            resp = await client.get(f"{_TMDB_IMAGE_ROOT}/{clean_size}/{clean_file}", timeout=8.0)
+        content_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
         if resp.status_code != 200 or not content_type.startswith("image/"):
             return None
         data = resp.content

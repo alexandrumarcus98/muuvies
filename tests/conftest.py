@@ -9,9 +9,7 @@ _TEST_TMP_DIR = tempfile.TemporaryDirectory(prefix="muuvies_pytest_")
 atexit.register(_TEST_TMP_DIR.cleanup)
 
 os.environ["DATA_DIR"] = _TEST_TMP_DIR.name
-os.environ["DATABASE_URL"] = (
-    f"sqlite+aiosqlite:///{_TEST_TMP_DIR.name}/test_media_search.db"
-)
+os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_TMP_DIR.name}/test_media_search.db"
 os.environ["FERNET_KEY"] = Fernet.generate_key().decode("utf-8")
 
 # Disable production Sentry telemetry and email verification gating during pytest runs.
