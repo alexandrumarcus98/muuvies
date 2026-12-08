@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloseIcon, DensityIcon, LoadingBar } from '@/components/ui';
+import { CloseIcon, DensityIcon, LoadingBar, VirtualWindowList } from '@/components/ui';
+import { useStaggerIn } from '@/motion/useStaggerIn';
 import type { SearchResultItem } from '@/types/api';
 import { HoverPreviewCard } from './HoverPreviewCard';
 import { PreviewLightbox } from './PreviewLightbox';
@@ -75,6 +76,8 @@ export default function SearchView({
   });
 
   categoryRef.current = search.category;
+
+  useStaggerIn(resultsRef, 'article', [search.results]);
 
   // Global `/` shortcut to focus search bar when not in an input
   useEffect(() => {
@@ -269,40 +272,44 @@ export default function SearchView({
                 <span className="ws-num ws-hide-sm">Score</span>
                 <span />
               </div>
-              {search.results.map((item) => (
-                <ResultRow
-                  key={item.guid}
-                  item={item}
-                  category={search.category}
-                  resultsCategory={search.resultsCategory}
-                  vaultUnlocked={vaultUnlocked}
-                  compact={compact}
-                  isRecommended={search.aiRanking?.recommended_guid === item.guid}
-                  recommendationReason={search.aiRanking?.recommendation_reason ?? undefined}
-                  isGrabbing={Boolean(search.grabbingMap[item.guid])}
-                  isGrabbed={Boolean(search.grabbedMap[item.guid] || item.already_grabbed)}
-                  previewsByGuid={previews.previewsByGuid}
-                  previewLoading={previews.previewLoading}
-                  previewErrors={previews.previewErrors}
-                  expandedPreviewGuid={previews.expandedPreviewGuid}
-                  mediaPreviewsByKey={previews.mediaPreviewsByKey}
-                  mediaLoadingKeys={previews.mediaLoadingKeys}
-                  expandedMediaRow={previews.expandedMediaRow}
-                  onScheduleHoverPreview={previews.scheduleHoverPreview}
-                  onScheduleHoverClose={previews.scheduleHoverClose}
-                  onPrefetchManifest={onPrefetchManifest}
-                  onOpenPlayer={onOpenPlayer}
-                  onLoadPreview={previews.handleLoadPreview}
-                  onToggleMediaFrames={previews.handleToggleMediaFrames}
-                  onQuickGrab={search.handleQuickGrab}
-                  onArrGrab={search.handleArrGrab}
-                  onOpenDetail={(target, resultsCat) => {
-                    setDetailCategory(resultsCat);
-                    setDetailItem(target);
-                  }}
-                  onOpenLightbox={setLightbox}
-                />
-              ))}
+              <VirtualWindowList
+                items={search.results}
+                getItemKey={(item) => item.guid}
+                estimateSize={compact ? 58 : 76}
+                renderItem={(item) => (
+                  <ResultRow
+                    item={item}
+                    category={search.category}
+                    resultsCategory={search.resultsCategory}
+                    vaultUnlocked={vaultUnlocked}
+                    compact={compact}
+                    isRecommended={search.aiRanking?.recommended_guid === item.guid}
+                    recommendationReason={search.aiRanking?.recommendation_reason ?? undefined}
+                    isGrabbing={Boolean(search.grabbingMap[item.guid])}
+                    isGrabbed={Boolean(search.grabbedMap[item.guid] || item.already_grabbed)}
+                    previewsByGuid={previews.previewsByGuid}
+                    previewLoading={previews.previewLoading}
+                    previewErrors={previews.previewErrors}
+                    expandedPreviewGuid={previews.expandedPreviewGuid}
+                    mediaPreviewsByKey={previews.mediaPreviewsByKey}
+                    mediaLoadingKeys={previews.mediaLoadingKeys}
+                    expandedMediaRow={previews.expandedMediaRow}
+                    onScheduleHoverPreview={previews.scheduleHoverPreview}
+                    onScheduleHoverClose={previews.scheduleHoverClose}
+                    onPrefetchManifest={onPrefetchManifest}
+                    onOpenPlayer={onOpenPlayer}
+                    onLoadPreview={previews.handleLoadPreview}
+                    onToggleMediaFrames={previews.handleToggleMediaFrames}
+                    onQuickGrab={search.handleQuickGrab}
+                    onArrGrab={search.handleArrGrab}
+                    onOpenDetail={(target, resultsCat) => {
+                      setDetailCategory(resultsCat);
+                      setDetailItem(target);
+                    }}
+                    onOpenLightbox={setLightbox}
+                  />
+                )}
+              />
             </div>
           )}
 

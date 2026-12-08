@@ -5,3 +5,4 @@ export { Modal } from './Modal';
 export { useBackdropDismiss, useDialogEnter } from './modalHooks';
 export { RowActionMenu, type RowActionMenuItem } from './RowActionMenu';
 export { SegmentedTabs, type SegmentedTabItem } from './SegmentedTabs';
+export { VirtualWindowList, VIRTUAL_LIST_THRESHOLD } from './VirtualWindowList';

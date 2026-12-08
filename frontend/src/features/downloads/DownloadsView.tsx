@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQueueActionMutation, useStartStreamModeMutation } from '@/app/api';
 import { useStaggerIn } from '@/motion/useStaggerIn';
-import { CloseIcon, RefreshIcon } from '@/components/ui';
+import { CloseIcon, RefreshIcon, VirtualWindowList } from '@/components/ui';
 import type { QueueTorrentItem, TelemetryResponse } from '@/types/api';
 import {
   detectQueueResolution,
-  DOWNLOADS_PAGE_SIZE,
   matchesQueueQuery,
   RESOLUTION_OPTIONS,
   type QueueAction,
@@ -43,7 +42,6 @@ export function DownloadsView({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [resolutionFilter, setResolutionFilter] = useState<ResolutionKey>('all');
-  const [page, setPage] = useState(1);
 
   const {
     activePreviewHash,
@@ -98,27 +96,9 @@ export function DownloadsView({
     });
   }, [queue, searchQuery, resolutionFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredQueue.length / DOWNLOADS_PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagedQueue = useMemo(() => {
-    const start = (safePage - 1) * DOWNLOADS_PAGE_SIZE;
-    return filteredQueue.slice(start, start + DOWNLOADS_PAGE_SIZE);
-  }, [filteredQueue, safePage]);
-
-  // Keep page in valid range when filters shrink the list or items finish/delete.
-  useEffect(() => {
-    setPage(1);
-  }, [searchQuery, resolutionFilter]);
-
-  useEffect(() => {
-    if (page > totalPages) {
-      setPage(totalPages);
-    }
-  }, [page, totalPages]);
-
-  // New torrents or new pages rise into view; already shown rows stay still.
+  // New torrents or filter updates rise into view; already shown rows stay still.
   const rootRef = useRef<HTMLElement | null>(null);
-  useStaggerIn(rootRef, 'article', [pagedQueue]);
+  useStaggerIn(rootRef, 'article', [filteredQueue]);
 
   // Finished: just play. Still downloading: switch that torrent to sequential
   // download first, so the start of the file arrives next.
@@ -298,9 +278,9 @@ export function DownloadsView({
         {queue.length > 0 ? (
           <div className="ws-dl-meta-bar">
             <span>
-              Showing {filteredQueue.length === 0 ? 0 : (safePage - 1) * DOWNLOADS_PAGE_SIZE + 1}–
-              {Math.min(safePage * DOWNLOADS_PAGE_SIZE, filteredQueue.length)} of {filteredQueue.length}
-              {filteredQueue.length !== queue.length ? ` matching (${queue.length} total)` : ' torrents'}
+              {filteredQueue.length === queue.length
+                ? `${queue.length} torrent${queue.length === 1 ? '' : 's'}`
+                : `Showing ${filteredQueue.length} of ${queue.length} torrents`}
             </span>
             {(searchQuery || resolutionFilter !== 'all') ? (
               <button
@@ -336,56 +316,37 @@ export function DownloadsView({
         ) : null}
 
         <div className="ws-dl-list">
-          {pagedQueue.map((rawItem) => {
-            const item = rawItem as QueueTorrentDisplayItem;
-            return (
-              <QueueRow
-                key={item.hash}
-                item={item}
-                isBusy={busyHash === item.hash}
-                previewOpen={activePreviewHash === item.hash}
-                board={storyboards[item.hash]}
-                activeSliceIdx={activeSliceIdx}
-                hoveredSliceIdx={hoveredSliceIdx}
-                previewPaused={previewPaused}
-                onTogglePreview={(target) => void togglePreview(target)}
-                onWatch={(target) => void watch(target)}
-                onAction={(hash, action) => void runAction(hash, action)}
-                onRequestDelete={(hash) => {
-                  setConfirmDeleteHash(hash);
-                  setDeleteFiles(false);
-                }}
-                onTogglePaused={() => setPreviewPaused((p) => !p)}
-                onHoverSlice={setHoveredSliceIdx}
-                onSelectSlice={setActiveSliceIdx}
-              />
-            );
-          })}
+          <VirtualWindowList
+            items={filteredQueue}
+            getItemKey={(item) => item.hash}
+            estimateSize={96}
+            gap={10}
+            renderItem={(rawItem) => {
+              const item = rawItem as QueueTorrentDisplayItem;
+              return (
+                <QueueRow
+                  item={item}
+                  isBusy={busyHash === item.hash}
+                  previewOpen={activePreviewHash === item.hash}
+                  board={storyboards[item.hash]}
+                  activeSliceIdx={activeSliceIdx}
+                  hoveredSliceIdx={hoveredSliceIdx}
+                  previewPaused={previewPaused}
+                  onTogglePreview={(target) => void togglePreview(target)}
+                  onWatch={(target) => void watch(target)}
+                  onAction={(hash, action) => void runAction(hash, action)}
+                  onRequestDelete={(hash) => {
+                    setConfirmDeleteHash(hash);
+                    setDeleteFiles(false);
+                  }}
+                  onTogglePaused={() => setPreviewPaused((p) => !p)}
+                  onHoverSlice={setHoveredSliceIdx}
+                  onSelectSlice={setActiveSliceIdx}
+                />
+              );
+            }}
+          />
         </div>
-
-        {totalPages > 1 ? (
-          <div className="ws-dl-pager">
-            <button
-              type="button"
-              className="bp-pill bp-pill-ghost"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Previous
-            </button>
-            <span>
-              {safePage} of {totalPages}
-            </span>
-            <button
-              type="button"
-              className="bp-pill bp-pill-ghost"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              Next
-            </button>
-          </div>
-        ) : null}
       </div>
 
       <DeleteConfirmModal
