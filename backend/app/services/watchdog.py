@@ -401,7 +401,8 @@ def _audit_library_duplicates_and_heavy_files(
             size_bytes = int(t.get("size") or 0)
             if size_bytes <= 0:
                 continue
-            progress = float(t.get("progress") if t.get("progress") is not None else 1.0)
+            raw_progress = t.get("progress")
+            progress = float(raw_progress) if raw_progress is not None else 1.0
             if progress < 1.0:
                 continue
 
@@ -462,10 +463,10 @@ async def collect_maintenance_status(
     force_refresh: bool = False,
 ) -> dict[str, Any]:
     """Run all deterministic health, queue, Prowlarr, and hardlink-aware duplicate checks (120s TTL)."""
-    cache_key = bool(vault_unlocked)
+    cache_key = f"watchdog:{int(bool(vault_unlocked))}"
     if not force_refresh:
         cached = _WATCHDOG_CACHE.get(cache_key)
-        if cached is not None:
+        if isinstance(cached, dict):
             return cached
 
     arr_tasks = [radarr_client.get_queue(), sonarr_client.get_queue()]

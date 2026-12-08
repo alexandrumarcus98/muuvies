@@ -1,5 +1,5 @@
 import logging
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote, urljoin
 
 import httpx
@@ -11,6 +11,7 @@ from backend.app.services.torrent_stream import (
     normalize_info_hash,
     torrent_info_hash,
 )
+from backend.app.services.upstream_types import QBitTorrentInfo, QBitTransferInfo
 from backend.app.services.url_safety import (
     MAX_REDIRECT_HOPS,
     MAX_TORRENT_BYTES,
@@ -23,7 +24,7 @@ from backend.app.services.url_safety import (
 logger = logging.getLogger(__name__)
 
 
-class AddResult(tuple):
+class AddResult(tuple[bool, str | None, int]):
     """(ok, error_detail, http_status) that also carries the added torrent's info-hash.
 
     Still unpacks as a 3-tuple, so existing callers and test doubles keep working.
@@ -37,7 +38,7 @@ class AddResult(tuple):
         error: str | None,
         status: int,
         info_hash: str | None = None,
-    ):
+    ) -> AddResult:
         obj = super().__new__(cls, (ok, error, status))
         obj.info_hash = info_hash
         return obj
@@ -103,7 +104,7 @@ def build_magnet_fallback(
 
 
 class QBittorrentClient:
-    def __init__(self):
+    def __init__(self) -> None:
         self._cookie: str | None = None
 
     @property
@@ -170,7 +171,7 @@ class QBittorrentClient:
         except Exception:
             return False, None, None
 
-    async def get_transfer_info(self) -> dict[str, Any]:
+    async def get_transfer_info(self) -> QBitTransferInfo:
         """Returns dl_info_speed, up_info_speed, and free space."""
         client = get_telemetry_client()
         for attempt in range(2):
@@ -184,7 +185,9 @@ class QBittorrentClient:
                     await self.login()
                     continue
                 if res.status_code == 200:
-                    return res.json()
+                    payload = res.json()
+                    if isinstance(payload, dict):
+                        return cast(QBitTransferInfo, payload)
             except Exception:
                 break
         return {"dl_info_speed": 0, "up_info_speed": 0}
@@ -204,8 +207,10 @@ class QBittorrentClient:
                     continue
                 if res.status_code == 200:
                     data = res.json()
-                    server_state = data.get("server_state", {})
-                    return server_state.get("free_space_on_disk", 0)
+                    if isinstance(data, dict):
+                        server_state = data.get("server_state")
+                        if isinstance(server_state, dict):
+                            return int(server_state.get("free_space_on_disk") or 0)
             except Exception:
                 break
         return 0
@@ -527,15 +532,15 @@ class QBittorrentClient:
         )
         return ok
 
-    async def get_queue(self, filter_status: str = "all", force_refresh: bool = False) -> list[dict[str, Any]]:
+    async def get_queue(self, filter_status: str = "all", force_refresh: bool = False) -> list[QBitTorrentInfo]:
         """Returns active torrent queue items (micro-cached 2s)."""
         from backend.app.services.cache import queue_cache
 
         cache_key = f"qb_queue:{filter_status}"
         if not force_refresh:
             cached = queue_cache.get(cache_key)
-            if cached is not None:
-                return cached
+            if isinstance(cached, list):
+                return cast(list[QBitTorrentInfo], cached)
 
         client = get_telemetry_client()
         for attempt in range(2):
@@ -552,8 +557,9 @@ class QBittorrentClient:
                     continue
                 if res.status_code == 200:
                     data = res.json()
-                    queue_cache.set(cache_key, data)
-                    return data
+                    if isinstance(data, list):
+                        queue_cache.set(cache_key, data)
+                        return cast(list[QBitTorrentInfo], data)
             except Exception:
                 break
         return []

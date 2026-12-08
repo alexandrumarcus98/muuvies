@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Hashable
 from typing import Any
 
 logger = logging.getLogger("muuvies.cache")
@@ -30,9 +30,9 @@ class SearchMemoryCache:
         self.max_entries = max(1, int(max_entries))
         self._cache: dict[Any, tuple[float, Any]] = {}
         self._refreshing_keys: set[Any] = set()
-        self._background_tasks: set[asyncio.Task] = set()
+        self._background_tasks: set[asyncio.Task[Any]] = set()
 
-    def get(self, key: str) -> Any | None:
+    def get(self, key: Hashable) -> Any | None:
         """Return cached payload if within stale_ttl, or None when expired."""
         entry = self._cache.get(key)
         if not entry:
@@ -182,7 +182,7 @@ async def prewarm_popular_catalogue(limit: int = 15) -> int:
 
     warmed = 0
     for item in POPULAR_MEDIA_CATALOGUE[:limit]:
-        title = item["title"]
+        title = str(item["title"])
         key = make_search_cache_key(title, "All", False, False)
         _, status = search_cache.get_swr(key)
         if status == "hit_fresh":

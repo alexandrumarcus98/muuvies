@@ -413,6 +413,7 @@ def _resolve_preview_urls(
             resolved_img = resolved
             break
     resolved_href = _is_direct_full_image_link(raw_href or "", page_url)
+    chosen: str | None
     if resolved_href and resolved_img:
         chosen = (
             resolved_href if _image_quality_rank(resolved_href) <= _image_quality_rank(resolved_img) else resolved_img
@@ -1221,17 +1222,17 @@ async def fetch_preview_image(
     if len(data) < MIN_PREVIEW_IMAGE_BYTES:
         raise PreviewInvalidImageError("Preview image too small.")
 
-    mime = sniff_image_mime(data)
-    if mime is None:
+    sniffed_mime = sniff_image_mime(data)
+    if sniffed_mime is None:
         raise PreviewUnsupportedMediaError("Unsupported preview image format.")
 
-    _set_cached_image(clean_url, data, mime)
+    _set_cached_image(clean_url, data, sniffed_mime)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     logger.info(
         "Adult preview image served indexer=%s mime=%s bytes=%d cached=false elapsed_ms=%.1f",
         indexer or "Unknown",
-        mime,
+        sniffed_mime,
         len(data),
         elapsed_ms,
     )
-    return data, mime
+    return data, sniffed_mime

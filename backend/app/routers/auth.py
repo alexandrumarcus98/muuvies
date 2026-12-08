@@ -518,6 +518,12 @@ async def login(
             detail="Invalid username/email or password",
         )
 
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username/email or password",
+        )
+
     if settings.REQUIRE_EMAIL_VERIFICATION and user.email_verified_at is None:
         login_limiter.reset(ip)
         return JSONResponse(
@@ -810,6 +816,12 @@ async def passkey_login_verify(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is suspended. Please contact the administrator.",
+        )
+
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username/email or password",
         )
 
     if settings.REQUIRE_EMAIL_VERIFICATION and user.email_verified_at is None:

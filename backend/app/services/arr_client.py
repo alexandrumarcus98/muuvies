@@ -310,7 +310,8 @@ class ArrClient:
                 timeout=6.0,
             )
             if res.status_code == 200:
-                return res.json()
+                payload = res.json()
+                return list(payload) if isinstance(payload, list) else []
         except Exception as exc:
             logger.debug("%s metadata lookup %r failed: %s", self.name, term, exc)
         return []

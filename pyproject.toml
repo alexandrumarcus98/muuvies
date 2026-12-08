@@ -34,6 +34,7 @@ dev = [
     "pytest-xdist>=3.6.0",
     "respx>=0.22.0",
     "hypothesis>=6.120.0",
+    "mypy>=1.14.0",
     "ruff>=0.11.0",
 ]
 
@@ -57,6 +58,31 @@ omit = ["backend/app/__init__.py"]
 [tool.coverage.report]
 fail_under = 80
 show_missing = true
+
+[tool.mypy]
+python_version = "3.15"
+explicit_package_bases = true
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+exclude = ["^frontend/", "^alembic/", "^tests/"]
+
+[[tool.mypy.overrides]]
+module = ["backend.app.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+disallow_untyped_calls = false
+disallow_any_generics = false
+warn_return_any = false
+
+[[tool.mypy.overrides]]
+module = ["backend.app.services.*"]
+strict = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+disallow_any_generics = true
+warn_return_any = true
 
 [tool.ruff]
 target-version = "py315"

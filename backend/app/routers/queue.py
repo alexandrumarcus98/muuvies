@@ -1,5 +1,4 @@
 import re
-from typing import Any
 
 from fastapi import Depends, HTTPException, status
 
@@ -17,18 +16,19 @@ from backend.app.services.qbittorrent import (
     format_speed,
     qb_client,
 )
+from backend.app.services.upstream_types import QBitTorrentInfo
 
 router = user_router(prefix="/api/queue", tags=["Download Queue"])
 
 _TORRENT_HASH_RE = re.compile(r"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 
 
-def _is_adult_torrent(raw_torrent: dict[str, Any]) -> bool:
+def _is_adult_torrent(raw_torrent: QBitTorrentInfo) -> bool:
     cat = (raw_torrent.get("category", "") or "default").lower()
     return cat == "adult" or cat.startswith("adult-") or "xxx" in cat
 
 
-async def _get_visible_torrents(session: dict) -> list[dict[str, Any]]:
+async def _get_visible_torrents(session: dict) -> list[QBitTorrentInfo]:
     """Return queue entries visible to the caller, hiding adult items while locked."""
     vault_unlocked = check_vault_unlocked(session)
     raw_torrents = await qb_client.get_queue(filter_status="all")

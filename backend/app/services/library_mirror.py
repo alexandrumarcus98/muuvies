@@ -416,7 +416,7 @@ async def suggest_local_prefix(
 
     try:
         async with engine.connect() as conn:
-            lib_rows = []
+            lib_rows: Sequence[Any] = []
             if tokens:
                 fts_expr = " ".join(f'"{tok}"*' for tok in tokens)
                 try:
