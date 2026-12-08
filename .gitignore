@@ -50,6 +50,7 @@ dist/
 backend/static/app/
 *.tsbuildinfo
 .cache/
+stats.html
 
 # IDE & OS files
 .DS_Store

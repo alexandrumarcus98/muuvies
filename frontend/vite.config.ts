@@ -1,6 +1,8 @@
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin, type PluginOption } from 'vite';
 import react from '@vitejs/plugin-react';
+import checker from 'vite-plugin-checker';
+import { visualizer } from 'rollup-plugin-visualizer';
 
 // Vite injects the entry <script> before the CSS <link>. Put stylesheets first so
 // they're applied before the app starts measuring layout (Firefox otherwise warns
@@ -22,8 +24,35 @@ function stylesBeforeScripts(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [react(), stylesBeforeScripts()],
+export default defineConfig(({ command }) => {
+  const plugins: PluginOption[] = [react(), stylesBeforeScripts()];
+
+  if (command === 'serve') {
+    plugins.push(
+      checker({
+        typescript: true,
+        eslint: {
+          lintCommand: 'eslint "./src/**/*.{ts,tsx}"',
+          useFlatConfig: true,
+        },
+        enableBuild: false,
+      }),
+    );
+  }
+
+  if (process.env.ANALYZE === '1') {
+    plugins.push(
+      visualizer({
+        filename: 'stats.html',
+        gzipSize: true,
+        brotliSize: true,
+        open: false,
+      }),
+    );
+  }
+
+  return {
+    plugins,
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -71,4 +100,5 @@ export default defineConfig({
       },
     },
   },
+  };
 });
