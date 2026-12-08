@@ -9,7 +9,7 @@ Follow these rules when changing components, styles, motion or the frontend buil
 
 ## 1. Source vs. Build Output
 - **Source lives only in `frontend/src/`** (`package.json`, `vite.config.ts` and `index.html` sit in `frontend/`):
-  - `App.tsx`: `/api/auth/me` check, theme (`html.dark`, `localStorage` `theme`), lazy routes for `LandingPage`, `AuthPage` (login, register, reset, passkeys) and `WorkspaceShell`.
+  - `App.tsx` / `router.tsx` / `routerViews.tsx`: TanStack Router (`/` landing or workspace, `/login`, `/register`, `/reset-password`, `/search?q=&cat=&fmt=&sort=&page=`, `/downloads`, `/maintenance`, `/admin`, `/settings`, and `?watch=` player deep-link), theme (`html.dark`, `localStorage` `theme`), and lazy routes for `LandingPage`, `AuthPage`, and `WorkspaceShell`.
   - Views: `SearchView`, `IdleLibraryView`, `DownloadsView`, `MaintenanceView`, `AdminView`, `TheaterModal` (player), `VaultPasskeyModals`.
   - Shared: `components/Modal.tsx` (every dialog; also exports `useBackdropDismiss` and `useDialogEnter`), `components/LoadingBar.tsx`, `lib/api.ts` (`apiFetch`, `ApiError`), `types/api.gen.ts` (generated from `frontend/openapi.json` via `backend/scripts/export_openapi.py` + `pnpm gen:api`), `types/api.ts` (re-exports generated schemas plus non-OpenAPI types).
   - Landing: `components/corridor/` (3D Z-axis corridor hero & diorama showcase).

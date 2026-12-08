@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { muuviesApi } from '@/app/api';
 import { logoutThunk } from '@/app/authSlice';
 import { useAppDispatch, useAppSelector } from '@/app/hooks';
@@ -36,8 +37,11 @@ import {
   saveSidebarCollapsed,
 } from './shell';
 import { useTelemetryQueue } from './useTelemetryQueue';
+import type { SearchRouteParams } from '@/router';
 
 interface WorkspaceShellProps {
+  activeTab: Exclude<WorkspaceTab, 'settings'>;
+  initialSettingsOpen?: boolean;
   auth: AuthMeResponse;
   authConfig: AuthConfigResponse;
   theme: ThemeMode;
@@ -46,6 +50,8 @@ interface WorkspaceShellProps {
 }
 
 export default function WorkspaceShell({
+  activeTab,
+  initialSettingsOpen = false,
   auth,
   authConfig,
   theme,
@@ -53,20 +59,42 @@ export default function WorkspaceShell({
   onLoggedOut,
 }: WorkspaceShellProps) {
   const dispatch = useAppDispatch();
+  const navigate = useNavigate();
+  const routeSearch = useSearch({ strict: false }) as SearchRouteParams;
   const isAdmin = auth.role === 'admin';
   const loggingOut = useAppSelector((state) => state.auth.loggingOut);
 
-  const [activeTab, setActiveTab] = useState<Exclude<WorkspaceTab, 'settings'>>('search');
-  const [searchQuery, setSearchQuery] = useState<string>(readInitialQuery);
-  const [searchRunKey, setSearchRunKey] = useState(0);
+  const [pendingQuery] = useState<string>(readInitialQuery);
+  const theaterWatch = routeSearch.watch;
+  const theaterTarget = theaterWatch
+    ? { itemId: theaterWatch, title: routeSearch.watchTitle || theaterWatch }
+    : null;
 
-  const [theaterTarget, setTheaterTarget] = useState<{ itemId: string; title: string } | null>(null);
   const [vaultModalOpen, setVaultModalOpen] = useState(false);
   const [passkeysModalOpen, setPasskeysModalOpen] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
   const [activitySeenMs, setActivitySeenMs] = useState<number>(readActivitySeenMs);
-  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(initialSettingsOpen);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [activeTab]);
+
+  const handleSelectTab = useCallback(
+    (tab: Exclude<WorkspaceTab, 'settings'>) => {
+      const target =
+        tab === 'downloads'
+          ? '/downloads'
+          : tab === 'maintenance'
+            ? '/maintenance'
+            : tab === 'admin'
+              ? '/admin'
+              : '/search';
+      void navigate({ to: target });
+    },
+    [navigate],
+  );
 
   const handleCloseActivityDrawer = useCallback(() => {
     setActivityDrawerOpen(false);
@@ -78,19 +106,27 @@ export default function WorkspaceShell({
   }, []);
 
   const handleVaultLocked = useCallback(() => {
-    setTheaterTarget((target) => {
-      if (!target) return target;
+    if (theaterWatch) {
       const cached = muuviesApi.endpoints.getStreamManifest.select({
-        itemId: target.itemId,
+        itemId: theaterWatch,
       })(store.getState())?.data;
       const adultOrUnknown =
-        target.itemId.startsWith('whisparr:') ||
-        (target.itemId.startsWith('qb:') && cached?.is_adult !== false);
-      return adultOrUnknown ? null : target;
-    });
+        theaterWatch.startsWith('whisparr:') ||
+        (theaterWatch.startsWith('qb:') && cached?.is_adult !== false);
+      if (adultOrUnknown) {
+        void navigate({
+          search: ((prev: SearchRouteParams) => ({
+            ...prev,
+            watch: undefined,
+            watchTitle: undefined,
+          })) as never,
+          replace: true,
+        });
+      }
+    }
     setHistoryModalOpen(false);
     setActivityDrawerOpen(false);
-  }, []);
+  }, [navigate, theaterWatch]);
 
   const {
     telemetry,
@@ -116,27 +152,73 @@ export default function WorkspaceShell({
   const handleOpenPlayer = useCallback(
     (itemId: string, title: string) => {
       handlePrefetchManifest(itemId);
-      setTheaterTarget({ itemId, title });
+      void navigate({
+        search: ((prev: SearchRouteParams) => ({
+          ...prev,
+          watch: itemId,
+          watchTitle: title,
+        })) as never,
+      });
     },
-    [handlePrefetchManifest],
+    [handlePrefetchManifest, navigate],
   );
 
-  const handleRunSearch = useCallback((q: string) => {
-    setSearchQuery(q);
-    setSearchRunKey((k) => k + 1);
-    setActiveTab('search');
-  }, []);
+  const handleClosePlayer = useCallback(() => {
+    void navigate({
+      search: ((prev: SearchRouteParams) => ({
+        ...prev,
+        watch: undefined,
+        watchTitle: undefined,
+      })) as never,
+    });
+  }, [navigate]);
+
+  const handleRunSearch = useCallback(
+    (q: string) => {
+      void navigate({
+        to: '/search',
+        search: ((prev: SearchRouteParams) => ({
+          ...prev,
+          q,
+          page: undefined,
+        })) as never,
+      });
+    },
+    [navigate],
+  );
+
+  const handleSyncSearchParams = useCallback(
+    (next: {
+      q?: string;
+      cat?: SearchRouteParams['cat'];
+      fmt?: SearchRouteParams['fmt'];
+      sort?: SearchRouteParams['sort'];
+      page?: number;
+    }) => {
+      void navigate({
+        to: '/search',
+        search: ((prev: SearchRouteParams) => ({
+          ...(prev.watch ? { watch: prev.watch } : {}),
+          ...(prev.watchTitle ? { watchTitle: prev.watchTitle } : {}),
+          ...(next.q ? { q: next.q } : {}),
+          ...(next.cat && next.cat !== 'all' ? { cat: next.cat } : {}),
+          ...(next.fmt && next.fmt !== 'all' ? { fmt: next.fmt } : {}),
+          ...(next.sort && next.sort !== 'smart' ? { sort: next.sort } : {}),
+          ...(next.page && next.page > 1 ? { page: next.page } : {}),
+        })) as never,
+      });
+    },
+    [navigate],
+  );
 
   const handleLogout = useCallback(async () => {
     if (loggingOut) return;
     await dispatch(logoutThunk());
     resetSessionState();
-    setTheaterTarget(null);
     setVaultModalOpen(false);
     setPasskeysModalOpen(false);
     setHistoryModalOpen(false);
     setSettingsModalOpen(false);
-    setSearchQuery('');
     try {
       sessionStorage.removeItem('muuvies_pending_q');
     } catch {
@@ -238,7 +320,7 @@ export default function WorkspaceShell({
         desktopMenuRef={desktopMenuRef}
         accountMenu={renderAccountMenu('ws-account-actions-desktop', true)}
         onToggleSidebar={toggleSidebar}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         onOpenActivity={() => setActivityDrawerOpen(true)}
         onOpenVault={() => setVaultModalOpen(true)}
         onToggleCwExpanded={() => setCwExpanded((v) => !v)}
@@ -258,7 +340,7 @@ export default function WorkspaceShell({
         menuOpen={menuOpen}
         mobileMenuRef={mobileMenuRef}
         accountMenu={renderAccountMenu('ws-account-actions-mobile', false)}
-        onSelectSearch={() => setActiveTab('search')}
+        onSelectSearch={() => handleSelectTab('search')}
         onOpenVault={() => setVaultModalOpen(true)}
         onOpenActivity={() => setActivityDrawerOpen(true)}
         onToggleTheme={onToggleTheme}
@@ -273,9 +355,16 @@ export default function WorkspaceShell({
           {activeTab === 'search' && (
             <div className="bp-list" style={{ gap: '16px' }}>
               <SearchView
-                key={searchRunKey}
                 vaultUnlocked={vaultUnlocked}
-                initialQuery={searchQuery}
+                initialQuery={routeSearch.q ? undefined : pendingQuery}
+                urlSearch={{
+                  q: routeSearch.q,
+                  cat: routeSearch.cat,
+                  fmt: routeSearch.fmt,
+                  sort: routeSearch.sort,
+                  page: routeSearch.page,
+                }}
+                onSyncSearchParams={handleSyncSearchParams}
                 onOpenPlayer={handleOpenPlayer}
                 onPrefetchManifest={handlePrefetchManifest}
               />
@@ -346,14 +435,14 @@ export default function WorkspaceShell({
         activeTab={activeTab}
         isAdmin={isAdmin}
         activeDownloadsCount={activeDownloadsCount}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
       />
 
       {/* Modals */}
       <TheaterModal
         itemId={theaterTarget?.itemId ?? null}
         title={theaterTarget?.title ?? ''}
-        onClose={() => setTheaterTarget(null)}
+        onClose={handleClosePlayer}
       />
 
       <VaultModal

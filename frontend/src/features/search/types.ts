@@ -1,8 +1,18 @@
 import type { MediaPreviewInfo, SearchResultItem } from '@/types/api';
 
+export interface SearchUrlState {
+  q?: string;
+  cat?: CategoryKey;
+  fmt?: FormatKey;
+  sort?: SortKey;
+  page?: number;
+}
+
 export interface SearchViewProps {
   vaultUnlocked: boolean;
   initialQuery?: string;
+  urlSearch?: SearchUrlState;
+  onSyncSearchParams?: (next: SearchUrlState) => void;
   onOpenPlayer: (itemId: string, title: string) => void;
   onPrefetchManifest: (itemId: string) => void;
 }
