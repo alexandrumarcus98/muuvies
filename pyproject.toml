@@ -30,6 +30,10 @@ dependencies = [
 dev = [
     "pytest>=8.2.0",
     "pytest-asyncio>=0.23.0",
+    "pytest-cov>=6.0.0",
+    "pytest-xdist>=3.6.0",
+    "respx>=0.22.0",
+    "hypothesis>=6.120.0",
     "ruff>=0.11.0",
 ]
 
@@ -45,6 +49,14 @@ include = ["backend*"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["backend/app"]
+omit = ["backend/app/__init__.py"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
 
 [tool.ruff]
 target-version = "py315"
