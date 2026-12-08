@@ -15,7 +15,7 @@ export interface paths {
          * List Users
          * @description Return all user accounts and passkey counts without sensitive hashes or tokens.
          */
-        get: operations["list_users_api_admin_users_get"];
+        get: operations["list_users"];
         put?: never;
         post?: never;
         delete?: never;
@@ -41,7 +41,7 @@ export interface paths {
          * Update User Admin
          * @description Update a user's role/active state or increment token_version to revoke active sessions.
          */
-        patch: operations["update_user_admin_api_admin_users__user_id__patch"];
+        patch: operations["update_user_admin"];
         trace?: never;
     };
     "/api/auth/config": {
@@ -55,7 +55,7 @@ export interface paths {
          * Get Auth Config
          * @description Return public authentication capabilities for the login/register page.
          */
-        get: operations["get_auth_config_api_auth_config_get"];
+        get: operations["get_auth_config"];
         put?: never;
         post?: never;
         delete?: never;
@@ -74,7 +74,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Forgot Password */
-        post: operations["forgot_password_api_auth_forgot_password_post"];
+        post: operations["forgot_password"];
         delete?: never;
         options?: never;
         head?: never;
@@ -91,7 +91,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Login */
-        post: operations["login_api_auth_login_post"];
+        post: operations["login"];
         delete?: never;
         options?: never;
         head?: never;
@@ -108,7 +108,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Logout */
-        post: operations["logout_api_auth_logout_post"];
+        post: operations["logout"];
         delete?: never;
         options?: never;
         head?: never;
@@ -123,7 +123,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Me */
-        get: operations["get_me_api_auth_me_get"];
+        get: operations["get_me"];
         put?: never;
         post?: never;
         delete?: never;
@@ -143,7 +143,7 @@ export interface paths {
          * List Passkeys
          * @description List the authenticated user's registered passkeys.
          */
-        get: operations["list_passkeys_api_auth_passkeys_get"];
+        get: operations["list_passkeys"];
         put?: never;
         post?: never;
         delete?: never;
@@ -165,7 +165,7 @@ export interface paths {
          * Passkey Login Options
          * @description Generate discoverable WebAuthn authentication options for passwordless sign-in.
          */
-        post: operations["passkey_login_options_api_auth_passkeys_login_options_post"];
+        post: operations["passkey_login_options"];
         delete?: never;
         options?: never;
         head?: never;
@@ -185,7 +185,7 @@ export interface paths {
          * Passkey Login Verify
          * @description Verify WebAuthn assertion and issue a standard HttpOnly session cookie.
          */
-        post: operations["passkey_login_verify_api_auth_passkeys_login_verify_post"];
+        post: operations["passkey_login_verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -205,7 +205,7 @@ export interface paths {
          * Passkey Register Options
          * @description Generate WebAuthn registration options excluding already-registered credentials.
          */
-        post: operations["passkey_register_options_api_auth_passkeys_register_options_post"];
+        post: operations["passkey_register_options"];
         delete?: never;
         options?: never;
         head?: never;
@@ -225,7 +225,7 @@ export interface paths {
          * Passkey Register Verify
          * @description Verify WebAuthn registration attestation and persist UserPasskey + AuditLog.
          */
-        post: operations["passkey_register_verify_api_auth_passkeys_register_verify_post"];
+        post: operations["passkey_register_verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -246,7 +246,7 @@ export interface paths {
          * Delete Passkey
          * @description Revoke one of the authenticated user's registered passkeys.
          */
-        delete: operations["delete_passkey_api_auth_passkeys__passkey_id__delete"];
+        delete: operations["delete_passkey"];
         options?: never;
         head?: never;
         patch?: never;
@@ -262,7 +262,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Register */
-        post: operations["register_api_auth_register_post"];
+        post: operations["register"];
         delete?: never;
         options?: never;
         head?: never;
@@ -279,7 +279,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Resend Verification */
-        post: operations["resend_verification_api_auth_resend_verification_post"];
+        post: operations["resend_verification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -296,7 +296,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Reset Password */
-        post: operations["reset_password_api_auth_reset_password_post"];
+        post: operations["reset_password"];
         delete?: never;
         options?: never;
         head?: never;
@@ -313,7 +313,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Verify Email Api */
-        post: operations["verify_email_api_api_auth_verify_email_post"];
+        post: operations["verify_email_api"];
         delete?: never;
         options?: never;
         head?: never;
@@ -330,7 +330,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Arr Monitor */
-        post: operations["arr_monitor_api_grab_arr_post"];
+        post: operations["arr_monitor"];
         delete?: never;
         options?: never;
         head?: never;
@@ -345,7 +345,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Grab History */
-        get: operations["get_grab_history_api_grab_history_get"];
+        get: operations["get_grab_history"];
         put?: never;
         post?: never;
         delete?: never;
@@ -364,7 +364,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Quick Grab */
-        post: operations["quick_grab_api_grab_quick_post"];
+        post: operations["quick_grab"];
         delete?: never;
         options?: never;
         head?: never;
@@ -385,7 +385,7 @@ export interface paths {
          *     names or other config here. Signed-in callers get those from /api/settings and
          *     /api/telemetry.
          */
-        get: operations["health_check_api_health_get"];
+        get: operations["health_check"];
         put?: never;
         post?: never;
         delete?: never;
@@ -405,7 +405,7 @@ export interface paths {
          * Get Library Overview
          * @description Serve *arr library inventory from local SQLite mirror (<2ms).
          */
-        get: operations["get_library_overview_api_library_get"];
+        get: operations["get_library_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -427,7 +427,7 @@ export interface paths {
          * Run Ai Maintenance Triage
          * @description On-demand AI diagnostic explanation & action plan over current maintenance alerts.
          */
-        post: operations["run_ai_maintenance_triage_api_maintenance_ai_triage_post"];
+        post: operations["run_ai_maintenance_triage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -447,7 +447,7 @@ export interface paths {
          * Blacklist And Research Queue Item
          * @description Remove & blocklist a broken *arr queue entry and trigger an immediate replacement search.
          */
-        post: operations["blacklist_and_research_queue_item_api_maintenance_blacklist_research_post"];
+        post: operations["blacklist_and_research_queue_item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -465,7 +465,7 @@ export interface paths {
          * Get Maintenance Status
          * @description Return cached (120s TTL) or fresh watchdog, indexer, and duplicate audit snapshot.
          */
-        get: operations["get_maintenance_status_api_maintenance_status_get"];
+        get: operations["get_maintenance_status"];
         put?: never;
         post?: never;
         delete?: never;
@@ -485,7 +485,7 @@ export interface paths {
          * Get Media Preview
          * @description Return cached TMDB metadata and up to 5 still-frame filenames for a non-adult movie/TV title.
          */
-        get: operations["get_media_preview_api_media_preview_get"];
+        get: operations["get_media_preview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -505,7 +505,7 @@ export interface paths {
          * Get Media Preview Image
          * @description Same-origin authenticated proxy for TMDB posters (w342) and still backdrops (w780).
          */
-        get: operations["get_media_preview_image_api_media_preview_img__filename__get"];
+        get: operations["get_media_preview_image"];
         put?: never;
         post?: never;
         delete?: never;
@@ -525,13 +525,13 @@ export interface paths {
          * Get Playback Progress
          * @description Fetch cross-device SQLite playback resume state with Vault 404 stealth isolation.
          */
-        get: operations["get_playback_progress_api_playback_progress_get"];
+        get: operations["get_playback_progress"];
         put?: never;
         /**
          * Save Playback Progress
          * @description Persist cross-device playback position into SQLite WAL for the current user.
          */
-        post: operations["save_playback_progress_api_playback_progress_post"];
+        post: operations["save_playback_progress"];
         delete?: never;
         options?: never;
         head?: never;
@@ -549,7 +549,7 @@ export interface paths {
          * Get Public Backdrop
          * @description Same-origin proxy for TMDB w1280 backdrop stills (avoids WebGL CORS tainting).
          */
-        get: operations["get_public_backdrop_api_public_backdrop__filename__get"];
+        get: operations["get_public_backdrop"];
         put?: never;
         post?: never;
         delete?: never;
@@ -569,7 +569,7 @@ export interface paths {
          * Get Public Trending
          * @description Return up to 10 weekly trending movies for the signed-out 3D corridor.
          */
-        get: operations["get_public_trending_api_public_trending_get"];
+        get: operations["get_public_trending"];
         put?: never;
         post?: never;
         delete?: never;
@@ -586,7 +586,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Download Queue */
-        get: operations["get_download_queue_api_queue_get"];
+        get: operations["get_download_queue"];
         put?: never;
         post?: never;
         delete?: never;
@@ -605,7 +605,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Queue Action */
-        post: operations["queue_action_api_queue_action_post"];
+        post: operations["queue_action"];
         delete?: never;
         options?: never;
         head?: never;
@@ -620,10 +620,10 @@ export interface paths {
             cookie?: never;
         };
         /** Perform Search Get */
-        get: operations["perform_search_get_api_search_get"];
+        get: operations["perform_search_get"];
         put?: never;
         /** Perform Search */
-        post: operations["perform_search_api_search_post"];
+        post: operations["perform_search"];
         delete?: never;
         options?: never;
         head?: never;
@@ -643,7 +643,7 @@ export interface paths {
          * Curate Search Results
          * @description Non-blocking follow-up endpoint delivering cached or live LLM curation over top 15 candidates.
          */
-        post: operations["curate_search_results_api_search_ai_pick_post"];
+        post: operations["curate_search_results_legacy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -663,7 +663,7 @@ export interface paths {
          * Curate Search Results
          * @description Non-blocking follow-up endpoint delivering cached or live LLM curation over top 15 candidates.
          */
-        post: operations["curate_search_results_api_search_curator_post"];
+        post: operations["curate_search_results"];
         delete?: never;
         options?: never;
         head?: never;
@@ -678,7 +678,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Recent Search Logs */
-        get: operations["get_recent_search_logs_api_search_recent_logs_get"];
+        get: operations["get_recent_search_logs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -698,7 +698,7 @@ export interface paths {
          * Get Search Suggestions
          * @description Instant Instagram/TikTok-style autocomplete suggestions (<5ms).
          */
-        get: operations["get_search_suggestions_api_search_suggestions_get"];
+        get: operations["get_search_suggestions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -715,10 +715,10 @@ export interface paths {
             cookie?: never;
         };
         /** Get Settings Status */
-        get: operations["get_settings_status_api_settings_get"];
+        get: operations["get_settings_status"];
         put?: never;
         /** Update Settings */
-        post: operations["update_settings_api_settings_post"];
+        post: operations["update_settings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -733,7 +733,7 @@ export interface paths {
             cookie?: never;
         };
         /** Stream Media File */
-        get: operations["stream_media_file_api_stream_file__token__get"];
+        get: operations["stream_media_file"];
         put?: never;
         post?: never;
         delete?: never;
@@ -750,7 +750,7 @@ export interface paths {
             cookie?: never;
         };
         /** Proxy Hls Stream */
-        get: operations["proxy_hls_stream_api_stream_hls__token___subpath__get"];
+        get: operations["proxy_hls_stream"];
         put?: never;
         post?: never;
         delete?: never;
@@ -772,7 +772,7 @@ export interface paths {
          * Enable Qb Stream Mode
          * @description Switch one torrent to sequential download so it can be watched now.
          */
-        post: operations["enable_qb_stream_mode_api_stream_qb__torrent_hash__stream_mode_post"];
+        post: operations["enable_qb_stream_mode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -787,7 +787,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Stream Manifest */
-        get: operations["get_stream_manifest_api_stream__item_id__manifest_get"];
+        get: operations["get_stream_manifest"];
         put?: never;
         post?: never;
         delete?: never;
@@ -807,7 +807,7 @@ export interface paths {
          * Get Local Suggest
          * @description Ultra-fast (<15ms) local SQLite FTS5 + grab_history prefix autocomplete.
          */
-        get: operations["get_local_suggest_api_suggest_get"];
+        get: operations["get_local_suggest"];
         put?: never;
         post?: never;
         delete?: never;
@@ -824,7 +824,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Telemetry Status */
-        get: operations["get_telemetry_status_api_telemetry_get"];
+        get: operations["get_telemetry_status"];
         put?: never;
         post?: never;
         delete?: never;
@@ -843,7 +843,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Lock Vault */
-        post: operations["lock_vault_api_vault_lock_post"];
+        post: operations["lock_vault"];
         delete?: never;
         options?: never;
         head?: never;
@@ -858,7 +858,7 @@ export interface paths {
             cookie?: never;
         };
         /** Vault Status */
-        get: operations["vault_status_api_vault_status_get"];
+        get: operations["vault_status"];
         put?: never;
         post?: never;
         delete?: never;
@@ -877,7 +877,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Unlock Vault */
-        post: operations["unlock_vault_api_vault_unlock_post"];
+        post: operations["unlock_vault"];
         delete?: never;
         options?: never;
         head?: never;
@@ -897,7 +897,7 @@ export interface paths {
          * Vault Unlock Passkey Options
          * @description Generate biometric WebAuthn options scoped strictly to the authenticated Vault user.
          */
-        post: operations["vault_unlock_passkey_options_api_vault_unlock_passkey_options_post"];
+        post: operations["vault_unlock_passkey_options"];
         delete?: never;
         options?: never;
         head?: never;
@@ -917,7 +917,7 @@ export interface paths {
          * Vault Unlock Passkey Verify
          * @description Verify biometric WebAuthn assertion (UV required) and unlock the Adult Vault session.
          */
-        post: operations["vault_unlock_passkey_verify_api_vault_unlock_passkey_verify_post"];
+        post: operations["vault_unlock_passkey_verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -935,7 +935,7 @@ export interface paths {
          * Get Adult Preview Image
          * @description Fetch, magic-verify, and proxy one preview image inside the unlocked Adult Vault.
          */
-        get: operations["get_adult_preview_image_api_vault_x_preview_img__img_token__get"];
+        get: operations["get_adult_preview_image"];
         put?: never;
         post?: never;
         delete?: never;
@@ -955,7 +955,7 @@ export interface paths {
          * Get Adult Preview Images
          * @description Resolve up to 5 cover/thumbnail image tokens for an unlocked adult search result.
          */
-        get: operations["get_adult_preview_images_api_vault_x_preview__token__get"];
+        get: operations["get_adult_preview_images"];
         put?: never;
         post?: never;
         delete?: never;
@@ -972,7 +972,7 @@ export interface paths {
             cookie?: never;
         };
         /** Verify Email Redirect */
-        get: operations["verify_email_redirect_verify_email_get"];
+        get: operations["verify_email_redirect"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1096,6 +1096,45 @@ export interface components {
             require_email_verification: boolean;
             /** Vault Timeout Minutes */
             vault_timeout_minutes: number;
+        };
+        /** AuthMeResponse */
+        AuthMeResponse: {
+            /** Authenticated */
+            authenticated: boolean;
+            /** Email */
+            email: string;
+            /** Role */
+            role: string;
+            /** Username */
+            username: string;
+            /** Vault Unlocked */
+            vault_unlocked: boolean;
+        };
+        /** BackgroundLoopStatus */
+        BackgroundLoopStatus: {
+            /**
+             * Consecutive Failures
+             * @default 0
+             */
+            consecutive_failures: number;
+            /** Last Error */
+            last_error?: string | null;
+            /** Last Error At */
+            last_error_at?: string | null;
+            /** Last Success At */
+            last_success_at?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Restart Count
+             * @default 0
+             */
+            restart_count: number;
+            /**
+             * Running
+             * @default false
+             */
+            running: boolean;
         };
         /** BlacklistResearchRequest */
         BlacklistResearchRequest: {
@@ -1242,6 +1281,36 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HealthCheckResponse */
+        HealthCheckResponse: {
+            /** Db Ok */
+            db_ok: boolean;
+            /** Service */
+            service: string;
+            /** Status */
+            status: string;
+        };
+        /** LibraryOverviewResponse */
+        LibraryOverviewResponse: {
+            /** Adult */
+            adult?: {
+                [key: string]: unknown;
+            }[];
+            /** Counts */
+            counts?: {
+                [key: string]: number;
+            };
+            /** Movies */
+            movies?: {
+                [key: string]: unknown;
+            }[];
+            /** Series */
+            series?: {
+                [key: string]: unknown;
+            }[];
+        } & {
+            [key: string]: unknown;
+        };
         /** LoginRequest */
         LoginRequest: {
             /** Password */
@@ -1275,6 +1344,13 @@ export interface components {
             credential: {
                 [key: string]: unknown;
             };
+        };
+        /** PasskeyDeleteResponse */
+        PasskeyDeleteResponse: {
+            /** Deleted Id */
+            deleted_id: number;
+            /** Success */
+            success: boolean;
         };
         /** PasskeyInfo */
         PasskeyInfo: {
@@ -1325,6 +1401,11 @@ export interface components {
              */
             device_name: string;
         };
+        /** PlaybackProgressListResponse */
+        PlaybackProgressListResponse: {
+            /** Items */
+            items: components["schemas"]["PlaybackProgressResponse"][];
+        };
         /** PlaybackProgressResponse */
         PlaybackProgressResponse: {
             /**
@@ -1374,6 +1455,15 @@ export interface components {
              */
             title: string;
         };
+        /** QbStreamModeResponse */
+        QbStreamModeResponse: {
+            /** Hash */
+            hash: string;
+            /** Progress */
+            progress: number;
+            /** Streaming */
+            streaming: boolean;
+        };
         /** QualityBadge */
         QualityBadge: {
             /**
@@ -1395,6 +1485,15 @@ export interface components {
             delete_files: boolean;
             /** Hashes */
             hashes: string[];
+        };
+        /** QueueActionResponse */
+        QueueActionResponse: {
+            /** Action */
+            action: string;
+            /** Count */
+            count: number;
+            /** Success */
+            success: boolean;
         };
         /** QuickGrabRequest */
         QuickGrabRequest: {
@@ -1449,6 +1548,24 @@ export interface components {
             new_password: string;
             /** Token */
             token: string;
+        };
+        /** SearchLogItem */
+        SearchLogItem: {
+            /** Ai Used */
+            ai_used: boolean;
+            /** Category */
+            category: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Query */
+            query: string;
+            /** Result Count */
+            result_count: number;
         };
         /** SearchRequest */
         SearchRequest: {
@@ -1727,6 +1844,13 @@ export interface components {
             /** Whisparr Api Key */
             whisparr_api_key?: string | null;
         };
+        /** SettingsUpdateResponse */
+        SettingsUpdateResponse: {
+            /** Success */
+            success: boolean;
+            /** Updated */
+            updated: string[];
+        };
         /** SmartRankingSummary */
         SmartRankingSummary: {
             /** Ai Active */
@@ -1742,10 +1866,90 @@ export interface components {
             /** Recommended Title */
             recommended_title?: string | null;
         };
+        /** StatusMessageResponse */
+        StatusMessageResponse: {
+            /** Message */
+            message: string;
+            /** Status */
+            status: string;
+        };
+        /** StreamManifestResponse */
+        StreamManifestResponse: {
+            /** Direct Url */
+            direct_url: string;
+            /** Download Progress */
+            download_progress?: number | null;
+            /**
+             * Downloading
+             * @default false
+             */
+            downloading: boolean;
+            /**
+             * Duration Seconds
+             * @default 0
+             */
+            duration_seconds: number;
+            /**
+             * Dv Profile Notice
+             * @default false
+             */
+            dv_profile_notice: boolean;
+            /** Hdr Format */
+            hdr_format?: string | null;
+            /**
+             * Hls Configured
+             * @default false
+             */
+            hls_configured: boolean;
+            /** Hls Url */
+            hls_url?: string | null;
+            /** Infuse Url */
+            infuse_url?: string | null;
+            /**
+             * Is Adult
+             * @default false
+             */
+            is_adult: boolean;
+            /** Item Id */
+            item_id: string;
+            /** Mpv Command */
+            mpv_command?: string | null;
+            /** Mpv Url */
+            mpv_url?: string | null;
+            /** Playable Progress */
+            playable_progress?: number | null;
+            /** Resolution */
+            resolution: string;
+            /**
+             * Resume Seconds
+             * @default 0
+             */
+            resume_seconds: number;
+            /**
+             * Streaming Mode
+             * @default false
+             */
+            streaming_mode: boolean;
+            /** Title */
+            title: string;
+            /** Vlc Url */
+            vlc_url?: string | null;
+        };
+        /** SuccessMessageResponse */
+        SuccessMessageResponse: {
+            /** Message */
+            message: string;
+            /** Success */
+            success: boolean;
+        };
         /** TelemetryResponse */
         TelemetryResponse: {
             /** Active Torrents Count */
             active_torrents_count: number;
+            /** Background Loops */
+            background_loops?: {
+                [key: string]: components["schemas"]["BackgroundLoopStatus"];
+            };
             /** Download Speed Bps */
             download_speed_bps: number;
             /** Download Speed Formatted */
@@ -1867,7 +2071,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    list_users_api_admin_users_get: {
+    list_users: {
         parameters: {
             query?: never;
             header?: never;
@@ -1887,7 +2091,7 @@ export interface operations {
             };
         };
     };
-    update_user_admin_api_admin_users__user_id__patch: {
+    update_user_admin: {
         parameters: {
             query?: never;
             header?: never;
@@ -1922,7 +2126,7 @@ export interface operations {
             };
         };
     };
-    get_auth_config_api_auth_config_get: {
+    get_auth_config: {
         parameters: {
             query?: never;
             header?: never;
@@ -1942,7 +2146,7 @@ export interface operations {
             };
         };
     };
-    forgot_password_api_auth_forgot_password_post: {
+    forgot_password: {
         parameters: {
             query?: never;
             header?: never;
@@ -1961,7 +2165,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StatusMessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -1975,7 +2179,7 @@ export interface operations {
             };
         };
     };
-    login_api_auth_login_post: {
+    login: {
         parameters: {
             query?: never;
             header?: never;
@@ -2008,7 +2212,7 @@ export interface operations {
             };
         };
     };
-    logout_api_auth_logout_post: {
+    logout: {
         parameters: {
             query?: never;
             header?: never;
@@ -2023,12 +2227,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SuccessMessageResponse"];
                 };
             };
         };
     };
-    get_me_api_auth_me_get: {
+    get_me: {
         parameters: {
             query?: never;
             header?: never;
@@ -2043,12 +2247,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AuthMeResponse"];
                 };
             };
         };
     };
-    list_passkeys_api_auth_passkeys_get: {
+    list_passkeys: {
         parameters: {
             query?: never;
             header?: never;
@@ -2068,7 +2272,7 @@ export interface operations {
             };
         };
     };
-    passkey_login_options_api_auth_passkeys_login_options_post: {
+    passkey_login_options: {
         parameters: {
             query?: never;
             header?: never;
@@ -2088,7 +2292,7 @@ export interface operations {
             };
         };
     };
-    passkey_login_verify_api_auth_passkeys_login_verify_post: {
+    passkey_login_verify: {
         parameters: {
             query?: never;
             header?: never;
@@ -2121,7 +2325,7 @@ export interface operations {
             };
         };
     };
-    passkey_register_options_api_auth_passkeys_register_options_post: {
+    passkey_register_options: {
         parameters: {
             query?: never;
             header?: never;
@@ -2141,7 +2345,7 @@ export interface operations {
             };
         };
     };
-    passkey_register_verify_api_auth_passkeys_register_verify_post: {
+    passkey_register_verify: {
         parameters: {
             query?: never;
             header?: never;
@@ -2174,7 +2378,7 @@ export interface operations {
             };
         };
     };
-    delete_passkey_api_auth_passkeys__passkey_id__delete: {
+    delete_passkey: {
         parameters: {
             query?: never;
             header?: never;
@@ -2191,7 +2395,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PasskeyDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2205,7 +2409,7 @@ export interface operations {
             };
         };
     };
-    register_api_auth_register_post: {
+    register: {
         parameters: {
             query?: never;
             header?: never;
@@ -2238,7 +2442,7 @@ export interface operations {
             };
         };
     };
-    resend_verification_api_auth_resend_verification_post: {
+    resend_verification: {
         parameters: {
             query?: never;
             header?: never;
@@ -2257,7 +2461,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StatusMessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2271,7 +2475,7 @@ export interface operations {
             };
         };
     };
-    reset_password_api_auth_reset_password_post: {
+    reset_password: {
         parameters: {
             query?: never;
             header?: never;
@@ -2290,7 +2494,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SuccessMessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2304,7 +2508,7 @@ export interface operations {
             };
         };
     };
-    verify_email_api_api_auth_verify_email_post: {
+    verify_email_api: {
         parameters: {
             query?: never;
             header?: never;
@@ -2337,7 +2541,7 @@ export interface operations {
             };
         };
     };
-    arr_monitor_api_grab_arr_post: {
+    arr_monitor: {
         parameters: {
             query?: never;
             header?: never;
@@ -2370,7 +2574,7 @@ export interface operations {
             };
         };
     };
-    get_grab_history_api_grab_history_get: {
+    get_grab_history: {
         parameters: {
             query?: {
                 limit?: number;
@@ -2401,7 +2605,7 @@ export interface operations {
             };
         };
     };
-    quick_grab_api_grab_quick_post: {
+    quick_grab: {
         parameters: {
             query?: never;
             header?: never;
@@ -2434,7 +2638,7 @@ export interface operations {
             };
         };
     };
-    health_check_api_health_get: {
+    health_check: {
         parameters: {
             query?: never;
             header?: never;
@@ -2449,12 +2653,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["HealthCheckResponse"];
                 };
             };
         };
     };
-    get_library_overview_api_library_get: {
+    get_library_overview: {
         parameters: {
             query?: never;
             header?: never;
@@ -2469,12 +2673,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LibraryOverviewResponse"];
                 };
             };
         };
     };
-    run_ai_maintenance_triage_api_maintenance_ai_triage_post: {
+    run_ai_maintenance_triage: {
         parameters: {
             query?: never;
             header?: never;
@@ -2509,7 +2713,7 @@ export interface operations {
             };
         };
     };
-    blacklist_and_research_queue_item_api_maintenance_blacklist_research_post: {
+    blacklist_and_research_queue_item: {
         parameters: {
             query?: never;
             header?: never;
@@ -2544,7 +2748,7 @@ export interface operations {
             };
         };
     };
-    get_maintenance_status_api_maintenance_status_get: {
+    get_maintenance_status: {
         parameters: {
             query?: {
                 refresh?: boolean;
@@ -2578,7 +2782,7 @@ export interface operations {
             };
         };
     };
-    get_media_preview_api_media_preview_get: {
+    get_media_preview: {
         parameters: {
             query: {
                 title: string;
@@ -2612,7 +2816,7 @@ export interface operations {
             };
         };
     };
-    get_media_preview_image_api_media_preview_img__filename__get: {
+    get_media_preview_image: {
         parameters: {
             query?: {
                 size?: string;
@@ -2645,7 +2849,7 @@ export interface operations {
             };
         };
     };
-    get_playback_progress_api_playback_progress_get: {
+    get_playback_progress: {
         parameters: {
             query?: {
                 item_id?: string | null;
@@ -2662,7 +2866,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PlaybackProgressResponse"] | components["schemas"]["PlaybackProgressListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2676,7 +2880,7 @@ export interface operations {
             };
         };
     };
-    save_playback_progress_api_playback_progress_post: {
+    save_playback_progress: {
         parameters: {
             query?: never;
             header?: never;
@@ -2709,7 +2913,7 @@ export interface operations {
             };
         };
     };
-    get_public_backdrop_api_public_backdrop__filename__get: {
+    get_public_backdrop: {
         parameters: {
             query?: never;
             header?: never;
@@ -2740,7 +2944,7 @@ export interface operations {
             };
         };
     };
-    get_public_trending_api_public_trending_get: {
+    get_public_trending: {
         parameters: {
             query?: never;
             header?: never;
@@ -2762,7 +2966,7 @@ export interface operations {
             };
         };
     };
-    get_download_queue_api_queue_get: {
+    get_download_queue: {
         parameters: {
             query?: never;
             header?: never;
@@ -2782,7 +2986,7 @@ export interface operations {
             };
         };
     };
-    queue_action_api_queue_action_post: {
+    queue_action: {
         parameters: {
             query?: never;
             header?: never;
@@ -2801,7 +3005,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QueueActionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -2815,7 +3019,7 @@ export interface operations {
             };
         };
     };
-    perform_search_get_api_search_get: {
+    perform_search_get: {
         parameters: {
             query: {
                 q: string;
@@ -2854,7 +3058,7 @@ export interface operations {
             };
         };
     };
-    perform_search_api_search_post: {
+    perform_search: {
         parameters: {
             query?: never;
             header?: never;
@@ -2887,7 +3091,7 @@ export interface operations {
             };
         };
     };
-    curate_search_results_api_search_ai_pick_post: {
+    curate_search_results_legacy: {
         parameters: {
             query?: never;
             header?: never;
@@ -2920,7 +3124,7 @@ export interface operations {
             };
         };
     };
-    curate_search_results_api_search_curator_post: {
+    curate_search_results: {
         parameters: {
             query?: never;
             header?: never;
@@ -2953,7 +3157,7 @@ export interface operations {
             };
         };
     };
-    get_recent_search_logs_api_search_recent_logs_get: {
+    get_recent_search_logs: {
         parameters: {
             query?: {
                 limit?: number;
@@ -2970,7 +3174,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SearchLogItem"][];
                 };
             };
             /** @description Validation Error */
@@ -2984,7 +3188,7 @@ export interface operations {
             };
         };
     };
-    get_search_suggestions_api_search_suggestions_get: {
+    get_search_suggestions: {
         parameters: {
             query: {
                 q: string;
@@ -3016,7 +3220,7 @@ export interface operations {
             };
         };
     };
-    get_settings_status_api_settings_get: {
+    get_settings_status: {
         parameters: {
             query?: never;
             header?: never;
@@ -3036,7 +3240,7 @@ export interface operations {
             };
         };
     };
-    update_settings_api_settings_post: {
+    update_settings: {
         parameters: {
             query?: never;
             header?: never;
@@ -3055,7 +3259,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SettingsUpdateResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3069,7 +3273,7 @@ export interface operations {
             };
         };
     };
-    stream_media_file_api_stream_file__token__get: {
+    stream_media_file: {
         parameters: {
             query?: never;
             header?: never;
@@ -3100,7 +3304,7 @@ export interface operations {
             };
         };
     };
-    proxy_hls_stream_api_stream_hls__token___subpath__get: {
+    proxy_hls_stream: {
         parameters: {
             query?: never;
             header?: never;
@@ -3132,7 +3336,7 @@ export interface operations {
             };
         };
     };
-    enable_qb_stream_mode_api_stream_qb__torrent_hash__stream_mode_post: {
+    enable_qb_stream_mode: {
         parameters: {
             query?: never;
             header?: never;
@@ -3149,7 +3353,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["QbStreamModeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3163,7 +3367,7 @@ export interface operations {
             };
         };
     };
-    get_stream_manifest_api_stream__item_id__manifest_get: {
+    get_stream_manifest: {
         parameters: {
             query?: {
                 title?: string | null;
@@ -3182,7 +3386,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StreamManifestResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3196,7 +3400,7 @@ export interface operations {
             };
         };
     };
-    get_local_suggest_api_suggest_get: {
+    get_local_suggest: {
         parameters: {
             query?: {
                 q?: string;
@@ -3229,7 +3433,7 @@ export interface operations {
             };
         };
     };
-    get_telemetry_status_api_telemetry_get: {
+    get_telemetry_status: {
         parameters: {
             query?: never;
             header?: never;
@@ -3249,7 +3453,7 @@ export interface operations {
             };
         };
     };
-    lock_vault_api_vault_lock_post: {
+    lock_vault: {
         parameters: {
             query?: never;
             header?: never;
@@ -3269,7 +3473,7 @@ export interface operations {
             };
         };
     };
-    vault_status_api_vault_status_get: {
+    vault_status: {
         parameters: {
             query?: never;
             header?: never;
@@ -3289,7 +3493,7 @@ export interface operations {
             };
         };
     };
-    unlock_vault_api_vault_unlock_post: {
+    unlock_vault: {
         parameters: {
             query?: never;
             header?: never;
@@ -3322,7 +3526,7 @@ export interface operations {
             };
         };
     };
-    vault_unlock_passkey_options_api_vault_unlock_passkey_options_post: {
+    vault_unlock_passkey_options: {
         parameters: {
             query?: never;
             header?: never;
@@ -3342,7 +3546,7 @@ export interface operations {
             };
         };
     };
-    vault_unlock_passkey_verify_api_vault_unlock_passkey_verify_post: {
+    vault_unlock_passkey_verify: {
         parameters: {
             query?: never;
             header?: never;
@@ -3375,7 +3579,7 @@ export interface operations {
             };
         };
     };
-    get_adult_preview_image_api_vault_x_preview_img__img_token__get: {
+    get_adult_preview_image: {
         parameters: {
             query?: never;
             header?: never;
@@ -3406,7 +3610,7 @@ export interface operations {
             };
         };
     };
-    get_adult_preview_images_api_vault_x_preview__token__get: {
+    get_adult_preview_images: {
         parameters: {
             query?: never;
             header?: never;
@@ -3437,7 +3641,7 @@ export interface operations {
             };
         };
     };
-    verify_email_redirect_verify_email_get: {
+    verify_email_redirect: {
         parameters: {
             query?: {
                 token?: string;

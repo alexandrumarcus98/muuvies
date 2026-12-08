@@ -597,12 +597,11 @@ async def check_and_send_watchdog_alerts(now: float | None = None) -> int:
 
 async def run_watchdog_alert_loop(interval_seconds: int = 1800) -> None:
     """Periodic background watchdog check dispatching deduplicated email alerts."""
-    await asyncio.sleep(60)
-    while True:
-        try:
-            await check_and_send_watchdog_alerts()
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.warning("Background watchdog alert check failed: %s", exc)
-        await asyncio.sleep(max(60, int(interval_seconds)))
+    from backend.app.services.loop_supervisor import supervise_loop
+
+    await supervise_loop(
+        "watchdog_alerts",
+        check_and_send_watchdog_alerts,
+        interval_seconds=max(60, int(interval_seconds)),
+        initial_delay_seconds=60.0,
+    )

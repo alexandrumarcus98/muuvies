@@ -3,13 +3,12 @@ import hmac
 import time
 
 from fastapi import Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from webauthn.helpers.structs import UserVerificationRequirement
 
 from backend.app.config import settings
 from backend.app.database import get_db
-from backend.app.models import User, UserPasskey, utcnow
+from backend.app.models import User, utcnow
 from backend.app.routers._access import public_router, user_router
 from backend.app.schemas import (
     PasskeyAuthVerifyRequest,
@@ -26,12 +25,12 @@ from backend.app.security import (
     vault_limiter,
     verify_secret,
 )
+from backend.app.services import auth_db
 from backend.app.services.passkeys import (
     PasskeyVerificationError,
     build_authentication_options,
     consume_challenge,
     extract_credential_id,
-    record_audit_event,
     verify_authentication_payload,
 )
 
@@ -79,7 +78,7 @@ async def _require_stealth_vault_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
     username = (session.get("sub") or "").strip()
-    user = (await db.execute(select(User).where(User.username == username))).scalars().first()
+    user = await auth_db.get_user_by_username(db, username)
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
@@ -113,9 +112,7 @@ async def unlock_vault(
         )
 
     # Check pin in DB (never let standard users bypass via global admin fallback PIN)
-    stmt = select(User).where(User.username == username)
-    res = await db.execute(stmt)
-    user = res.scalars().first()
+    user = await auth_db.get_user_by_username(db, username)
 
     pin_valid = False
     if user and user.vault_pin_hash:
@@ -155,7 +152,7 @@ async def vault_unlock_passkey_options(
             detail=f"Too many failed Vault attempts. Please wait {retry_after} seconds.",
         )
 
-    passkeys = (await db.execute(select(UserPasskey).where(UserPasskey.user_id == user.id))).scalars().all()
+    passkeys = await auth_db.list_user_passkeys(db, user.id)
     if not passkeys:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -192,18 +189,7 @@ async def vault_unlock_passkey_verify(
         )
 
     cred_id = extract_credential_id(payload.credential)
-    passkey = (
-        (
-            await db.execute(
-                select(UserPasskey).where(
-                    UserPasskey.credential_id == cred_id,
-                    UserPasskey.user_id == user.id,
-                )
-            )
-        )
-        .scalars()
-        .first()
-    )
+    passkey = await auth_db.get_passkey_by_credential_id(db, cred_id, user_id=user.id)
     if not passkey:
         with contextlib.suppress(HTTPException):
             consume_challenge(
@@ -236,7 +222,7 @@ async def vault_unlock_passkey_verify(
 
     passkey.sign_count = new_sign_count
     passkey.last_used_at = utcnow()
-    await record_audit_event(
+    await auth_db.record_audit_event(
         db,
         event="vault_unlock_passkey",
         user=user,

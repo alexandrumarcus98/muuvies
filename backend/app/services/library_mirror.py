@@ -539,15 +539,18 @@ async def get_library_audit_rows(vault_unlocked: bool = False) -> list[dict[str,
         return []
 
 
+async def _run_library_sync_step() -> None:
+    counts = await sync_library_mirror()
+    if counts:
+        logger.info("Synced local SQLite FTS5 library mirror: %s", counts)
+
+
 async def run_library_sync_loop(interval_seconds: int = 600) -> None:
     """Periodic background loop mirroring *arr libraries into SQLite every 10 minutes."""
-    while True:
-        try:
-            counts = await sync_library_mirror()
-            if counts:
-                logger.info("Synced local SQLite FTS5 library mirror: %s", counts)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.warning("Library mirror sync iteration failed: %s", exc)
-        await asyncio.sleep(interval_seconds)
+    from backend.app.services.loop_supervisor import supervise_loop
+
+    await supervise_loop(
+        "library_sync",
+        _run_library_sync_step,
+        interval_seconds=interval_seconds,
+    )

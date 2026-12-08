@@ -1,11 +1,9 @@
 import logging
 
 from fastapi import Depends, HTTPException, Query, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.database import get_db
-from backend.app.models import GrabHistory
 from backend.app.routers._access import user_router
 from backend.app.schemas import (
     ArrMonitorRequest,
@@ -19,6 +17,7 @@ from backend.app.services.arr_client import (
     sonarr_client,
 )
 from backend.app.services.cross_seed import cross_seed_client
+from backend.app.services.media_db import list_grab_history, record_grab_history
 from backend.app.services.qbittorrent import format_bytes, qb_client
 from backend.app.services.search_scoring import matches_adult_marker
 from backend.app.services.torrent_stream import normalize_info_hash
@@ -134,7 +133,8 @@ async def quick_grab(
             logger.debug("Cross-seed trigger failed for %s: %s", payload.info_hash, exc)
 
     # 3. Record in grab_history
-    history_entry = GrabHistory(
+    history_entry = await record_grab_history(
+        db,
         info_hash=payload.info_hash,
         title=payload.title,
         category=qb_category,
@@ -143,9 +143,6 @@ async def quick_grab(
         target="qbittorrent",
         status="grabbed",
     )
-    db.add(history_entry)
-    await db.commit()
-    await db.refresh(history_entry)
 
     return GrabResponse(
         success=True,
@@ -212,7 +209,8 @@ async def arr_monitor(
         )
 
     # Record in grab history
-    history_entry = GrabHistory(
+    history_entry = await record_grab_history(
+        db,
         info_hash=payload.info_hash,
         title=payload.title,
         category=normalized_cat,
@@ -221,9 +219,6 @@ async def arr_monitor(
         target=target_name,
         status="monitored",
     )
-    db.add(history_entry)
-    await db.commit()
-    await db.refresh(history_entry)
 
     return GrabResponse(
         success=True,
@@ -241,15 +236,7 @@ async def get_grab_history(
     db: AsyncSession = Depends(get_db),
 ):
     vault_unlocked = check_vault_unlocked(session)
-
-    stmt = select(GrabHistory)
-    # Server-side stealth mode filter:
-    if not vault_unlocked:
-        stmt = stmt.where(GrabHistory.category != "adult").where(GrabHistory.target != "whisparr")
-
-    stmt = stmt.order_by(GrabHistory.created_at.desc()).limit(limit)
-    res = await db.execute(stmt)
-    rows = res.scalars().all()
+    rows = await list_grab_history(db, vault_unlocked=vault_unlocked, limit=limit)
 
     return [
         GrabHistoryItem(

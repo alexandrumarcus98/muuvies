@@ -301,6 +301,100 @@
         "title": "AuthConfigResponse",
         "type": "object"
       },
+      "AuthMeResponse": {
+        "properties": {
+          "authenticated": {
+            "title": "Authenticated",
+            "type": "boolean"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "vault_unlocked": {
+            "title": "Vault Unlocked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "authenticated",
+          "username",
+          "email",
+          "role",
+          "vault_unlocked"
+        ],
+        "title": "AuthMeResponse",
+        "type": "object"
+      },
+      "BackgroundLoopStatus": {
+        "properties": {
+          "consecutive_failures": {
+            "default": 0,
+            "title": "Consecutive Failures",
+            "type": "integer"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_error_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "restart_count": {
+            "default": 0,
+            "title": "Restart Count",
+            "type": "integer"
+          },
+          "running": {
+            "default": false,
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "BackgroundLoopStatus",
+        "type": "object"
+      },
       "BlacklistResearchRequest": {
         "properties": {
           "blocklist": {
@@ -637,6 +731,67 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HealthCheckResponse": {
+        "properties": {
+          "db_ok": {
+            "title": "Db Ok",
+            "type": "boolean"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "db_ok",
+          "service"
+        ],
+        "title": "HealthCheckResponse",
+        "type": "object"
+      },
+      "LibraryOverviewResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "adult": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Adult",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "movies": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Movies",
+            "type": "array"
+          },
+          "series": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "title": "LibraryOverviewResponse",
+        "type": "object"
+      },
       "LoginRequest": {
         "properties": {
           "password": {
@@ -718,6 +873,24 @@
           "credential"
         ],
         "title": "PasskeyAuthVerifyRequest",
+        "type": "object"
+      },
+      "PasskeyDeleteResponse": {
+        "properties": {
+          "deleted_id": {
+            "title": "Deleted Id",
+            "type": "integer"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "deleted_id"
+        ],
+        "title": "PasskeyDeleteResponse",
         "type": "object"
       },
       "PasskeyInfo": {
@@ -827,6 +1000,22 @@
         "title": "PasskeyRegisterVerifyRequest",
         "type": "object"
       },
+      "PlaybackProgressListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlaybackProgressResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PlaybackProgressListResponse",
+        "type": "object"
+      },
       "PlaybackProgressResponse": {
         "properties": {
           "completed": {
@@ -910,6 +1099,29 @@
         "title": "PlaybackProgressUpdate",
         "type": "object"
       },
+      "QbStreamModeResponse": {
+        "properties": {
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "number"
+          },
+          "streaming": {
+            "title": "Streaming",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hash",
+          "streaming",
+          "progress"
+        ],
+        "title": "QbStreamModeResponse",
+        "type": "object"
+      },
       "QualityBadge": {
         "properties": {
           "color": {
@@ -952,6 +1164,29 @@
           "action"
         ],
         "title": "QueueActionRequest",
+        "type": "object"
+      },
+      "QueueActionResponse": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "action",
+          "count"
+        ],
+        "title": "QueueActionResponse",
         "type": "object"
       },
       "QuickGrabRequest": {
@@ -1089,6 +1324,45 @@
           "new_password"
         ],
         "title": "ResetPasswordRequest",
+        "type": "object"
+      },
+      "SearchLogItem": {
+        "properties": {
+          "ai_used": {
+            "title": "Ai Used",
+            "type": "boolean"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "result_count": {
+            "title": "Result Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "query",
+          "category",
+          "result_count",
+          "ai_used",
+          "created_at"
+        ],
+        "title": "SearchLogItem",
         "type": "object"
       },
       "SearchRequest": {
@@ -1795,6 +2069,27 @@
         "title": "SettingsUpdateRequest",
         "type": "object"
       },
+      "SettingsUpdateResponse": {
+        "properties": {
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "updated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Updated",
+            "type": "array"
+          }
+        },
+        "required": [
+          "success",
+          "updated"
+        ],
+        "title": "SettingsUpdateResponse",
+        "type": "object"
+      },
       "SmartRankingSummary": {
         "properties": {
           "ai_active": {
@@ -1863,11 +2158,205 @@
         "title": "SmartRankingSummary",
         "type": "object"
       },
+      "StatusMessageResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "StatusMessageResponse",
+        "type": "object"
+      },
+      "StreamManifestResponse": {
+        "properties": {
+          "direct_url": {
+            "title": "Direct Url",
+            "type": "string"
+          },
+          "download_progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Download Progress"
+          },
+          "downloading": {
+            "default": false,
+            "title": "Downloading",
+            "type": "boolean"
+          },
+          "duration_seconds": {
+            "default": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "dv_profile_notice": {
+            "default": false,
+            "title": "Dv Profile Notice",
+            "type": "boolean"
+          },
+          "hdr_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hdr Format"
+          },
+          "hls_configured": {
+            "default": false,
+            "title": "Hls Configured",
+            "type": "boolean"
+          },
+          "hls_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hls Url"
+          },
+          "infuse_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Infuse Url"
+          },
+          "is_adult": {
+            "default": false,
+            "title": "Is Adult",
+            "type": "boolean"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "mpv_command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mpv Command"
+          },
+          "mpv_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mpv Url"
+          },
+          "playable_progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playable Progress"
+          },
+          "resolution": {
+            "title": "Resolution",
+            "type": "string"
+          },
+          "resume_seconds": {
+            "default": 0.0,
+            "title": "Resume Seconds",
+            "type": "number"
+          },
+          "streaming_mode": {
+            "default": false,
+            "title": "Streaming Mode",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "vlc_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlc Url"
+          }
+        },
+        "required": [
+          "item_id",
+          "title",
+          "resolution",
+          "direct_url"
+        ],
+        "title": "StreamManifestResponse",
+        "type": "object"
+      },
+      "SuccessMessageResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message"
+        ],
+        "title": "SuccessMessageResponse",
+        "type": "object"
+      },
       "TelemetryResponse": {
         "properties": {
           "active_torrents_count": {
             "title": "Active Torrents Count",
             "type": "integer"
+          },
+          "background_loops": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BackgroundLoopStatus"
+            },
+            "title": "Background Loops",
+            "type": "object"
           },
           "download_speed_bps": {
             "title": "Download Speed Bps",
@@ -2143,7 +2632,7 @@
     "/api/admin/users": {
       "get": {
         "description": "Return all user accounts and passkey counts without sensitive hashes or tokens.",
-        "operationId": "list_users_api_admin_users_get",
+        "operationId": "list_users",
         "responses": {
           "200": {
             "content": {
@@ -2165,7 +2654,7 @@
     "/api/admin/users/{user_id}": {
       "patch": {
         "description": "Update a user's role/active state or increment token_version to revoke active sessions.",
-        "operationId": "update_user_admin_api_admin_users__user_id__patch",
+        "operationId": "update_user_admin",
         "parameters": [
           {
             "in": "path",
@@ -2218,7 +2707,7 @@
     "/api/auth/config": {
       "get": {
         "description": "Return public authentication capabilities for the login/register page.",
-        "operationId": "get_auth_config_api_auth_config_get",
+        "operationId": "get_auth_config",
         "responses": {
           "200": {
             "content": {
@@ -2239,7 +2728,7 @@
     },
     "/api/auth/forgot-password": {
       "post": {
-        "operationId": "forgot_password_api_auth_forgot_password_post",
+        "operationId": "forgot_password",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2254,7 +2743,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessageResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2278,7 +2769,7 @@
     },
     "/api/auth/login": {
       "post": {
-        "operationId": "login_api_auth_login_post",
+        "operationId": "login",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2319,12 +2810,14 @@
     },
     "/api/auth/logout": {
       "post": {
-        "operationId": "logout_api_auth_logout_post",
+        "operationId": "logout",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessMessageResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2338,12 +2831,14 @@
     },
     "/api/auth/me": {
       "get": {
-        "operationId": "get_me_api_auth_me_get",
+        "operationId": "get_me",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2359,7 +2854,7 @@
     "/api/auth/passkeys": {
       "get": {
         "description": "List the authenticated user's registered passkeys.",
-        "operationId": "list_passkeys_api_auth_passkeys_get",
+        "operationId": "list_passkeys",
         "responses": {
           "200": {
             "content": {
@@ -2382,7 +2877,7 @@
     "/api/auth/passkeys/login/options": {
       "post": {
         "description": "Generate discoverable WebAuthn authentication options for passwordless sign-in.",
-        "operationId": "passkey_login_options_api_auth_passkeys_login_options_post",
+        "operationId": "passkey_login_options",
         "responses": {
           "200": {
             "content": {
@@ -2404,7 +2899,7 @@
     "/api/auth/passkeys/login/verify": {
       "post": {
         "description": "Verify WebAuthn assertion and issue a standard HttpOnly session cookie.",
-        "operationId": "passkey_login_verify_api_auth_passkeys_login_verify_post",
+        "operationId": "passkey_login_verify",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2446,7 +2941,7 @@
     "/api/auth/passkeys/register/options": {
       "post": {
         "description": "Generate WebAuthn registration options excluding already-registered credentials.",
-        "operationId": "passkey_register_options_api_auth_passkeys_register_options_post",
+        "operationId": "passkey_register_options",
         "responses": {
           "200": {
             "content": {
@@ -2469,7 +2964,7 @@
     "/api/auth/passkeys/register/verify": {
       "post": {
         "description": "Verify WebAuthn registration attestation and persist UserPasskey + AuditLog.",
-        "operationId": "passkey_register_verify_api_auth_passkeys_register_verify_post",
+        "operationId": "passkey_register_verify",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2512,7 +3007,7 @@
     "/api/auth/passkeys/{passkey_id}": {
       "delete": {
         "description": "Revoke one of the authenticated user's registered passkeys.",
-        "operationId": "delete_passkey_api_auth_passkeys__passkey_id__delete",
+        "operationId": "delete_passkey",
         "parameters": [
           {
             "in": "path",
@@ -2528,7 +3023,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyDeleteResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2553,7 +3050,7 @@
     },
     "/api/auth/register": {
       "post": {
-        "operationId": "register_api_auth_register_post",
+        "operationId": "register",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2577,7 +3074,7 @@
                       "$ref": "#/components/schemas/VerificationSentResponse"
                     }
                   ],
-                  "title": "Response Register Api Auth Register Post"
+                  "title": "Response Register"
                 }
               }
             },
@@ -2602,7 +3099,7 @@
     },
     "/api/auth/resend-verification": {
       "post": {
-        "operationId": "resend_verification_api_auth_resend_verification_post",
+        "operationId": "resend_verification",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2617,7 +3114,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StatusMessageResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2641,7 +3140,7 @@
     },
     "/api/auth/reset-password": {
       "post": {
-        "operationId": "reset_password_api_auth_reset_password_post",
+        "operationId": "reset_password",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2656,7 +3155,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessMessageResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2680,7 +3181,7 @@
     },
     "/api/auth/verify-email": {
       "post": {
-        "operationId": "verify_email_api_api_auth_verify_email_post",
+        "operationId": "verify_email_api",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2721,7 +3222,7 @@
     },
     "/api/grab/arr": {
       "post": {
-        "operationId": "arr_monitor_api_grab_arr_post",
+        "operationId": "arr_monitor",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2762,7 +3263,7 @@
     },
     "/api/grab/history": {
       "get": {
-        "operationId": "get_grab_history_api_grab_history_get",
+        "operationId": "get_grab_history",
         "parameters": [
           {
             "in": "query",
@@ -2785,7 +3286,7 @@
                   "items": {
                     "$ref": "#/components/schemas/GrabHistoryItem"
                   },
-                  "title": "Response Get Grab History Api Grab History Get",
+                  "title": "Response Get Grab History",
                   "type": "array"
                 }
               }
@@ -2811,7 +3312,7 @@
     },
     "/api/grab/quick": {
       "post": {
-        "operationId": "quick_grab_api_grab_quick_post",
+        "operationId": "quick_grab",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2853,12 +3354,14 @@
     "/api/health": {
       "get": {
         "description": "Public, unauthenticated liveness probe (Docker HEALTHCHECK, scripts/deploy.sh,\nscripts/verify_domain.sh). Keep it minimal: never add hostnames, usernames, model\nnames or other config here. Signed-in callers get those from /api/settings and\n/api/telemetry.",
-        "operationId": "health_check_api_health_get",
+        "operationId": "health_check",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/HealthCheckResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2873,12 +3376,14 @@
     "/api/library": {
       "get": {
         "description": "Serve *arr library inventory from local SQLite mirror (<2ms).",
-        "operationId": "get_library_overview_api_library_get",
+        "operationId": "get_library_overview",
         "responses": {
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOverviewResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -2893,7 +3398,7 @@
     "/api/maintenance/ai-triage": {
       "post": {
         "description": "On-demand AI diagnostic explanation & action plan over current maintenance alerts.",
-        "operationId": "run_ai_maintenance_triage_api_maintenance_ai_triage_post",
+        "operationId": "run_ai_maintenance_triage",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2917,7 +3422,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Run Ai Maintenance Triage Api Maintenance Ai Triage Post",
+                  "title": "Response Run Ai Maintenance Triage",
                   "type": "object"
                 }
               }
@@ -2944,7 +3449,7 @@
     "/api/maintenance/blacklist-research": {
       "post": {
         "description": "Remove & blocklist a broken *arr queue entry and trigger an immediate replacement search.",
-        "operationId": "blacklist_and_research_queue_item_api_maintenance_blacklist_research_post",
+        "operationId": "blacklist_and_research_queue_item",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2961,7 +3466,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Blacklist And Research Queue Item Api Maintenance Blacklist Research Post",
+                  "title": "Response Blacklist And Research Queue Item",
                   "type": "object"
                 }
               }
@@ -2988,7 +3493,7 @@
     "/api/maintenance/status": {
       "get": {
         "description": "Return cached (120s TTL) or fresh watchdog, indexer, and duplicate audit snapshot.",
-        "operationId": "get_maintenance_status_api_maintenance_status_get",
+        "operationId": "get_maintenance_status",
         "parameters": [
           {
             "in": "query",
@@ -3023,7 +3528,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Get Maintenance Status Api Maintenance Status Get",
+                  "title": "Response Get Maintenance Status",
                   "type": "object"
                 }
               }
@@ -3050,7 +3555,7 @@
     "/api/media/preview": {
       "get": {
         "description": "Return cached TMDB metadata and up to 5 still-frame filenames for a non-adult movie/TV title.",
-        "operationId": "get_media_preview_api_media_preview_get",
+        "operationId": "get_media_preview",
         "parameters": [
           {
             "in": "query",
@@ -3081,7 +3586,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Get Media Preview Api Media Preview Get",
+                  "title": "Response Get Media Preview",
                   "type": "object"
                 }
               }
@@ -3108,7 +3613,7 @@
     "/api/media/preview/img/{filename}": {
       "get": {
         "description": "Same-origin authenticated proxy for TMDB posters (w342) and still backdrops (w780).",
-        "operationId": "get_media_preview_image_api_media_preview_img__filename__get",
+        "operationId": "get_media_preview_image",
         "parameters": [
           {
             "in": "path",
@@ -3159,7 +3664,7 @@
     "/api/playback/progress": {
       "get": {
         "description": "Fetch cross-device SQLite playback resume state with Vault 404 stealth isolation.",
-        "operationId": "get_playback_progress_api_playback_progress_get",
+        "operationId": "get_playback_progress",
         "parameters": [
           {
             "in": "query",
@@ -3182,7 +3687,17 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlaybackProgressResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlaybackProgressListResponse"
+                    }
+                  ],
+                  "title": "Response Get Playback Progress"
+                }
               }
             },
             "description": "Successful Response"
@@ -3205,7 +3720,7 @@
       },
       "post": {
         "description": "Persist cross-device playback position into SQLite WAL for the current user.",
-        "operationId": "save_playback_progress_api_playback_progress_post",
+        "operationId": "save_playback_progress",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3247,7 +3762,7 @@
     "/api/public/backdrop/{filename}": {
       "get": {
         "description": "Same-origin proxy for TMDB w1280 backdrop stills (avoids WebGL CORS tainting).",
-        "operationId": "get_public_backdrop_api_public_backdrop__filename__get",
+        "operationId": "get_public_backdrop",
         "parameters": [
           {
             "in": "path",
@@ -3288,14 +3803,14 @@
     "/api/public/trending": {
       "get": {
         "description": "Return up to 10 weekly trending movies for the signed-out 3D corridor.",
-        "operationId": "get_public_trending_api_public_trending_get",
+        "operationId": "get_public_trending",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Get Public Trending Api Public Trending Get",
+                  "title": "Response Get Public Trending",
                   "type": "object"
                 }
               }
@@ -3311,7 +3826,7 @@
     },
     "/api/queue": {
       "get": {
-        "operationId": "get_download_queue_api_queue_get",
+        "operationId": "get_download_queue",
         "responses": {
           "200": {
             "content": {
@@ -3320,7 +3835,7 @@
                   "items": {
                     "$ref": "#/components/schemas/TorrentQueueItem"
                   },
-                  "title": "Response Get Download Queue Api Queue Get",
+                  "title": "Response Get Download Queue",
                   "type": "array"
                 }
               }
@@ -3336,7 +3851,7 @@
     },
     "/api/queue/action": {
       "post": {
-        "operationId": "queue_action_api_queue_action_post",
+        "operationId": "queue_action",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3351,7 +3866,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/QueueActionResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3375,7 +3892,7 @@
     },
     "/api/search": {
       "get": {
-        "operationId": "perform_search_get_api_search_get",
+        "operationId": "perform_search_get",
         "parameters": [
           {
             "in": "query",
@@ -3501,7 +4018,7 @@
         ]
       },
       "post": {
-        "operationId": "perform_search_api_search_post",
+        "operationId": "perform_search",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3543,7 +4060,7 @@
     "/api/search/ai-pick": {
       "post": {
         "description": "Non-blocking follow-up endpoint delivering cached or live LLM curation over top 15 candidates.",
-        "operationId": "curate_search_results_api_search_ai_pick_post",
+        "operationId": "curate_search_results_legacy",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3585,7 +4102,7 @@
     "/api/search/curator": {
       "post": {
         "description": "Non-blocking follow-up endpoint delivering cached or live LLM curation over top 15 candidates.",
-        "operationId": "curate_search_results_api_search_curator_post",
+        "operationId": "curate_search_results",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3626,7 +4143,7 @@
     },
     "/api/search/recent-logs": {
       "get": {
-        "operationId": "get_recent_search_logs_api_search_recent_logs_get",
+        "operationId": "get_recent_search_logs",
         "parameters": [
           {
             "in": "query",
@@ -3645,7 +4162,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SearchLogItem"
+                  },
+                  "title": "Response Get Recent Search Logs",
+                  "type": "array"
+                }
               }
             },
             "description": "Successful Response"
@@ -3670,7 +4193,7 @@
     "/api/search/suggestions": {
       "get": {
         "description": "Instant Instagram/TikTok-style autocomplete suggestions (<5ms).",
-        "operationId": "get_search_suggestions_api_search_suggestions_get",
+        "operationId": "get_search_suggestions",
         "parameters": [
           {
             "in": "query",
@@ -3723,7 +4246,7 @@
     },
     "/api/settings": {
       "get": {
-        "operationId": "get_settings_status_api_settings_get",
+        "operationId": "get_settings_status",
         "responses": {
           "200": {
             "content": {
@@ -3742,7 +4265,7 @@
         ]
       },
       "post": {
-        "operationId": "update_settings_api_settings_post",
+        "operationId": "update_settings",
         "requestBody": {
           "content": {
             "application/json": {
@@ -3757,7 +4280,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsUpdateResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3781,7 +4306,7 @@
     },
     "/api/stream/file/{token}": {
       "get": {
-        "operationId": "stream_media_file_api_stream_file__token__get",
+        "operationId": "stream_media_file",
         "parameters": [
           {
             "in": "path",
@@ -3821,7 +4346,7 @@
     },
     "/api/stream/hls/{token}/{subpath}": {
       "get": {
-        "operationId": "proxy_hls_stream_api_stream_hls__token___subpath__get",
+        "operationId": "proxy_hls_stream",
         "parameters": [
           {
             "in": "path",
@@ -3871,7 +4396,7 @@
     "/api/stream/qb/{torrent_hash}/stream-mode": {
       "post": {
         "description": "Switch one torrent to sequential download so it can be watched now.",
-        "operationId": "enable_qb_stream_mode_api_stream_qb__torrent_hash__stream_mode_post",
+        "operationId": "enable_qb_stream_mode",
         "parameters": [
           {
             "in": "path",
@@ -3887,7 +4412,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/QbStreamModeResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3912,7 +4439,7 @@
     },
     "/api/stream/{item_id}/manifest": {
       "get": {
-        "operationId": "get_stream_manifest_api_stream__item_id__manifest_get",
+        "operationId": "get_stream_manifest",
         "parameters": [
           {
             "in": "path",
@@ -3944,7 +4471,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/StreamManifestResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -3970,7 +4499,7 @@
     "/api/suggest": {
       "get": {
         "description": "Ultra-fast (<15ms) local SQLite FTS5 + grab_history prefix autocomplete.",
-        "operationId": "get_local_suggest_api_suggest_get",
+        "operationId": "get_local_suggest",
         "parameters": [
           {
             "in": "query",
@@ -3992,7 +4521,7 @@
                     "additionalProperties": true,
                     "type": "object"
                   },
-                  "title": "Response Get Local Suggest Api Suggest Get",
+                  "title": "Response Get Local Suggest",
                   "type": "array"
                 }
               }
@@ -4018,7 +4547,7 @@
     },
     "/api/telemetry": {
       "get": {
-        "operationId": "get_telemetry_status_api_telemetry_get",
+        "operationId": "get_telemetry_status",
         "responses": {
           "200": {
             "content": {
@@ -4039,7 +4568,7 @@
     },
     "/api/vault/lock": {
       "post": {
-        "operationId": "lock_vault_api_vault_lock_post",
+        "operationId": "lock_vault",
         "responses": {
           "200": {
             "content": {
@@ -4061,7 +4590,7 @@
     },
     "/api/vault/status": {
       "get": {
-        "operationId": "vault_status_api_vault_status_get",
+        "operationId": "vault_status",
         "responses": {
           "200": {
             "content": {
@@ -4083,7 +4612,7 @@
     },
     "/api/vault/unlock": {
       "post": {
-        "operationId": "unlock_vault_api_vault_unlock_post",
+        "operationId": "unlock_vault",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4126,7 +4655,7 @@
     "/api/vault/unlock/passkey/options": {
       "post": {
         "description": "Generate biometric WebAuthn options scoped strictly to the authenticated Vault user.",
-        "operationId": "vault_unlock_passkey_options_api_vault_unlock_passkey_options_post",
+        "operationId": "vault_unlock_passkey_options",
         "responses": {
           "200": {
             "content": {
@@ -4148,7 +4677,7 @@
     "/api/vault/unlock/passkey/verify": {
       "post": {
         "description": "Verify biometric WebAuthn assertion (UV required) and unlock the Adult Vault session.",
-        "operationId": "vault_unlock_passkey_verify_api_vault_unlock_passkey_verify_post",
+        "operationId": "vault_unlock_passkey_verify",
         "requestBody": {
           "content": {
             "application/json": {
@@ -4190,7 +4719,7 @@
     "/api/vault/x/preview/img/{img_token}": {
       "get": {
         "description": "Fetch, magic-verify, and proxy one preview image inside the unlocked Adult Vault.",
-        "operationId": "get_adult_preview_image_api_vault_x_preview_img__img_token__get",
+        "operationId": "get_adult_preview_image",
         "parameters": [
           {
             "in": "path",
@@ -4231,7 +4760,7 @@
     "/api/vault/x/preview/{token}": {
       "get": {
         "description": "Resolve up to 5 cover/thumbnail image tokens for an unlocked adult search result.",
-        "operationId": "get_adult_preview_images_api_vault_x_preview__token__get",
+        "operationId": "get_adult_preview_images",
         "parameters": [
           {
             "in": "path",
@@ -4273,7 +4802,7 @@
     },
     "/verify-email": {
       "get": {
-        "operationId": "verify_email_redirect_verify_email_get",
+        "operationId": "verify_email_redirect",
         "parameters": [
           {
             "in": "query",
