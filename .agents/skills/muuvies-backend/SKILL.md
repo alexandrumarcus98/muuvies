@@ -38,5 +38,7 @@ Implemented in [ai_assistant.py](backend/app/ai_assistant.py) and [search.py](ba
 
 ## Verification
 ```bash
+uv lock --check
 uv run pytest tests/ -v
 ```
+Dependencies are locked in `uv.lock` (Python `>=3.15`) and installed in both CI and `Dockerfile` via `uv sync --frozen`.

@@ -24,12 +24,13 @@ jobs:
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
+          cache-dependency-glob: "uv.lock"
 
       - name: Install Python and project dependencies
         run: |
           uv python install 3.15
-          uv sync --all-extras --python 3.15
+          uv lock --check
+          uv sync --frozen --all-extras --python 3.15
 
       - name: Provision CI environment file
         run: |
