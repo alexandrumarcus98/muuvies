@@ -21,6 +21,10 @@ Follow these conventions when modifying FastAPI routers, database models, or ext
 - Runtime storage uses `data/media_search.db` with `WAL` journal mode configured in [database.py](backend/app/database.py).
 - Library lookups read exclusively from local FTS5 tables (`library_mirror.py`) and in-memory SWR cache (`services/cache.py`: `search_cache`, `curator_cache`) so searches stay responsive even when external *arr APIs stall.
 - Keep `media-search` single-worker (`--workers 1`) unless `SearchMemoryCache`, rate limiters (`security.py`), and the AI cooldown circuit breaker are moved to a shared store.
+- **Database migrations (Alembic):**
+  - Schema changes go through Alembic (`alembic/`, `render_as_batch=True` for SQLite) rather than `Base.metadata.create_all()` or ad-hoc `ALTER TABLE` blocks.
+  - To add a migration: edit [models.py](backend/app/models.py), generate a revision against a clean dev DB with `uv run alembic revision --autogenerate -m "<summary>"`, review the generated `op.batch_alter_table(...)` ops in `alembic/versions/`, run `uv run alembic upgrade head && uv run alembic check`, and add/update a migration test in `tests/test_admin_users_and_migrations.py`.
+  - On startup, `init_db()` automatically stamps legacy databases missing `alembic_version` at the baseline revision (`70687e894ef0`) and upgrades to `head`.
 
 ## 4. Progressive AI Curator Cascade
 Implemented in [ai_assistant.py](backend/app/ai_assistant.py) and [search.py](backend/app/routers/search.py):

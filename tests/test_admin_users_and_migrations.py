@@ -1,20 +1,139 @@
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend.app.config import settings
-from backend.app.database import AsyncSessionLocal, engine, init_db
+from backend.app.database import BASELINE_REVISION, AsyncSessionLocal, _apply_alembic_migrations, engine, init_db
 from backend.app.main import app
-from backend.app.models import User
+from backend.app.models import Base, User
 from backend.app.security import create_session_token, hash_secret
 
 
 @pytest.mark.asyncio
-async def test_sqlite_migrations_set_user_version():
+async def test_alembic_migrations_set_version_on_init_db():
     await init_db()
     async with engine.connect() as conn:
-        ver = int((await conn.execute(text("PRAGMA user_version"))).scalar() or 0)
-        assert ver >= 1
+        ver = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar()
+        assert ver == BASELINE_REVISION
+
+
+@pytest.mark.asyncio
+async def test_alembic_upgrade_on_empty_database(tmp_path):
+    db_path = tmp_path / "empty.db"
+    test_engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
+    try:
+        async with test_engine.begin() as conn:
+            await conn.run_sync(_apply_alembic_migrations)
+
+        async with test_engine.connect() as conn:
+            ver = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar()
+            assert ver == BASELINE_REVISION
+
+            tables = {
+                row[0]
+                for row in (await conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))).fetchall()
+            }
+            assert {
+                "users",
+                "user_passkeys",
+                "audit_logs",
+                "grab_history",
+                "search_logs",
+                "encrypted_settings",
+                "playback_progress",
+                "library_items",
+                "library_items_fts",
+            }.issubset(tables)
+
+            # Verify FTS5 virtual table works on fresh Alembic-migrated DB
+            await conn.execute(
+                text(
+                    "INSERT INTO library_items (service, external_id, title, clean_title, updated_at) "
+                    "VALUES ('radarr', 1, 'Dune Part Two', 'duneparttwo', 1.0)"
+                )
+            )
+            await conn.execute(text("INSERT INTO library_items_fts(library_items_fts) VALUES('rebuild')"))
+            hits = (
+                await conn.execute(text("SELECT title FROM library_items_fts WHERE library_items_fts MATCH 'dune'"))
+            ).fetchall()
+            assert len(hits) == 1
+    finally:
+        await test_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_alembic_stamps_and_upgrades_legacy_database(tmp_path):
+    db_path = tmp_path / "legacy.db"
+    test_engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}")
+    try:
+        # Build DB via the legacy pre-Alembic path (create_all + raw FTS5, no alembic_version)
+        async with test_engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_grab_history_created_at ON grab_history (created_at DESC)")
+            )
+            await conn.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_search_logs_created_at ON search_logs (created_at DESC)")
+            )
+            await conn.execute(
+                text("CREATE INDEX IF NOT EXISTS ix_audit_logs_created_at ON audit_logs (created_at DESC)")
+            )
+            await conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS library_items (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        service TEXT NOT NULL,
+                        external_id INTEGER NOT NULL,
+                        title TEXT NOT NULL,
+                        clean_title TEXT NOT NULL,
+                        year INTEGER DEFAULT 0,
+                        has_file INTEGER DEFAULT 0,
+                        monitored INTEGER DEFAULT 1,
+                        file_path TEXT DEFAULT '',
+                        size_bytes BIGINT DEFAULT 0,
+                        updated_at REAL NOT NULL,
+                        UNIQUE(service, external_id)
+                    )
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS library_items_fts USING fts5(
+                        title,
+                        clean_title,
+                        service UNINDEXED,
+                        year UNINDEXED,
+                        has_file UNINDEXED,
+                        external_id UNINDEXED,
+                        content='library_items',
+                        content_rowid='id',
+                        tokenize='unicode61 remove_diacritics 2'
+                    )
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO users (username, email, password_hash, role, is_active, token_version, created_at) "
+                    "VALUES ('legacy_user', 'legacy@example.com', 'hash', 'user', 1, 1, CURRENT_TIMESTAMP)"
+                )
+            )
+
+        # Running startup migration must stamp baseline without dropping existing rows
+        async with test_engine.begin() as conn:
+            await conn.run_sync(_apply_alembic_migrations)
+
+        async with test_engine.connect() as conn:
+            ver = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar()
+            assert ver == BASELINE_REVISION
+            uname = (await conn.execute(text("SELECT username FROM users WHERE username = 'legacy_user'"))).scalar()
+            assert uname == "legacy_user"
+    finally:
+        await test_engine.dispose()
 
 
 @pytest.mark.asyncio

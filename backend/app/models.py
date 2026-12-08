@@ -114,7 +114,7 @@ class SearchLog(Base):
     parsed_filters = Column(Text, default="{}", nullable=False)  # JSON string of extracted filters
     ai_used = Column(Boolean, default=False, nullable=False)
     result_count = Column(Integer, default=0, nullable=False)
-    duration_ms = Column(Integer, nullable=True)
+    duration_ms = Column(Integer, index=True, nullable=True)
     indexer_timings = Column(Text, default="{}", nullable=False)
     timed_out_indexers = Column(Text, default="[]", nullable=False)
     created_at = Column(DateTime, default=utcnow, nullable=False)
