@@ -40,7 +40,7 @@ Follow these rules when changing components, styles, motion or the frontend buil
 
 ## Verification
 ```bash
-cd frontend && pnpm typecheck && pnpm build
+cd frontend && pnpm lint && pnpm typecheck && pnpm build && pnpm test
 .venv/bin/pytest -q
 ```
 Then preview with uvicorn on `127.0.0.1:8899` (temporary `DATA_DIR` and `DATABASE_URL`; FastAPI serves the build) or `pnpm dev` (Vite on `127.0.0.1:5173`, proxying `/api` to `127.0.0.1:8000`). Never run `docker compose up` in a dev checkout on the same host as production. Check desktop dark and light, mobile `390x844` (no horizontal overflow, zero page errors) and reduced motion.
