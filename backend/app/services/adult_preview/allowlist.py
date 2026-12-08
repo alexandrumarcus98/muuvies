@@ -83,12 +83,31 @@ def get_preview_privacy_hosts() -> tuple[str, ...]:
     return tuple(dict.fromkeys(h for h in hosts if h))
 
 
-def supports_poster_fallback(indexer: str | None) -> bool:
-    """Return True if the canonical preview indexer allows falling back to poster_url."""
+def is_auto_preview_indexer(indexer: str | None) -> bool:
+    """Return True if auto-tracker previews are enabled and indexer isn't explicitly configured."""
+    return (
+        bool(settings.ADULT_PREVIEW_AUTO_TRACKERS)
+        and bool((indexer or "").strip())
+        and canonical_preview_indexer(indexer) is None
+    )
+
+
+def resolve_effective_preview_indexer(indexer: str | None) -> str | None:
+    """Return canonical configured indexer name, or raw name when ADULT_PREVIEW_AUTO_TRACKERS is on."""
     canon = canonical_preview_indexer(indexer)
-    if canon is None:
-        return False
-    return bool(_get_preview_sources().get(canon, {}).get("poster_fallback", False))
+    if canon is not None:
+        return canon
+    if is_auto_preview_indexer(indexer):
+        return (indexer or "").strip()
+    return None
+
+
+def supports_poster_fallback(indexer: str | None) -> bool:
+    """Return True if the preview indexer allows falling back to poster_url."""
+    canon = canonical_preview_indexer(indexer)
+    if canon is not None:
+        return bool(_get_preview_sources().get(canon, {}).get("poster_fallback", False))
+    return is_auto_preview_indexer(indexer)
 
 
 MAX_PREVIEW_PAGE_BYTES = 2 * 1024 * 1024
@@ -249,15 +268,17 @@ def _extract_safe_http_host(url: str) -> str | None:
 
 
 def is_allowed_page_url(url: str, indexer: str) -> bool:
-    """Return True if url is HTTP(S) on the strict page host allowlist for indexer."""
+    """Return True if url is HTTP(S) on the page host allowlist (or auto-tracker public host)."""
     canon = canonical_preview_indexer(indexer)
-    if canon is None:
-        return False
-    host = _extract_safe_http_host(url)
-    if not host:
-        return False
-    allowed_hosts = _get_preview_sources().get(canon, {}).get("hosts") or frozenset()
-    return host in allowed_hosts
+    if canon is not None:
+        host = _extract_safe_http_host(url)
+        if not host:
+            return False
+        allowed_hosts = _get_preview_sources().get(canon, {}).get("hosts") or frozenset()
+        return host in allowed_hosts
+    if is_auto_preview_indexer(indexer):
+        return _is_public_auto_host(url)
+    return False
 
 
 def _is_host_in_allowlist(
@@ -276,14 +297,48 @@ def _is_host_in_allowlist(
     return any(host == base or host.endswith(f".{base}") for base in subdomain_hosts)
 
 
+_NON_PUBLIC_HOST_SUFFIXES = (
+    ".localhost",
+    ".local",
+    ".internal",
+    ".lan",
+    ".home",
+    ".arpa",
+    ".test",
+    ".invalid",
+)
+
+
+def _is_public_auto_host(url: str, *, exclude_source_hosts: bool = False) -> bool:
+    """Return True for non-local, multi-label public hostnames when auto-public-images is enabled."""
+    host = _extract_safe_http_host(url)
+    if not host or host == "localhost" or "." not in host:
+        return False
+    if any(host.endswith(suffix) for suffix in _NON_PUBLIC_HOST_SUFFIXES):
+        return False
+    if exclude_source_hosts:
+        for cfg in _get_preview_sources().values():
+            if host in (cfg.get("hosts") or frozenset()):
+                return False
+    return True
+
+
 def is_allowed_image_url(url: str) -> bool:
-    """Return True if url is HTTP(S) on an allowlisted image CDN host."""
-    return _is_host_in_allowlist(url, _get_image_exact_hosts(), _get_image_subdomain_hosts())
+    """Return True if url is HTTP(S) on an allowlisted (or auto-public) image CDN host."""
+    if _is_host_in_allowlist(url, _get_image_exact_hosts(), _get_image_subdomain_hosts()):
+        return True
+    if bool(settings.ADULT_PREVIEW_AUTO_PUBLIC_IMAGES):
+        return _is_public_auto_host(url)
+    return False
 
 
 def is_allowed_viewer_url(url: str) -> bool:
-    """Return True if url is HTTP(S) on an allowlisted image-viewer page host."""
-    return _is_host_in_allowlist(url, _get_viewer_exact_hosts(), _get_viewer_subdomain_hosts())
+    """Return True if url is HTTP(S) on an allowlisted (or auto-public) image-viewer page host."""
+    if _is_host_in_allowlist(url, _get_viewer_exact_hosts(), _get_viewer_subdomain_hosts()):
+        return True
+    if bool(settings.ADULT_PREVIEW_AUTO_PUBLIC_IMAGES):
+        return _is_public_auto_host(url, exclude_source_hosts=True)
+    return False
 
 
 def sniff_image_mime(data: bytes) -> str | None:

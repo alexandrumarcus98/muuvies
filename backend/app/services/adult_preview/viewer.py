@@ -6,10 +6,12 @@ import math
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
+from backend.app.config import settings
 from backend.app.services.adult_preview.allowlist import (
     MAX_PREVIEW_IMAGES,
     _get_viewer_exact_hosts,
     _get_viewer_subdomain_hosts,
+    _is_host_in_allowlist,
     is_allowed_image_url,
     is_allowed_viewer_url,
 )
@@ -94,12 +96,17 @@ def extract_viewer_page_urls(
     first_post_only: bool = False,
 ) -> list[str]:
     """Extract up to MAX_PREVIEW_IMAGES unique allowlisted viewer-page URLs from tracker HTML."""
-    if not _get_viewer_exact_hosts() and not _get_viewer_subdomain_hosts():
+    if (
+        not settings.ADULT_PREVIEW_AUTO_PUBLIC_IMAGES
+        and not _get_viewer_exact_hosts()
+        and not _get_viewer_subdomain_hosts()
+    ):
         return []
     parser = _ViewerLinkExtractor(first_post_only=first_post_only)
     parser.feed(html or "")
     parser.close()
 
+    page_host = (urlparse(page_url).hostname or "").rstrip(".").lower()
     raw_urls = parser.first_post_raw if (first_post_only and parser._post_state > 0) else parser.fallback_raw
     out: list[str] = []
     seen: set[str] = set()
@@ -111,6 +118,15 @@ def extract_viewer_page_urls(
         if resolved in seen:
             continue
         if not is_allowed_viewer_url(resolved):
+            continue
+        # When auto-public-images is enabled without explicit viewer host allowlists,
+        # skip same-origin tracker navigation links so they cannot crowd out external viewers.
+        resolved_host = (urlparse(resolved).hostname or "").rstrip(".").lower()
+        if (
+            page_host
+            and resolved_host == page_host
+            and not _is_host_in_allowlist(resolved, _get_viewer_exact_hosts(), _get_viewer_subdomain_hosts())
+        ):
             continue
         seen.add(resolved)
         out.append(resolved)

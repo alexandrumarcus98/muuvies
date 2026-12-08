@@ -1164,3 +1164,161 @@ async def test_fetch_bounded_enforces_overall_asyncio_deadline(monkeypatch):
         assert cancelled is True
     finally:
         await client.aclose()
+
+
+def test_auto_public_images_allows_public_hosts_and_blocks_internal_hosts(monkeypatch):
+    # Default False: unconfigured public hosts are rejected
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_PUBLIC_IMAGES", False)
+    assert ap_svc.is_allowed_image_url("https://cdn.brand-new-host.org/img/a.jpg") is False
+    assert ap_svc.is_allowed_viewer_url("https://viewer-new.org/i/123") is False
+
+    # Enabled True: public multi-label domains work without .env allowlist entries
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_PUBLIC_IMAGES", True)
+    assert ap_svc.is_allowed_image_url("https://cdn.brand-new-host.org/img/a.jpg") is True
+    assert ap_svc.is_allowed_viewer_url("https://viewer-new.org/i/123") is True
+
+    # Non-public / SSRF-risk host patterns remain blocked even with auto mode on
+    for bad in (
+        "http://localhost/a.jpg",
+        "https://sub.localhost/a.jpg",
+        "http://127.0.0.1/a.jpg",
+        "http://169.254.169.254/latest/meta-data",
+        "https://metadata.internal/a.jpg",
+        "https://nas.local/a.jpg",
+        "https://intranet/a.jpg",
+        "https://user:pass@cdn.brand-new-host.org/a.jpg",
+        "ftp://cdn.brand-new-host.org/a.jpg",
+    ):
+        assert ap_svc.is_allowed_image_url(bad) is False, f"Expected image blocked: {bad}"
+        assert ap_svc.is_allowed_viewer_url(bad) is False, f"Expected viewer blocked: {bad}"
+
+    # Tracker source hosts from ADULT_PREVIEW_SOURCES_JSON are not treated as generic viewer pages
+    assert ap_svc.is_allowed_viewer_url("https://forum-vault.example/forum/viewtopic.php?t=1") is False
+
+
+@pytest.mark.asyncio
+async def test_auto_public_images_resolves_unlisted_viewer_and_cdn_end_to_end(monkeypatch):
+    from backend.app.services import http_clients as hc
+
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_PUBLIC_IMAGES", True)
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "forum-vault.example":
+            return httpx.Response(
+                200,
+                text=(
+                    "<div class='post_body'>"
+                    "<var class='postImg' title='https://unlisted-thumb.org/t/1.jpg'></var>"
+                    "<a href='https://unlisted-viewer.org/v/abc'>"
+                    "<img src='https://unlisted-thumb.org/t/thumb_abc.jpg'>"
+                    "</a></div>"
+                ),
+            )
+        if request.url.host == "unlisted-viewer.org":
+            return httpx.Response(
+                200,
+                text="<html><head><meta property='og:image' content='https://unlisted-cdn.org/full/abc.jpg'></head></html>",
+            )
+        return httpx.Response(404)
+
+    mocked_client = hc._build_preview_client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(ap_svc, "get_preview_client", lambda: mocked_client)
+
+    try:
+        images = await ap_svc.resolve_preview_images(
+            indexer="ForumVault",
+            info_url="https://forum-vault.example/forum/viewtopic.php?t=999",
+            session_key="auto-public-test",
+        )
+        urls = [img["url"] for img in images]
+        assert "https://unlisted-thumb.org/t/1.jpg" in urls
+        assert "https://unlisted-cdn.org/full/abc.jpg" in urls
+    finally:
+        await mocked_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_auto_trackers_resolves_unconfigured_bbcode_and_poster_fallback(monkeypatch):
+    from backend.app.services import http_clients as hc
+
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_PUBLIC_IMAGES", True)
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_TRACKERS", True)
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+
+    # canonical_preview_indexer must remain strict so normal movie/TV indexers are never treated as adult.
+    assert ap_svc.canonical_preview_indexer("1337x") is None
+    assert ap_svc.is_allowed_page_url("https://unlisted-tracker.org/topic/1", "SomeUnlistedTracker") is True
+    assert ap_svc.is_allowed_page_url("http://127.0.0.1/topic/1", "SomeUnlistedTracker") is False
+    assert ap_svc.supports_poster_fallback("SomeUnlistedTracker") is True
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "unlisted-tracker.org":
+            if request.url.path == "/topic/hyphen":
+                return httpx.Response(
+                    200,
+                    text="<div class='post-body'><var class='postimg' title='https://unlisted-cdn.org/p/1.jpg'></var></div>",
+                )
+            return httpx.Response(
+                200,
+                text="<div class='post_body'><var class='postImg' title='https://unlisted-cdn.org/p/1.jpg'></var></div>",
+            )
+        if request.url.host == "login-wall-tracker.org":
+            return httpx.Response(200, text="<div class='post_body'>Log in to see images</div>")
+        return httpx.Response(502)
+
+    mocked_client = hc._build_preview_client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(ap_svc, "get_preview_client", lambda: mocked_client)
+
+    try:
+        imgs = await ap_svc.resolve_preview_images(
+            indexer="SomeUnlistedTracker",
+            info_url="https://unlisted-tracker.org/topic/1",
+            session_key="auto-tracker-test",
+        )
+        assert [i["url"] for i in imgs] == ["https://unlisted-cdn.org/p/1.jpg"]
+
+        # Private tracker whose info_url fails -> falls back to poster_url automatically
+        fallback_imgs = await ap_svc.resolve_preview_images(
+            indexer="PrivateAdultTracker",
+            info_url="https://private-adult-tracker.org/details/42",
+            poster_url="https://unlisted-cdn.org/poster/42.jpg",
+            session_key="auto-tracker-test",
+        )
+        assert [i["url"] for i in fallback_imgs] == ["https://unlisted-cdn.org/poster/42.jpg"]
+
+        # Lowercase post-body / postimg BBCode forms work for unconfigured trackers
+        hyphen_imgs = await ap_svc.resolve_preview_images(
+            indexer="HyphenBBCodeTracker",
+            info_url="https://unlisted-tracker.org/topic/hyphen",
+            session_key="auto-tracker-test",
+        )
+        assert [i["url"] for i in hyphen_imgs] == ["https://unlisted-cdn.org/p/1.jpg"]
+
+        # Empty HTTP 200 login-wall BBCode page falls back to poster_url
+        login_wall_imgs = await ap_svc.resolve_preview_images(
+            indexer="LoginWallTracker",
+            info_url="https://login-wall-tracker.org/topic/99",
+            poster_url="https://unlisted-cdn.org/poster/99.jpg",
+            session_key="auto-tracker-test",
+        )
+        assert [i["url"] for i in login_wall_imgs] == ["https://unlisted-cdn.org/poster/99.jpg"]
+
+        # Same-origin navigation links on unconfigured tracker pages do not crowd out external viewers
+        nav_html = (
+            "".join(
+                f"<a href='https://unlisted-tracker.org/nav/{i}'><img src='https://unlisted-tracker.org/icon/{i}.gif'></a>"
+                for i in range(6)
+            )
+            + "<a href='https://external-viewer.org/v/77'><img src='https://external-viewer.org/t/77.jpg'></a>"
+        )
+        viewer_urls = ap_svc.extract_viewer_page_urls(nav_html, "https://unlisted-tracker.org/topic/1")
+        assert viewer_urls == ["https://external-viewer.org/v/77"]
+    finally:
+        await mocked_client.aclose()
