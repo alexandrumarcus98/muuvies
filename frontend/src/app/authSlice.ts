@@ -10,6 +10,7 @@ import type { AuthActionResponse, AuthConfigResponse, AuthMeResponse } from '@/t
 export const DEFAULT_AUTH_CONFIG: AuthConfigResponse = {
   allow_registration: false,
   invite_required: false,
+  require_email_verification: false,
   vault_timeout_minutes: 15,
 };
 

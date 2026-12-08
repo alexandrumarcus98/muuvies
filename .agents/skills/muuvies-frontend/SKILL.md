@@ -11,7 +11,7 @@ Follow these rules when changing components, styles, motion or the frontend buil
 - **Source lives only in `frontend/src/`** (`package.json`, `vite.config.ts` and `index.html` sit in `frontend/`):
   - `App.tsx`: `/api/auth/me` check, theme (`html.dark`, `localStorage` `theme`), lazy routes for `LandingPage`, `AuthPage` (login, register, reset, passkeys) and `WorkspaceShell`.
   - Views: `SearchView`, `IdleLibraryView`, `DownloadsView`, `MaintenanceView`, `AdminView`, `TheaterModal` (player), `VaultPasskeyModals`.
-  - Shared: `components/Modal.tsx` (every dialog; also exports `useBackdropDismiss` and `useDialogEnter`), `components/LoadingBar.tsx`, `lib/api.ts` (`apiFetch`, `ApiError`), `types/api.ts`.
+  - Shared: `components/Modal.tsx` (every dialog; also exports `useBackdropDismiss` and `useDialogEnter`), `components/LoadingBar.tsx`, `lib/api.ts` (`apiFetch`, `ApiError`), `types/api.gen.ts` (generated from `frontend/openapi.json` via `backend/scripts/export_openapi.py` + `pnpm gen:api`), `types/api.ts` (re-exports generated schemas plus non-OpenAPI types).
   - Landing: `components/corridor/` (3D Z-axis corridor hero & diorama showcase).
   - Styles: `styles/tokens.css` (tokens, `@font-face`, `bp-*` classes), `styles/motion.css`, `styles/workspace.css`, `components/corridor/corridor.css`.
   - Motion: `motion/gsap.ts`, `motion/useSmoothScroll.ts`, `motion/useStaggerIn.ts`.

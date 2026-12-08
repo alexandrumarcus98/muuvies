@@ -1,40 +1,43 @@
+import type { components } from './api.gen';
+
 export type ThemeMode = 'dark' | 'light';
 export type WorkspaceTab = 'search' | 'downloads' | 'maintenance' | 'admin' | 'settings';
 
-export interface AdminUserItem {
-  id: number;
-  username: string;
-  email: string;
-  role: 'admin' | 'user' | string;
-  is_active: boolean;
-  email_verified: boolean;
-  passkey_count: number;
-  token_version: number;
-  created_at: string;
-}
+export type AdminUserItem = components['schemas']['AdminUserItem'];
+export type AdminUsersResponse = components['schemas']['AdminUsersResponse'];
+export type AdminUserUpdateRequest = Partial<components['schemas']['AdminUserUpdateRequest']>;
 
-export interface AdminUsersResponse {
-  users: AdminUserItem[];
-}
+export type AuthConfigResponse = components['schemas']['AuthConfigResponse'];
+export type PasskeyItem = components['schemas']['PasskeyInfo'];
 
-export interface AdminUserUpdateRequest {
-  role?: 'admin' | 'user';
-  is_active?: boolean;
-  revoke_sessions?: boolean;
-}
+export type SuggestionItem = components['schemas']['SearchSuggestionItem'];
+export type QualityBadge = components['schemas']['QualityBadge'];
+export type SearchResultItem = components['schemas']['SearchResultItem'] & {
+  is_adult?: boolean;
+};
+export type AiRankingInfo = components['schemas']['SmartRankingSummary'];
+export type SearchResponse = components['schemas']['SearchResponse'];
 
+export type PreviewImageItem = components['schemas']['AdultPreviewImage'] & {
+  width?: number;
+  height?: number;
+};
+export type PreviewResponse = components['schemas']['AdultPreviewResponse'];
+
+export type QueueTorrentItem = components['schemas']['TorrentQueueItem'];
+export type ServiceHealthItem = components['schemas']['ServiceStatus'];
+export type TelemetryResponse = components['schemas']['TelemetryResponse'];
+export type GrabHistoryItem = components['schemas']['GrabHistoryItem'];
+export type PlaybackProgressItem = components['schemas']['PlaybackProgressResponse'];
+export type VaultStatusResponse = components['schemas']['VaultStatusResponse'];
+
+// Endpoints without FastAPI response_model schemas yet:
 export interface AuthMeResponse {
   authenticated: boolean;
   username?: string;
   email?: string;
   role?: 'user' | 'admin' | string;
   vault_unlocked?: boolean;
-}
-
-export interface AuthConfigResponse {
-  allow_registration: boolean;
-  invite_required: boolean;
-  vault_timeout_minutes: number;
 }
 
 export interface AuthActionResponse {
@@ -46,80 +49,6 @@ export interface AuthActionResponse {
   message?: string;
   detail?: string;
   code?: string;
-}
-
-export interface PasskeyItem {
-  id: number;
-  device_name: string;
-  created_at?: string;
-  last_used_at?: string | null;
-}
-
-export interface SuggestionItem {
-  title: string;
-  year?: string | number;
-  res?: string;
-  category?: string;
-  source?: string;
-}
-
-export interface QualityBadge {
-  label: string;
-  color?: string;
-}
-
-export interface SearchResultItem {
-  is_adult?: boolean;
-  guid: string;
-  title: string;
-  size?: number;
-  size_formatted?: string;
-  seeders?: number;
-  leechers?: number;
-  indexer?: string;
-  category?: string;
-  sources?: string[];
-  muuvies_score?: number;
-  quality_score?: number;
-  /** QualityBadge from the backend ({label, color}); plain strings tolerated. */
-  badges?: Array<QualityBadge | string>;
-  in_library?: boolean;
-  library_item_id?: string | number | null;
-  already_grabbed?: boolean;
-  can_grab?: boolean;
-  download_url?: string | null;
-  magnet_url?: string | null;
-  info_hash?: string | null;
-  preview_token?: string | null;
-  res?: string;
-}
-
-export interface AiRankingInfo {
-  recommended_guid?: string | null;
-  recommendation_reason?: string | null;
-}
-
-export interface SearchResponse {
-  results: SearchResultItem[];
-  page: number;
-  total_pages: number;
-  total_found: number;
-  query: string;
-  category: string;
-  format_filter?: string;
-  ai_ranking?: AiRankingInfo | null;
-}
-
-export interface PreviewImageItem {
-  id: string;
-  role?: 'cover' | 'shot' | string;
-  width?: number;
-  height?: number;
-}
-
-export interface PreviewResponse {
-  images: PreviewImageItem[];
-  source?: string;
 }
 
 export interface MediaPreviewInfo {
@@ -138,38 +67,6 @@ export interface MediaPreviewResponse {
   preview: MediaPreviewInfo | null;
 }
 
-export interface QueueTorrentItem {
-  hash: string;
-  name: string;
-  state: string;
-  progress: number;
-  size_formatted?: string;
-  dlspeed_formatted?: string;
-  upspeed_formatted?: string;
-  eta_formatted?: string;
-  ratio?: number;
-  category?: string;
-  /** Sequential download + first/last pieces first: watchable while downloading. */
-  streaming?: boolean;
-}
-
-export interface ServiceHealthItem {
-  name: string;
-  connected: boolean;
-  detail?: string;
-}
-
-export interface TelemetryResponse {
-  services: ServiceHealthItem[];
-  download_speed_formatted: string;
-  upload_speed_formatted: string;
-  free_disk_space_formatted: string;
-  seedbox_host?: string;
-  jellyfin_web_url?: string | null;
-  active_torrents_count: number;
-  vault_unlocked: boolean;
-}
-
 export interface LibraryItem {
   id: string | number;
   title: string;
@@ -186,15 +83,6 @@ export interface LibraryResponse {
   total_movies: number;
   total_shows: number;
   total_adult: number;
-}
-
-export interface GrabHistoryItem {
-  id?: number;
-  title: string;
-  category?: string;
-  indexer?: string;
-  target?: string;
-  created_at?: string;
 }
 
 export interface StreamManifestResponse {
@@ -220,45 +108,22 @@ export interface StreamManifestResponse {
   playable_progress?: number | null;
 }
 
-export interface AdminUserItem {
-  id: number;
-  username: string;
-  email: string;
-  role: 'admin' | 'user' | string;
-  is_active: boolean;
-  email_verified: boolean;
-  passkey_count: number;
-  token_version: number;
-  created_at: string;
-}
-
-export interface AdminUsersResponse {
-  users: AdminUserItem[];
-}
-
-export interface PlaybackProgressItem {
-  item_id: string;
-  title: string;
-  position_seconds: number;
-  duration_seconds: number;
-  completed?: boolean;
-  progress_pct?: number;
-}
-
 export interface MaintenanceReport {
   disk_free_formatted?: string;
   low_disk_space?: boolean;
   stalled_torrents?: Array<{ hash: string; name: string; state?: string; age_hours?: number }>;
-  arr_warnings?: Array<{ service: string; queue_id?: number; title: string; message?: string; media_id?: number; episode_ids?: number[] }>;
+  arr_warnings?: Array<{
+    service: string;
+    queue_id?: number;
+    title: string;
+    message?: string;
+    media_id?: number;
+    episode_ids?: number[];
+  }>;
   indexer_issues?: Array<{ name: string; message?: string }>;
   duplicates?: Array<{ title: string; count: number }>;
   heavy_files?: Array<{ name: string; size_formatted?: string }>;
   reclaimable_gb?: number;
   seeding_locked_gb?: number;
   issue_count: number;
-}
-
-export interface VaultStatusResponse {
-  unlocked: boolean;
-  expires_in_seconds: number;
 }

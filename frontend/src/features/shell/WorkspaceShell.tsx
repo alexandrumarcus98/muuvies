@@ -328,7 +328,7 @@ export default function WorkspaceShell({
               <span>All services up</span>
             ) : (
               offlineServices.map((svc) => (
-                <span key={svc.name} className="bp-accent" title={svc.detail || 'Offline'}>
+                <span key={svc.name} className="bp-accent" title={svc.status_code ? `HTTP ${svc.status_code}` : 'Offline'}>
                   {svc.name} offline
                 </span>
               ))

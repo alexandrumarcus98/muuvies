@@ -308,7 +308,11 @@ export default function MaintenanceView({
                 <div key={svc.name} className="ws-maint-item">
                   <div className="ws-maint-item-main">
                     <p className="ws-maint-item-title">{svc.name}</p>
-                    {svc.detail ? <p className="ws-maint-item-sub">{svc.detail}</p> : null}
+                    {svc.latency_ms != null ? (
+                      <p className="ws-maint-item-sub">
+                        {svc.latency_ms} ms{svc.version ? ` · v${svc.version}` : ''}
+                      </p>
+                    ) : null}
                   </div>
                   <span className={`ws-detail-badge${svc.connected ? ' is-ok' : ' is-accent'}`}>
                     {svc.connected ? 'Healthy' : 'Offline'}
