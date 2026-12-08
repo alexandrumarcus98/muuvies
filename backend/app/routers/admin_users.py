@@ -6,13 +6,20 @@ from typing import Literal
 
 from fastapi import Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.database import get_db
-from backend.app.models import AuditLog, User, UserPasskey
+from backend.app.models import User
 from backend.app.routers._access import admin_router
 from backend.app.security import require_admin, set_user_token_version
+from backend.app.services.auth_db import (
+    commit_and_refresh_user,
+    count_other_active_admins,
+    count_user_passkeys,
+    get_user_by_id,
+    list_users_with_passkey_counts,
+    record_audit_event,
+)
 
 router = admin_router(prefix="/api/admin", tags=["Admin Users"])
 
@@ -59,11 +66,7 @@ async def list_users(
     db: AsyncSession = Depends(get_db),
 ):
     """Return all user accounts and passkey counts without sensitive hashes or tokens."""
-    users = (await db.execute(select(User).order_by(User.id.asc()))).scalars().all()
-    pk_rows = (
-        await db.execute(select(UserPasskey.user_id, func.count(UserPasskey.id)).group_by(UserPasskey.user_id))
-    ).all()
-    pk_counts = {int(uid): int(cnt) for uid, cnt in pk_rows}
+    users, pk_counts = await list_users_with_passkey_counts(db)
     return AdminUsersResponse(users=[_serialize_user(u, pk_counts.get(int(u.id), 0)) for u in users])
 
 
@@ -75,7 +78,7 @@ async def update_user_admin(
     db: AsyncSession = Depends(get_db),
 ):
     """Update a user's role/active state or increment token_version to revoke active sessions."""
-    target = (await db.execute(select(User).where(User.id == user_id))).scalars().first()
+    target = await get_user_by_id(db, user_id)
     if not target:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
@@ -92,16 +95,8 @@ async def update_user_admin(
     was_active_admin = bool(target.is_active) and (target.role == "admin")
     will_be_active_admin = bool(next_active) and (next_role == "admin")
     if was_active_admin and not will_be_active_admin:
-        other_admins = (
-            await db.execute(
-                select(func.count(User.id)).where(
-                    User.id != target.id,
-                    User.role == "admin",
-                    User.is_active.is_(True),
-                )
-            )
-        ).scalar_one()
-        if int(other_admins or 0) < 1:
+        other_admins = await count_other_active_admins(db, int(target.id))
+        if other_admins < 1:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Cannot remove or deactivate the last active administrator.",
@@ -121,18 +116,14 @@ async def update_user_admin(
         changes.append(f"token_version={target.token_version}")
 
     if changes:
-        db.add(
-            AuditLog(
-                user_id=target.id,
-                username=actor_username or target.username,
-                event="admin_user_updated",
-                detail=f"target={target.username} " + " ".join(changes),
-            )
+        await record_audit_event(
+            db,
+            user=target,
+            username=actor_username or target.username,
+            event="admin_user_updated",
+            detail=f"target={target.username} " + " ".join(changes),
         )
-        await db.commit()
-        await db.refresh(target)
+        await commit_and_refresh_user(db, target)
 
-    pk_count = (
-        await db.execute(select(func.count(UserPasskey.id)).where(UserPasskey.user_id == target.id))
-    ).scalar_one()
-    return _serialize_user(target, int(pk_count or 0))
+    pk_count = await count_user_passkeys(db, target.id)
+    return _serialize_user(target, pk_count)

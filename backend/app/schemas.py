@@ -315,6 +315,16 @@ class ServiceStatus(BaseModel):
     protected_by_vault: bool = False
 
 
+class BackgroundLoopStatus(BaseModel):
+    name: str
+    running: bool = False
+    last_success_at: str | None = None
+    last_error_at: str | None = None
+    last_error: str | None = None
+    restart_count: int = 0
+    consecutive_failures: int = 0
+
+
 class TelemetryResponse(BaseModel):
     services: list[ServiceStatus]
     download_speed_bps: int
@@ -328,6 +338,7 @@ class TelemetryResponse(BaseModel):
     jellyfin_web_url: str = ""
     vault_unlocked: bool
     active_torrents_count: int
+    background_loops: dict[str, BackgroundLoopStatus] = Field(default_factory=dict)
 
 
 # Settings
@@ -379,3 +390,95 @@ class PlaybackProgressResponse(BaseModel):
     progress_pct: float = 0.0
     completed: bool = False
     updated_at: datetime | None = None
+
+
+class PlaybackProgressListResponse(BaseModel):
+    items: list[PlaybackProgressResponse]
+
+
+class HealthCheckResponse(BaseModel):
+    status: str
+    db_ok: bool
+    service: str
+
+
+class StatusMessageResponse(BaseModel):
+    status: str
+    message: str
+
+
+class SuccessMessageResponse(BaseModel):
+    success: bool
+    message: str
+
+
+class AuthMeResponse(BaseModel):
+    authenticated: bool
+    username: str
+    email: str
+    role: str
+    vault_unlocked: bool
+
+
+class PasskeyDeleteResponse(BaseModel):
+    success: bool
+    deleted_id: int
+
+
+class SettingsUpdateResponse(BaseModel):
+    success: bool
+    updated: list[str]
+
+
+class QueueActionResponse(BaseModel):
+    success: bool
+    action: str
+    count: int
+
+
+class LibraryOverviewResponse(BaseModel):
+    model_config = {"extra": "allow"}
+
+    movies: list[dict[str, Any]] = Field(default_factory=list)
+    shows: list[dict[str, Any]] = Field(default_factory=list)
+    adult: list[dict[str, Any]] = Field(default_factory=list)
+    total_movies: int = 0
+    total_shows: int = 0
+    total_adult: int = 0
+
+
+class SearchLogItem(BaseModel):
+    id: int
+    query: str
+    category: str
+    result_count: int
+    ai_used: bool
+    created_at: datetime
+
+
+class QbStreamModeResponse(BaseModel):
+    hash: str
+    streaming: bool
+    progress: float
+
+
+class StreamManifestResponse(BaseModel):
+    item_id: str
+    title: str
+    resolution: str
+    hdr_format: str | None = None
+    dv_profile_notice: bool = False
+    hls_configured: bool = False
+    hls_url: str | None = None
+    direct_url: str
+    vlc_url: str | None = None
+    mpv_url: str | None = None
+    infuse_url: str | None = None
+    mpv_command: str | None = None
+    resume_seconds: float = 0.0
+    duration_seconds: float = 0.0
+    is_adult: bool = False
+    downloading: bool = False
+    streaming_mode: bool = False
+    download_progress: float | None = None
+    playable_progress: float | None = None

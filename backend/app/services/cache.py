@@ -210,17 +210,19 @@ async def prewarm_popular_catalogue(limit: int = 15) -> int:
     return warmed
 
 
+async def _run_catalogue_prewarm_step(top_n: int = 15) -> None:
+    warmed = await prewarm_popular_catalogue(limit=top_n)
+    if warmed:
+        logger.info("Pre-warmed %d top catalogue entries in search cache", warmed)
+
+
 async def run_catalogue_prewarm_loop(interval_seconds: int = 3600, top_n: int = 15) -> None:
     """Hourly background pre-warmer for top 15 POPULAR_MEDIA_CATALOGUE entries."""
-    # Give startup sync a few seconds before initial prewarm
-    await asyncio.sleep(5)
-    while True:
-        try:
-            warmed = await prewarm_popular_catalogue(limit=top_n)
-            if warmed:
-                logger.info("Pre-warmed %d top catalogue entries in search cache", warmed)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.warning("Catalogue pre-warmer loop error: %s", exc)
-        await asyncio.sleep(interval_seconds)
+    from backend.app.services.loop_supervisor import supervise_loop
+
+    await supervise_loop(
+        "catalogue_prewarm",
+        lambda: _run_catalogue_prewarm_step(top_n=top_n),
+        interval_seconds=interval_seconds,
+        initial_delay_seconds=5.0,
+    )

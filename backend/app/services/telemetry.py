@@ -11,6 +11,7 @@ from backend.app.services.arr_client import (
 )
 from backend.app.services.cache import telemetry_cache
 from backend.app.services.cross_seed import cross_seed_client
+from backend.app.services.loop_supervisor import get_loop_statuses
 from backend.app.services.prowlarr import prowlarr_client
 from backend.app.services.qbittorrent import (
     format_bytes,
@@ -146,6 +147,7 @@ async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: boo
         ),
         vault_unlocked=vault_unlocked,
         active_torrents_count=len(active_queue),
+        background_loops=get_loop_statuses(include_error_details=vault_unlocked),
     )
 
 

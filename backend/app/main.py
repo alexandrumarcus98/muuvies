@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.config import settings
 from backend.app.database import AsyncSessionLocal, get_db, init_db
 from backend.app.middleware.api_guard import APIGuardMiddleware
+from backend.app.middleware.request_id import RequestIDMiddleware
 from backend.app.models import EncryptedSetting, User
-from backend.app.observability import init_sentry
+from backend.app.observability import configure_structured_logging, init_sentry
 from backend.app.routers import (
     admin_users,
     adult_preview,
@@ -35,6 +36,7 @@ from backend.app.routers import (
 from backend.app.routers import (
     settings as settings_router,
 )
+from backend.app.schemas import HealthCheckResponse
 from backend.app.security import (
     decode_session_token,
     decrypt_text,
@@ -156,6 +158,8 @@ async def lifespan(app: FastAPI):
         await close_http_clients()
 
 
+configure_structured_logging()
+
 app = FastAPI(
     title="Unified Media Search & Seedbox Control Plane",
     description="Gemini-powered release assistant, unified search, and seedbox control plane.",
@@ -164,6 +168,7 @@ app = FastAPI(
     redoc_url="/redoc" if settings.DEBUG else None,
     openapi_url="/openapi.json" if settings.DEBUG else None,
     lifespan=lifespan,
+    generate_unique_id_function=lambda route: route.name,
 )
 
 # CORS (restrictive HTTPS origins in production; localhost/HTTP only when DEBUG is enabled)
@@ -189,6 +194,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+app.add_middleware(RequestIDMiddleware)
 
 # Register API Routers
 app.include_router(auth.router)
@@ -210,7 +216,7 @@ app.include_router(settings_router.router)
 app.include_router(admin_users.router)
 
 
-@app.get("/api/health", tags=["System"])
+@app.get("/api/health", tags=["System"], response_model=HealthCheckResponse)
 async def health_check():
     """Public, unauthenticated liveness probe (Docker HEALTHCHECK, scripts/deploy.sh,
     scripts/verify_domain.sh). Keep it minimal: never add hostnames, usernames, model

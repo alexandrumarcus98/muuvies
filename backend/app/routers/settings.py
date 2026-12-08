@@ -1,17 +1,21 @@
 from fastapi import Depends
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import settings
 from backend.app.database import get_db
-from backend.app.models import EncryptedSetting, User
 from backend.app.observability import init_sentry
 from backend.app.routers._access import admin_router
-from backend.app.schemas import SettingsResponse, SettingsUpdateRequest
-from backend.app.security import (
-    encrypt_text,
-    hash_secret,
-    require_admin,
+from backend.app.schemas import (
+    SettingsResponse,
+    SettingsUpdateRequest,
+    SettingsUpdateResponse,
+)
+from backend.app.security import hash_secret, require_admin
+from backend.app.services.auth_db import (
+    delete_encrypted_setting,
+    get_user_by_username,
+    list_encrypted_setting_keys,
+    save_encrypted_setting,
 )
 from backend.app.services.prowlarr import prowlarr_client
 from backend.app.services.qbittorrent import qb_client
@@ -24,10 +28,7 @@ async def get_settings_status(
     session: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    # Fetch runtime overrides from encrypted_settings
-    stmt = select(EncryptedSetting)
-    res = await db.execute(stmt)
-    overrides = {s.key: True for s in res.scalars().all()}
+    overrides = await list_encrypted_setting_keys(db)
 
     return SettingsResponse(
         ai_provider=settings.AI_PROVIDER,
@@ -48,7 +49,7 @@ async def get_settings_status(
     )
 
 
-@router.post("")
+@router.post("", response_model=SettingsUpdateResponse)
 async def update_settings(
     payload: SettingsUpdateRequest,
     session: dict = Depends(require_admin),
@@ -57,12 +58,7 @@ async def update_settings(
     updated = []
 
     async def save_override(key: str, val: str):
-        enc = encrypt_text(val)
-        existing = await db.get(EncryptedSetting, key)
-        if existing:
-            existing.encrypted_value = enc
-        else:
-            db.add(EncryptedSetting(key=key, encrypted_value=enc))
+        await save_encrypted_setting(db, key, val)
         updated.append(key)
 
     if payload.gemini_api_key:
@@ -107,9 +103,7 @@ async def update_settings(
         clean_pin = payload.vault_pin.strip()
         await save_override("vault_pin", clean_pin)
         username = session.get("sub", settings.ADMIN_USERNAME)
-        stmt = select(User).where(User.username == username)
-        res = await db.execute(stmt)
-        user = res.scalars().first()
+        user = await get_user_by_username(db, username)
         if user:
             user.vault_pin_hash = hash_secret(clean_pin)
         settings.VAULT_PIN = clean_pin
@@ -121,9 +115,7 @@ async def update_settings(
             settings.SENTRY_DSN = cleaned_dsn
             init_sentry(cleaned_dsn)
         else:
-            existing_dsn = await db.get(EncryptedSetting, "sentry_dsn")
-            if existing_dsn:
-                await db.delete(existing_dsn)
+            await delete_encrypted_setting(db, "sentry_dsn")
             settings.SENTRY_DSN = ""
             updated.append("sentry_dsn")
 

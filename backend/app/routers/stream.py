@@ -9,22 +9,28 @@ from urllib.parse import parse_qsl, quote, urlencode
 import httpx
 from fastapi import Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.ai_assistant import parse_release_attributes
 from backend.app.config import settings
 from backend.app.database import get_db
-from backend.app.models import PlaybackProgress, utcnow
+from backend.app.models import PlaybackProgress
 from backend.app.routers._access import public_router, user_router
 from backend.app.routers.auth import _require_active_db_user
-from backend.app.schemas import PlaybackProgressResponse, PlaybackProgressUpdate
+from backend.app.schemas import (
+    PlaybackProgressListResponse,
+    PlaybackProgressResponse,
+    PlaybackProgressUpdate,
+    QbStreamModeResponse,
+    StreamManifestResponse,
+)
 from backend.app.security import (
     check_vault_unlocked,
     get_current_session,
     get_current_user_optional,
     is_trusted_proxy_ip,
 )
+from backend.app.services import media_db
 from backend.app.services.http_clients import get_search_client
 from backend.app.services.qbittorrent import qb_client
 from backend.app.services.streaming import (
@@ -272,7 +278,7 @@ async def _clamp_to_downloaded(qb_hash: str, range_hdr: str | None) -> tuple | N
             return window["path"], range_hdr
 
 
-@_user_router.post("/qb/{torrent_hash}/stream-mode")
+@_user_router.post("/qb/{torrent_hash}/stream-mode", response_model=QbStreamModeResponse)
 async def enable_qb_stream_mode(
     torrent_hash: str,
     session: dict = Depends(get_current_session),
@@ -294,7 +300,7 @@ async def enable_qb_stream_mode(
     }
 
 
-@_user_router.get("/{item_id}/manifest")
+@_user_router.get("/{item_id}/manifest", response_model=StreamManifestResponse)
 async def get_stream_manifest(
     item_id: str,
     request: Request,
@@ -345,18 +351,7 @@ async def get_stream_manifest(
     duration_seconds = 0.0
     try:
         user = await _require_active_db_user(session, db)
-        prog_row = (
-            (
-                await db.execute(
-                    select(PlaybackProgress).where(
-                        PlaybackProgress.user_id == user.id,
-                        PlaybackProgress.item_id == media["id"],
-                    )
-                )
-            )
-            .scalars()
-            .first()
-        )
+        prog_row = await media_db.get_resume_progress_row(db, user_id=user.id, item_id=media["id"])
         if prog_row:
             resume_seconds = round(float(prog_row.position_seconds or 0.0), 2)
             duration_seconds = round(float(prog_row.duration_seconds or 0.0), 2)
@@ -401,7 +396,7 @@ async def get_stream_manifest(
     }
 
 
-@playback_router.get("/progress")
+@playback_router.get("/progress", response_model=PlaybackProgressResponse | PlaybackProgressListResponse)
 async def get_playback_progress(
     item_id: str | None = Query(None),
     session: dict = Depends(get_current_session),
@@ -415,34 +410,12 @@ async def get_playback_progress(
         clean_id = item_id.strip()
         if not vault_unlocked and await _hidden_while_locked(clean_id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playback entry not found")
-        row = (
-            (
-                await db.execute(
-                    select(PlaybackProgress).where(
-                        PlaybackProgress.user_id == user.id,
-                        PlaybackProgress.item_id == clean_id,
-                    )
-                )
-            )
-            .scalars()
-            .first()
-        )
+        row = await media_db.get_resume_progress_row(db, user_id=user.id, item_id=clean_id)
         if not row:
             return PlaybackProgressResponse(item_id=clean_id)
         return _serialize_progress(row)
 
-    rows = list(
-        (
-            await db.execute(
-                select(PlaybackProgress)
-                .where(PlaybackProgress.user_id == user.id)
-                .order_by(PlaybackProgress.updated_at.desc())
-                .limit(50)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    rows = await media_db.list_playback_progress_rows(db, user_id=user.id, limit=50)
     safe_qb: set | None = None
     if not vault_unlocked and any((r.item_id or "").lower().startswith("qb:") for r in rows):
         safe_qb = await _safe_qb_hashes()
@@ -470,41 +443,15 @@ async def save_playback_progress(
     dur = max(0.0, float(body.duration_seconds))
     completed = bool(dur > 0 and (pos / dur) >= 0.92)
 
-    row = (
-        (
-            await db.execute(
-                select(PlaybackProgress).where(
-                    PlaybackProgress.user_id == user.id,
-                    PlaybackProgress.item_id == clean_id,
-                )
-            )
-        )
-        .scalars()
-        .first()
+    row = await media_db.upsert_playback_progress_row(
+        db,
+        user_id=user.id,
+        item_id=clean_id,
+        title=(body.title or "").strip()[:512],
+        position_seconds=pos,
+        duration_seconds=dur,
+        completed=completed,
     )
-
-    if row is None:
-        row = PlaybackProgress(
-            user_id=user.id,
-            item_id=clean_id,
-            title=(body.title or "").strip()[:512],
-            position_seconds=pos,
-            duration_seconds=dur,
-            completed=completed,
-            updated_at=utcnow(),
-        )
-        db.add(row)
-    else:
-        if body.title:
-            row.title = body.title.strip()[:512]
-        row.position_seconds = pos
-        if dur > 0:
-            row.duration_seconds = dur
-        row.completed = completed
-        row.updated_at = utcnow()
-
-    await db.commit()
-    await db.refresh(row)
     return _serialize_progress(row)
 
 

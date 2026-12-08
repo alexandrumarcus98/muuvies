@@ -9,16 +9,15 @@ from typing import Any
 
 import sentry_sdk
 from fastapi import BackgroundTasks, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.ai_assistant import ai_assistant, is_adult_item
-from backend.app.database import AsyncSessionLocal, get_db
-from backend.app.models import GrabHistory, SearchLog
+from backend.app.database import get_db
 from backend.app.routers._access import user_router
 from backend.app.schemas import (
     CuratorRequest,
     CuratorResponse,
+    SearchLogItem,
     SearchRequest,
     SearchResponse,
     SearchResultItem,
@@ -27,6 +26,7 @@ from backend.app.schemas import (
     SmartRankingSummary,
 )
 from backend.app.security import check_vault_unlocked, get_current_session
+from backend.app.services import media_db
 from backend.app.services.adult_preview import (
     canonical_preview_indexer,
     is_allowed_image_url,
@@ -96,27 +96,16 @@ async def _record_search_log(
     ``vault_scoped``: the search ran with the vault open, so its text may be
     adult even under "All". Such rows are never suggested to a locked session.
     """
-    try:
-        async with AsyncSessionLocal() as session:
-            log_entry = SearchLog(
-                query=query,
-                category=category,
-                parsed_filters=json.dumps({"ai_smart_search": ai_smart_search, "vault": bool(vault_scoped)}),
-                ai_used=ai_used,
-                result_count=result_count,
-                duration_ms=duration_ms,
-                indexer_timings=json.dumps(indexer_timings or {}),
-                timed_out_indexers=json.dumps(timed_out_indexers or []),
-            )
-            session.add(log_entry)
-            await session.commit()
-    except Exception as exc:
-        logging.getLogger("muuvies.search").debug("Search log write skipped: %s", exc)
-
-
-def _not_vault_scoped():
-    """SQL filter: drop search logs written while the vault was open."""
-    return ~SearchLog.parsed_filters.like('%"vault": true%')
+    await media_db.write_search_log_bg(
+        query=query,
+        category=category,
+        parsed_filters=json.dumps({"ai_smart_search": ai_smart_search, "vault": bool(vault_scoped)}),
+        ai_used=ai_used,
+        result_count=result_count,
+        duration_ms=duration_ms,
+        indexer_timings=indexer_timings,
+        timed_out_indexers=timed_out_indexers,
+    )
 
 
 def _mint_preview_token_for_row(row: dict[str, Any], session: dict) -> str | None:
@@ -161,13 +150,7 @@ def has_resolvable_download(item: dict[str, Any]) -> bool:
 
 
 async def _load_grab_history(vault_unlocked: bool, db: AsyncSession | None = None):
-    stmt = select(GrabHistory.info_hash, GrabHistory.title)
-    if not vault_unlocked:
-        stmt = stmt.where(GrabHistory.category != "adult")
-    if db is not None:
-        return await db.execute(stmt)
-    async with AsyncSessionLocal() as bg_db:
-        return await bg_db.execute(stmt)
+    return await media_db.list_grabbed_hashes_and_titles(vault_unlocked=vault_unlocked, db=db)
 
 
 def _annotate_actionable_releases(
@@ -319,7 +302,7 @@ async def _execute_live_search(
                 mirror_coro,
             )
 
-        history_rows = history_res.all() if history_res else []
+        history_rows = history_res or []
         grabbed_hashes = {h[0].lower() for h in history_rows if h[0]}
         grabbed_titles = {h[1].lower() for h in history_rows if h[1]}
 
@@ -418,13 +401,13 @@ async def get_search_suggestions(
 
     if len(matches) < 8:
         escaped_q = q_clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        stmt = select(SearchLog.query, SearchLog.category).where(SearchLog.query.ilike(f"%{escaped_q}%", escape="\\"))
-        if not vault_unlocked:
-            stmt = stmt.where(SearchLog.category != "Adult").where(_not_vault_scoped())
-        stmt = stmt.order_by(SearchLog.created_at.desc()).limit(10)
-        res = await db.execute(stmt)
-        for row in res.all():
-            sq, scat = row[0], row[1]
+        rows = await media_db.list_search_log_suggestions(
+            db,
+            escaped_q=escaped_q,
+            vault_unlocked=vault_unlocked,
+            limit=10,
+        )
+        for sq, scat in rows:
             if sq.lower() not in seen_titles:
                 matches.append(
                     SearchSuggestionItem(
@@ -630,7 +613,7 @@ async def perform_search(
     )
 
 
-@router.post("/ai-pick", response_model=CuratorResponse)
+@router.post("/ai-pick", response_model=CuratorResponse, operation_id="curate_search_results_legacy")
 @router.post("/curator", response_model=CuratorResponse)
 async def curate_search_results(
     payload: CuratorRequest,
@@ -715,20 +698,14 @@ async def curate_search_results(
     return CuratorResponse(ai_ranking=summary, ratings=ratings_map, cached=cached_hit)
 
 
-@router.get("/recent-logs")
+@router.get("/recent-logs", response_model=list[SearchLogItem])
 async def get_recent_search_logs(
     limit: int = Query(10, ge=1, le=100),
     session: dict = Depends(get_current_session),
     db: AsyncSession = Depends(get_db),
 ):
     vault_unlocked = check_vault_unlocked(session)
-    stmt = select(SearchLog)
-    if not vault_unlocked:
-        stmt = stmt.where(SearchLog.category != "Adult").where(_not_vault_scoped())
-    stmt = stmt.order_by(SearchLog.created_at.desc()).limit(limit)
-
-    res = await db.execute(stmt)
-    logs = res.scalars().all()
+    logs = await media_db.list_search_history_rows(db, vault_unlocked=vault_unlocked, limit=limit)
     return [
         {
             "id": log.id,

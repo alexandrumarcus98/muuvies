@@ -3,7 +3,7 @@ import re
 from fastapi import Depends, HTTPException, status
 
 from backend.app.routers._access import user_router
-from backend.app.schemas import QueueActionRequest, TorrentQueueItem
+from backend.app.schemas import QueueActionRequest, QueueActionResponse, TorrentQueueItem
 from backend.app.security import (
     check_vault_unlocked,
     get_current_session,
@@ -77,7 +77,7 @@ async def get_download_queue(
     return items
 
 
-@router.post("/action")
+@router.post("/action", response_model=QueueActionResponse)
 async def queue_action(
     payload: QueueActionRequest,
     session: dict = Depends(require_admin),
