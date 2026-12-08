@@ -1164,3 +1164,78 @@ async def test_fetch_bounded_enforces_overall_asyncio_deadline(monkeypatch):
         assert cancelled is True
     finally:
         await client.aclose()
+
+
+def test_auto_public_images_allows_public_hosts_and_blocks_internal_hosts(monkeypatch):
+    # Default False: unconfigured public hosts are rejected
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_PUBLIC_IMAGES", False)
+    assert ap_svc.is_allowed_image_url("https://cdn.brand-new-host.org/img/a.jpg") is False
+    assert ap_svc.is_allowed_viewer_url("https://viewer-new.org/i/123") is False
+
+    # Enabled True: public multi-label domains work without .env allowlist entries
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_PUBLIC_IMAGES", True)
+    assert ap_svc.is_allowed_image_url("https://cdn.brand-new-host.org/img/a.jpg") is True
+    assert ap_svc.is_allowed_viewer_url("https://viewer-new.org/i/123") is True
+
+    # Non-public / SSRF-risk host patterns remain blocked even with auto mode on
+    for bad in (
+        "http://localhost/a.jpg",
+        "https://sub.localhost/a.jpg",
+        "http://127.0.0.1/a.jpg",
+        "http://169.254.169.254/latest/meta-data",
+        "https://metadata.internal/a.jpg",
+        "https://nas.local/a.jpg",
+        "https://intranet/a.jpg",
+        "https://user:pass@cdn.brand-new-host.org/a.jpg",
+        "ftp://cdn.brand-new-host.org/a.jpg",
+    ):
+        assert ap_svc.is_allowed_image_url(bad) is False, f"Expected image blocked: {bad}"
+        assert ap_svc.is_allowed_viewer_url(bad) is False, f"Expected viewer blocked: {bad}"
+
+    # Tracker source hosts from ADULT_PREVIEW_SOURCES_JSON are not treated as generic viewer pages
+    assert ap_svc.is_allowed_viewer_url("https://forum-vault.example/forum/viewtopic.php?t=1") is False
+
+
+@pytest.mark.asyncio
+async def test_auto_public_images_resolves_unlisted_viewer_and_cdn_end_to_end(monkeypatch):
+    from backend.app.services import http_clients as hc
+
+    monkeypatch.setattr(settings, "ADULT_PREVIEW_AUTO_PUBLIC_IMAGES", True)
+    monkeypatch.setattr(
+        "backend.app.services.url_safety.socket.getaddrinfo",
+        lambda host, port, type=0: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))],
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "forum-vault.example":
+            return httpx.Response(
+                200,
+                text=(
+                    "<div class='post_body'>"
+                    "<var class='postImg' title='https://unlisted-thumb.org/t/1.jpg'></var>"
+                    "<a href='https://unlisted-viewer.org/v/abc'>"
+                    "<img src='https://unlisted-thumb.org/t/thumb_abc.jpg'>"
+                    "</a></div>"
+                ),
+            )
+        if request.url.host == "unlisted-viewer.org":
+            return httpx.Response(
+                200,
+                text="<html><head><meta property='og:image' content='https://unlisted-cdn.org/full/abc.jpg'></head></html>",
+            )
+        return httpx.Response(404)
+
+    mocked_client = hc._build_preview_client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(ap_svc, "get_preview_client", lambda: mocked_client)
+
+    try:
+        images = await ap_svc.resolve_preview_images(
+            indexer="ForumVault",
+            info_url="https://forum-vault.example/forum/viewtopic.php?t=999",
+            session_key="auto-public-test",
+        )
+        urls = [img["url"] for img in images]
+        assert "https://unlisted-thumb.org/t/1.jpg" in urls
+        assert "https://unlisted-cdn.org/full/abc.jpg" in urls
+    finally:
+        await mocked_client.aclose()

@@ -6,6 +6,7 @@ import math
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
 
+from backend.app.config import settings
 from backend.app.services.adult_preview.allowlist import (
     MAX_PREVIEW_IMAGES,
     _get_viewer_exact_hosts,
@@ -94,7 +95,11 @@ def extract_viewer_page_urls(
     first_post_only: bool = False,
 ) -> list[str]:
     """Extract up to MAX_PREVIEW_IMAGES unique allowlisted viewer-page URLs from tracker HTML."""
-    if not _get_viewer_exact_hosts() and not _get_viewer_subdomain_hosts():
+    if (
+        not settings.ADULT_PREVIEW_AUTO_PUBLIC_IMAGES
+        and not _get_viewer_exact_hosts()
+        and not _get_viewer_subdomain_hosts()
+    ):
         return []
     parser = _ViewerLinkExtractor(first_post_only=first_post_only)
     parser.feed(html or "")
