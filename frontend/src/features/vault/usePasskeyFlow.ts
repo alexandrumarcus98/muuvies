@@ -3,6 +3,7 @@ import { useAppDispatch } from '@/app/hooks';
 import { registerPasskeyThunk, unlockVaultPasskeyThunk } from '@/app/vaultSlice';
 import { ApiError, apiFetch } from '@/lib/api';
 import { isPasskeySupported } from '@/lib/passkeys';
+import { parseWithSchema, passkeyListResponseSchema } from '@/lib/schemas';
 import type { PasskeyItem } from '@/types/api';
 
 export function usePasskeyFlow() {
@@ -19,10 +20,19 @@ export function usePasskeyFlow() {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiFetch<{ passkeys: PasskeyItem[] }>('/api/auth/passkeys');
-      setPasskeys(res.passkeys || []);
+      const raw = await apiFetch<unknown>('/api/auth/passkeys');
+      const res = parseWithSchema(
+        passkeyListResponseSchema,
+        raw,
+        'Unexpected passkeys response from server.',
+      );
+      setPasskeys(res.passkeys);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to load passkeys.');
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : 'Unable to load passkeys.',
+      );
     } finally {
       setLoading(false);
     }

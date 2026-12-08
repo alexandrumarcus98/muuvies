@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useAppDispatch } from '@/app/hooks';
 import { lockVaultThunk, unlockVaultPinThunk } from '@/app/vaultSlice';
 import { Modal } from '@/components/ui';
+import { vaultPinFormSchema, type VaultPinFormValues } from '@/lib/schemas';
 import { usePasskeyFlow } from './usePasskeyFlow';
 
 interface VaultModalProps {
@@ -13,7 +16,6 @@ interface VaultModalProps {
 
 export function VaultModal({ open, unlocked = false, onClose, onChanged }: VaultModalProps) {
   const dispatch = useAppDispatch();
-  const [pin, setPin] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const {
     busy: passkeyBusy,
@@ -24,31 +26,46 @@ export function VaultModal({ open, unlocked = false, onClose, onChanged }: Vault
     unlockVaultWithPasskey,
   } = usePasskeyFlow();
 
+  const {
+    register,
+    handleSubmit,
+    reset,
+    watch,
+    formState: { errors },
+  } = useForm<VaultPinFormValues>({
+    resolver: zodResolver(vaultPinFormSchema),
+    defaultValues: { pin: '' },
+  });
+
+  const pinValue = watch('pin');
   const busy = pinBusy || passkeyBusy;
 
   useEffect(() => {
     if (!open) {
-      setPin('');
+      reset({ pin: '' });
       clearError();
     }
-  }, [open, clearError]);
+  }, [open, reset, clearError]);
 
-  async function handlePinUnlock(e: React.FormEvent) {
-    e.preventDefault();
-    if (!pin.trim()) return;
-    setPinBusy(true);
-    clearError();
-    try {
-      await dispatch(unlockVaultPinThunk(pin.trim())).unwrap();
-      setPin('');
-      onChanged();
-      onClose();
-    } catch (err) {
-      setError(typeof err === 'string' ? err : 'Unable to unlock Vault.');
-    } finally {
-      setPinBusy(false);
-    }
-  }
+  const handlePinUnlock = handleSubmit(
+    async ({ pin }) => {
+      setPinBusy(true);
+      clearError();
+      try {
+        await dispatch(unlockVaultPinThunk(pin)).unwrap();
+        reset({ pin: '' });
+        onChanged();
+        onClose();
+      } catch (err) {
+        setError(typeof err === 'string' ? err : 'Unable to unlock Vault.');
+      } finally {
+        setPinBusy(false);
+      }
+    },
+    () => {
+      clearError();
+    },
+  );
 
   async function handlePasskeyUnlock() {
     const ok = await unlockVaultWithPasskey();
@@ -72,6 +89,8 @@ export function VaultModal({ open, unlocked = false, onClose, onChanged }: Vault
     }
   }
 
+  const displayError = error || errors.pin?.message || null;
+
   return (
     <Modal open={open} onClose={onClose} label="Adult Vault">
       <div className="bp-row">
@@ -84,9 +103,9 @@ export function VaultModal({ open, unlocked = false, onClose, onChanged }: Vault
         </button>
       </div>
 
-      {error ? (
+      {displayError ? (
         <div className="bp-alert" role="alert" style={{ marginTop: '1rem' }}>
-          {error}
+          {displayError}
         </div>
       ) : null}
 
@@ -109,13 +128,12 @@ export function VaultModal({ open, unlocked = false, onClose, onChanged }: Vault
               className="bp-input"
               style={{ marginTop: '0.4rem' }}
               placeholder="Enter Vault PIN"
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
               autoFocus
+              {...register('pin')}
             />
           </label>
           <div className="bp-nav-actions">
-            <button type="submit" className="bp-pill bp-pill-solid" disabled={busy || !pin.trim()}>
+            <button type="submit" className="bp-pill bp-pill-solid" disabled={busy || !pinValue.trim()}>
               {busy ? 'Unlocking…' : 'Unlock with PIN'}
             </button>
             {passkeyReady ? (

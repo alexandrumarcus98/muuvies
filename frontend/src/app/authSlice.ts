@@ -5,6 +5,13 @@ import {
   prepareRequestOptions,
   serializeAuthenticationCredential,
 } from '@/lib/passkeys';
+import {
+  authActionResponseSchema,
+  authConfigResponseSchema,
+  authMeResponseSchema,
+  parseWithSchema,
+  passkeyOptionsResponseSchema,
+} from '@/lib/schemas';
 import type { AuthActionResponse, AuthConfigResponse, AuthMeResponse } from '@/types/api';
 
 export const DEFAULT_AUTH_CONFIG: AuthConfigResponse = {
@@ -30,7 +37,8 @@ export const loadSessionThunk = createAsyncThunk<AuthMeResponse, void>(
   'auth/loadSession',
   async (_arg, { signal }) => {
     try {
-      return await apiFetch<AuthMeResponse>('/api/auth/me', { signal });
+      const raw = await apiFetch<unknown>('/api/auth/me', { signal });
+      return parseWithSchema(authMeResponseSchema, raw, 'Unexpected session response.');
     } catch {
       return { authenticated: false };
     }
@@ -40,7 +48,8 @@ export const loadSessionThunk = createAsyncThunk<AuthMeResponse, void>(
 export const loadAuthConfigThunk = createAsyncThunk<AuthConfigResponse, void>(
   'auth/loadConfig',
   async (_arg, { signal }) => {
-    return await apiFetch<AuthConfigResponse>('/api/auth/config', { signal });
+    const raw = await apiFetch<unknown>('/api/auth/config', { signal });
+    return parseWithSchema(authConfigResponseSchema, raw, 'Unexpected auth config response.');
   },
 );
 
@@ -50,10 +59,11 @@ export const loginThunk = createAsyncThunk<
   { rejectValue: string }
 >('auth/login', async (payload, { dispatch, rejectWithValue }) => {
   try {
-    const res = await apiFetch<AuthActionResponse>('/api/auth/login', {
+    const raw = await apiFetch<unknown>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    const res = parseWithSchema(authActionResponseSchema, raw, 'Unexpected login response.');
     await dispatch(loadSessionThunk(undefined));
     return res;
   } catch (err) {
@@ -69,12 +79,14 @@ export const passkeyLoginThunk = createAsyncThunk<
   { rejectValue: string }
 >('auth/passkeyLogin', async ({ username }, { dispatch, rejectWithValue }) => {
   try {
-    const start = await apiFetch<{ challenge_id: string; options: Record<string, unknown> }>(
-      '/api/auth/passkeys/login/options',
-      {
-        method: 'POST',
-        body: JSON.stringify(username?.trim() ? { username: username.trim() } : {}),
-      },
+    const rawStart = await apiFetch<unknown>('/api/auth/passkeys/login/options', {
+      method: 'POST',
+      body: JSON.stringify(username?.trim() ? { username: username.trim() } : {}),
+    });
+    const start = parseWithSchema(
+      passkeyOptionsResponseSchema,
+      rawStart,
+      'Unexpected passkey options response.',
     );
     const credential = (await navigator.credentials.get({
       publicKey: prepareRequestOptions(start.options),
@@ -84,13 +96,18 @@ export const passkeyLoginThunk = createAsyncThunk<
       return rejectWithValue('Passkey sign-in was cancelled.');
     }
 
-    const verify = await apiFetch<AuthActionResponse>('/api/auth/passkeys/login/verify', {
+    const rawVerify = await apiFetch<unknown>('/api/auth/passkeys/login/verify', {
       method: 'POST',
       body: JSON.stringify({
         challenge_id: start.challenge_id,
         credential: serializeAuthenticationCredential(credential),
       }),
     });
+    const verify = parseWithSchema(
+      authActionResponseSchema,
+      rawVerify,
+      'Unexpected passkey verification response.',
+    );
     await dispatch(loadSessionThunk(undefined));
     return verify;
   } catch (err) {

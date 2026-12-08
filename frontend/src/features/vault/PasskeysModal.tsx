@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Modal } from '@/components/ui';
+import { passkeyRegisterFormSchema, type PasskeyRegisterFormInput } from '@/lib/schemas';
 import { usePasskeyFlow } from './usePasskeyFlow';
 
 interface PasskeysModalProps {
@@ -8,7 +11,6 @@ interface PasskeysModalProps {
 }
 
 export function PasskeysModal({ open, onClose }: PasskeysModalProps) {
-  const [deviceName, setDeviceName] = useState('');
   const {
     passkeys,
     loading,
@@ -21,20 +23,36 @@ export function PasskeysModal({ open, onClose }: PasskeysModalProps) {
     deletePasskey,
   } = usePasskeyFlow();
 
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<PasskeyRegisterFormInput>({
+    resolver: zodResolver(passkeyRegisterFormSchema),
+    defaultValues: { deviceName: '' },
+  });
+
   useEffect(() => {
     if (open) {
       void loadPasskeys();
     } else {
-      setDeviceName('');
+      reset({ deviceName: '' });
       clearError();
     }
-  }, [open, loadPasskeys, clearError]);
+  }, [open, loadPasskeys, reset, clearError]);
 
-  async function handleRegister(e: React.FormEvent) {
-    e.preventDefault();
-    const ok = await registerPasskey(deviceName);
-    if (ok) setDeviceName('');
-  }
+  const handleRegister = handleSubmit(
+    async ({ deviceName }) => {
+      const ok = await registerPasskey(deviceName ?? '');
+      if (ok) reset({ deviceName: '' });
+    },
+    () => {
+      clearError();
+    },
+  );
+
+  const displayError = error || errors.deviceName?.message || null;
 
   return (
     <Modal open={open} onClose={onClose} label="Passkeys">
@@ -48,9 +66,9 @@ export function PasskeysModal({ open, onClose }: PasskeysModalProps) {
         </button>
       </div>
 
-      {error ? (
+      {displayError ? (
         <div className="bp-alert" role="alert" style={{ marginTop: '1rem' }}>
-          {error}
+          {displayError}
         </div>
       ) : null}
 
@@ -61,8 +79,7 @@ export function PasskeysModal({ open, onClose }: PasskeysModalProps) {
             className="bp-input"
             style={{ flex: '1 1 200px' }}
             placeholder="Device name (e.g. MacBook Touch ID)"
-            value={deviceName}
-            onChange={(e) => setDeviceName(e.target.value)}
+            {...register('deviceName')}
           />
           <button type="submit" className="bp-pill bp-pill-solid" disabled={busy}>
             {busy ? 'Registering…' : 'Register Passkey'}
