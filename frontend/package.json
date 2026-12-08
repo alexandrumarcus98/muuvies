@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,tsx,scss,css}\" \"*.{js,json,ts}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,scss,css}\" \"*.{js,json,ts}\"",
-    "gen:api": "openapi-typescript openapi.json -o src/types/api.gen.ts"
+    "gen:api": "openapi-typescript openapi.json -o src/types/api.gen.ts",
+    "analyze": "ANALYZE=1 pnpm build"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -49,10 +50,12 @@
     "globals": "17.15.0",
     "openapi-typescript": "7.13.0",
     "prettier": "3.10.2",
+    "rollup-plugin-visualizer": "7.3.0",
     "sass": "^1.108.2",
     "typescript": "^5.8.3",
     "typescript-eslint": "8.74.0",
     "vite": "^8.4.0",
+    "vite-plugin-checker": "1.1.0",
     "vitest": "^5.1.2"
   }
 }
