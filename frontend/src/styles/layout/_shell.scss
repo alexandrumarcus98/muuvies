@@ -426,8 +426,10 @@
     font: 400 14px/1.4 var(--f-ui);
     cursor: pointer;
 
-    &:hover:not(:disabled) {
+    &:hover:not(:disabled),
+    &[data-highlighted]:not([data-disabled]) {
       background: var(--bp-row-hover);
+      outline: none;
     }
 
     &:focus-visible {
@@ -438,7 +440,12 @@
       color: var(--bp-accent-text);
     }
 
-    &:disabled {
+    &.is-danger {
+      color: var(--bp-danger, #e14d4d);
+    }
+
+    &:disabled,
+    &[data-disabled] {
       opacity: 0.5;
       cursor: not-allowed;
     }
@@ -446,6 +453,41 @@
     @include m.coarse-touch {
       min-height: 40px;
     }
+  }
+
+  .ws-more-menu-radix {
+    position: static;
+    z-index: 60;
+    min-width: 200px;
+    max-width: calc(100vw - 24px);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: var(--bp-surface-elevated, var(--bp-surface));
+    border: 1px solid var(--bp-border-strong);
+    border-radius: var(--bp-radius-md);
+    box-shadow: var(--bp-shadow-lg, 0 12px 32px rgba(0, 0, 0, 0.32));
+
+    .ws-menu-item {
+      font-size: 13px;
+    }
+  }
+
+  .ws-tooltip-content {
+    z-index: 70;
+    padding: 5px 9px;
+    border-radius: var(--bp-radius-sm);
+    background: var(--bp-surface-elevated, var(--bp-surface));
+    border: 1px solid var(--bp-border-strong);
+    color: var(--bp-ink);
+    font: 500 12px/1.35 var(--f-ui);
+    box-shadow: var(--bp-shadow-md, 0 8px 20px rgba(0, 0, 0, 0.24));
+    max-width: 260px;
+  }
+
+  .ws-tooltip-arrow {
+    fill: var(--bp-border-strong);
   }
 
   .ws-menu-signout {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
-import { CloseIcon, SearchIcon, SparklesIcon } from '@/components/ui';
+import { CloseIcon, SearchIcon, SegmentedTabs, SparklesIcon } from '@/components/ui';
 import type { SuggestionItem } from '@/types/api';
 import { CATEGORIES, FORMAT_OPTIONS, SORT_OPTIONS } from './release';
 import type { CategoryKey, FormatKey, SortKey } from './types';
@@ -263,41 +263,20 @@ export function SearchFilters({
         )}
       </form>
 
-      <div
-        className="bp-segmented ws-search-cats"
-        role="tablist"
-        aria-label="Search categories"
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-          const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-          const at = tabs.indexOf(document.activeElement as HTMLButtonElement);
-          if (at < 0) return;
-          e.preventDefault();
-          const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-          next.focus();
-          next.click();
+      <SegmentedTabs
+        value={category}
+        onValueChange={(nextCat) => {
+          const nextFmt: FormatKey = nextCat !== 'adult' && formatFilter === 'vr' ? 'all' : formatFilter;
+          onSelectCategory(nextCat, nextFmt);
         }}
-      >
-        {CATEGORIES.filter((cat) => cat.key !== 'adult' || vaultUnlocked).map((cat) => {
-          const active = category === cat.key;
-          return (
-            <button
-              key={cat.key}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              tabIndex={active ? 0 : -1}
-              className="bp-seg-btn"
-              onClick={() => {
-                const nextFmt: FormatKey = cat.key !== 'adult' && formatFilter === 'vr' ? 'all' : formatFilter;
-                onSelectCategory(cat.key, nextFmt);
-              }}
-            >
-              {cat.label}
-            </button>
-          );
-        })}
-      </div>
+        items={CATEGORIES.filter((cat) => cat.key !== 'adult' || vaultUnlocked).map((cat) => ({
+          value: cat.key,
+          label: cat.label,
+        }))}
+        ariaLabel="Search categories"
+        listClassName="bp-segmented ws-search-cats"
+        tabClassName="bp-seg-btn"
+      />
 
       {searchError && <div className="bp-alert ws-search-alert">{searchError}</div>}
       {aiError && <div className="bp-alert ws-search-alert">{aiError}</div>}

@@ -1,4 +1,4 @@
-import { PauseIcon, PlayIcon, TrashIcon } from '@/components/ui';
+import { InfoTooltip, PlayIcon, RowActionMenu } from '@/components/ui';
 import {
   detectQueueResolution,
   type QueueAction,
@@ -67,60 +67,44 @@ export function QueueRow({
         </div>
 
         <div className="ws-dl-row-right">
-          <button
-            type="button"
-            className="bp-pill bp-pill-ghost"
-            disabled={isBusy || progressPct <= 0}
-            onClick={() => onTogglePreview(item)}
-            title={
-              progressPct <= 0
-                ? 'Preview unlocks as soon as the torrent downloads initial video chunks'
-                : 'Generate a 5-second storyboard preview across the full movie'
+          <InfoTooltip
+            content={
+              progressPct >= 100
+                ? 'Play'
+                : 'Play the downloaded part; it downloads in order from now on'
             }
           >
-            {previewOpen ? 'Hide 5s' : 'Preview 5s'}
-          </button>
-          <button
-            type="button"
-            className="bp-pill bp-pill-ghost"
-            disabled={isBusy}
-            onClick={() => onWatch(item)}
-            title={progressPct >= 100 ? 'Play' : 'Play the downloaded part; it downloads in order from now on'}
-          >
-            <PlayIcon />
-            <span>{progressPct >= 100 ? 'Watch' : 'Watch now'}</span>
-          </button>
-          {isPaused ? (
             <button
               type="button"
               className="bp-pill bp-pill-ghost"
               disabled={isBusy}
-              onClick={() => onAction(item.hash, 'resume')}
+              onClick={() => onWatch(item)}
             >
               <PlayIcon />
-              <span>Resume</span>
+              <span>{progressPct >= 100 ? 'Watch' : 'Watch now'}</span>
             </button>
-          ) : (
-            <button
-              type="button"
-              className="bp-pill bp-pill-ghost"
-              disabled={isBusy}
-              onClick={() => onAction(item.hash, 'pause')}
-            >
-              <PauseIcon />
-              <span>Pause</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="bp-pill bp-pill-ghost"
-            disabled={isBusy}
-            aria-label={`Delete ${item.name}`}
-            onClick={() => onRequestDelete(item.hash)}
-          >
-            <TrashIcon />
-            <span>Delete</span>
-          </button>
+          </InfoTooltip>
+          <RowActionMenu
+            label={`More actions for ${item.name}`}
+            items={[
+              {
+                label: previewOpen ? 'Hide 5s preview' : 'Preview 5s',
+                disabled: isBusy || progressPct <= 0,
+                onSelect: () => onTogglePreview(item),
+              },
+              {
+                label: isPaused ? 'Resume' : 'Pause',
+                disabled: isBusy,
+                onSelect: () => onAction(item.hash, isPaused ? 'resume' : 'pause'),
+              },
+              {
+                label: 'Delete',
+                disabled: isBusy,
+                danger: true,
+                onSelect: () => onRequestDelete(item.hash),
+              },
+            ]}
+          />
         </div>
       </div>
 
