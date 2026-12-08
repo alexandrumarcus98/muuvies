@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useGetAdminUsersQuery, useUpdateAdminUserMutation } from '@/app/api';
-import { CloseIcon, RefreshIcon, ShieldIcon } from '@/components/ui';
+import { CloseIcon, RefreshIcon, SegmentedTabs, ShieldIcon } from '@/components/ui';
 import type { AdminUserItem, AdminUserUpdateRequest } from '@/types/api';
 import { EditUserModal } from './EditUserModal';
 
@@ -154,26 +154,17 @@ export default function AdminView({ currentUsername, onOpenSettings }: AdminView
           <h1 className="ws-page-heading">Admin &amp; Access Control</h1>
         </div>
 
-        <div className="bp-segmented" role="tablist" aria-label="Admin sections">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'users'}
-            className={`bp-seg-btn${section === 'users' ? ' is-active' : ''}`}
-            onClick={() => setSection('users')}
-          >
-            Users &amp; Roles ({users.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'config'}
-            className={`bp-seg-btn${section === 'config' ? ' is-active' : ''}`}
-            onClick={() => setSection('config')}
-          >
-            Configuration
-          </button>
-        </div>
+        <SegmentedTabs
+          value={section}
+          onValueChange={setSection}
+          items={[
+            { value: 'users', label: `Users & Roles (${users.length})` },
+            { value: 'config', label: 'Configuration' },
+          ]}
+          ariaLabel="Admin sections"
+          listClassName="bp-segmented"
+          tabClassName="bp-seg-btn"
+        />
       </header>
 
       {displayError && (

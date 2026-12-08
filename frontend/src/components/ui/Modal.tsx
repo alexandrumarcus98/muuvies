@@ -1,6 +1,7 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { gsap, useGSAP, prefersReducedMotion } from '@/motion/gsap';
-import { useBackdropDismiss, useDialogEnter } from './modalHooks';
+import { useDialogEnter } from './modalHooks';
 
 interface ModalProps {
   open: boolean;
@@ -12,21 +13,17 @@ interface ModalProps {
 }
 
 /**
- * Shared dialog: animated in and out, closes on Escape or a real backdrop
- * click, locks page scroll, moves focus into the panel and gives it back on
- * close. Children stay mounted until the exit animation has finished.
+ * Shared dialog backed by Radix UI Dialog: animated in and out with GSAP,
+ * closes on Escape or backdrop click, locks page scroll, and manages focus
+ * restoration. Children stay mounted until the exit animation finishes.
  */
 export function Modal({ open, onClose, label, panelClassName = '', children }: ModalProps) {
   const [mounted, setMounted] = useState(open);
   const backdrop = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
-  // Parents pass inline closures that change on every render (the shell
-  // re-renders on each poll); keep the latest one without re-running effects.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const close = useCallback(() => onCloseRef.current(), []);
-  const dismiss = useBackdropDismiss(close);
 
   if (open && !mounted) setMounted(true);
 
@@ -52,45 +49,37 @@ export function Modal({ open, onClose, label, panelClassName = '', children }: M
     { dependencies: [open, mounted] },
   );
 
-  // Escape, scroll lock and focus handling while open.
-  useEffect(() => {
-    if (!open) return;
-    returnFocus.current = document.activeElement as HTMLElement | null;
-    const focusTarget =
-      panel.current?.querySelector<HTMLElement>('input:not([type="hidden"]), select, textarea') ?? panel.current;
-    focusTarget?.focus({ preventScroll: true });
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        close();
-      }
-    };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
-      returnFocus.current?.focus?.({ preventScroll: true });
-    };
-  }, [open, close]);
-
-  if (!mounted) return null;
-
   return (
-    <div
-      ref={backdrop}
-      className="bp-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
-      onPointerDown={dismiss.onPointerDown}
-      onClick={dismiss.onClick}
+    <Dialog.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) close();
+      }}
     >
-      <div ref={panel} className={`bp-modal ${panelClassName}`.trim()} tabIndex={-1}>
-        {children}
-      </div>
-    </div>
+      {mounted ? (
+        <Dialog.Portal forceMount>
+          <Dialog.Overlay forceMount ref={backdrop} className="bp-modal-backdrop">
+            <Dialog.Content
+              forceMount
+              ref={panel}
+              aria-describedby={undefined}
+              className={`bp-modal ${panelClassName}`.trim()}
+              onOpenAutoFocus={(e) => {
+                const firstField = panel.current?.querySelector<HTMLElement>(
+                  'input:not([type="hidden"]), select, textarea',
+                );
+                if (firstField) {
+                  e.preventDefault();
+                  firstField.focus({ preventScroll: true });
+                }
+              }}
+            >
+              <Dialog.Title className="sr-only">{label}</Dialog.Title>
+              {children}
+            </Dialog.Content>
+          </Dialog.Overlay>
+        </Dialog.Portal>
+      ) : null}
+    </Dialog.Root>
   );
 }

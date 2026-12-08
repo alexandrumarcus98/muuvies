@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BellIcon, CloseIcon, MoonIcon, SunIcon } from '@/components/ui';
+import { BellIcon, CloseIcon, MoonIcon, SegmentedTabs, SunIcon } from '@/components/ui';
 import { apiFetch } from '@/lib/api';
 import type { GrabHistoryItem, QueueTorrentItem, TelemetryResponse } from '@/types/api';
 
@@ -338,27 +338,19 @@ export default function ActivityDrawer({
           </div>
         </div>
 
-        <div className="ws-drawer-filters" role="tablist" aria-label="Filter activity">
-          {(
-            [
-              ['all', 'All'],
-              ['snatches', 'Snatches'],
-              ['transfers', 'Transfers'],
-              ['system', 'System'],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={filter === key}
-              className={`ws-drawer-filter${filter === key ? ' is-active' : ''}`}
-              onClick={() => setFilter(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          value={filter}
+          onValueChange={setFilter}
+          items={[
+            { value: 'all', label: 'All' },
+            { value: 'snatches', label: 'Snatches' },
+            { value: 'transfers', label: 'Transfers' },
+            { value: 'system', label: 'System' },
+          ]}
+          ariaLabel="Filter activity"
+          listClassName="ws-drawer-filters"
+          tabClassName="ws-drawer-filter"
+        />
 
         <div className="ws-drawer-feed">
           {error && (

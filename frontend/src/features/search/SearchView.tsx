@@ -89,25 +89,6 @@ export default function SearchView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Close an open row "more" menu on outside click or Escape.
-  useEffect(() => {
-    const closeAll = (except?: Node | null) => {
-      searchRootRef.current?.querySelectorAll<HTMLDetailsElement>('details.ws-more[open]').forEach((d) => {
-        if (!except || !d.contains(except)) d.open = false;
-      });
-    };
-    const onPointer = (e: PointerEvent) => closeAll(e.target as Node);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeAll();
-    };
-    window.addEventListener('pointerdown', onPointer);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('pointerdown', onPointer);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, []);
-
   const recommendDisabled = useMemo(
     () => search.category.toLowerCase() === 'adult' || search.results.length === 0 || search.aiLoading,
     [search.category, search.results.length, search.aiLoading],

@@ -1,4 +1,4 @@
-import { MoreIcon } from '@/components/ui';
+import { InfoTooltip, RowActionMenu } from '@/components/ui';
 import type { MediaPreviewInfo, PreviewImageItem, SearchResultItem } from '@/types/api';
 import {
   adultToLightboxImages,
@@ -168,71 +168,56 @@ export function ResultRow({
           </button>
         )}
         {canPreview && (
-          <button
-            type="button"
-            className="bp-pill bp-pill-ghost"
-            onClick={() => void onLoadPreview(item)}
-            title="Toggle inline preview (P)"
-          >
-            {isPreviewLoading ? 'Loading…' : isPreviewExpanded ? 'Hide' : 'Preview'}
-          </button>
+          <InfoTooltip content="Toggle inline preview (P)">
+            <button
+              type="button"
+              className="bp-pill bp-pill-ghost"
+              onClick={() => void onLoadPreview(item)}
+            >
+              {isPreviewLoading ? 'Loading…' : isPreviewExpanded ? 'Hide' : 'Preview'}
+            </button>
+          </InfoTooltip>
         )}
         {canMediaFrames && (
+          <InfoTooltip content="Toggle frames preview (P)">
+            <button
+              type="button"
+              className="bp-pill bp-pill-ghost ws-media-frames-btn"
+              onClick={() => void onToggleMediaFrames(item)}
+            >
+              {isMediaLoading ? 'Loading…' : isMediaExpanded ? 'Hide' : 'Frames'}
+            </button>
+          </InfoTooltip>
+        )}
+        <InfoTooltip content={useQuickGrabDefault ? 'Quick grab (G)' : `Send to ${arrLabel} (G)`}>
           <button
             type="button"
-            className="bp-pill bp-pill-ghost ws-media-frames-btn"
-            onClick={() => void onToggleMediaFrames(item)}
-            title="Toggle frames preview (P)"
+            className={`bp-pill ${isRecommended ? 'bp-pill-solid' : 'bp-pill-ghost'}`}
+            disabled={isGrabbing || isGrabbed || item.can_grab === false}
+            onClick={() => void (useQuickGrabDefault ? onQuickGrab(item) : onArrGrab(item))}
           >
-            {isMediaLoading ? 'Loading…' : isMediaExpanded ? 'Hide' : 'Frames'}
+            {isGrabbed ? 'Grabbed' : isGrabbing ? 'Grabbing…' : 'Grab'}
           </button>
-        )}
-        <button
-          type="button"
-          className={`bp-pill ${isRecommended ? 'bp-pill-solid' : 'bp-pill-ghost'}`}
-          disabled={isGrabbing || isGrabbed || item.can_grab === false}
-          onClick={() => void (useQuickGrabDefault ? onQuickGrab(item) : onArrGrab(item))}
-          title={useQuickGrabDefault ? 'Quick grab (G)' : `Send to ${arrLabel} (G)`}
-        >
-          {isGrabbed ? 'Grabbed' : isGrabbing ? 'Grabbing…' : 'Grab'}
-        </button>
-        <details className="ws-more">
-          <summary className="bp-icon-btn" aria-label={`More actions for ${item.title}`}>
-            <MoreIcon />
-          </summary>
-          <div
-            className="ws-more-menu"
-            onClick={(e) => {
-              if ((e.target as HTMLElement).closest('button')) {
-                (e.currentTarget.parentElement as HTMLDetailsElement).open = false;
-              }
-            }}
-          >
-            <button
-              type="button"
-              className="ws-menu-item"
-              onClick={() => onOpenDetail(item, resultsCategory)}
-            >
-              Release details
-            </button>
-            <button
-              type="button"
-              className="ws-menu-item"
-              disabled={isGrabbed || isGrabbing || item.can_grab === false}
-              onClick={() => void onQuickGrab(item, true)}
-            >
-              Stream while downloading
-            </button>
-            <button
-              type="button"
-              className="ws-menu-item"
-              disabled={isGrabbing || isGrabbed || item.can_grab === false}
-              onClick={() => void onQuickGrab(item)}
-            >
-              Direct to qBittorrent
-            </button>
-          </div>
-        </details>
+        </InfoTooltip>
+        <RowActionMenu
+          label={`More actions for ${item.title}`}
+          items={[
+            {
+              label: 'Release details',
+              onSelect: () => onOpenDetail(item, resultsCategory),
+            },
+            {
+              label: 'Stream while downloading',
+              disabled: isGrabbed || isGrabbing || item.can_grab === false,
+              onSelect: () => void onQuickGrab(item, true),
+            },
+            {
+              label: 'Direct to qBittorrent',
+              disabled: isGrabbing || isGrabbed || item.can_grab === false,
+              onSelect: () => void onQuickGrab(item),
+            },
+          ]}
+        />
       </div>
 
       {canPreview && isPreviewExpanded && (
