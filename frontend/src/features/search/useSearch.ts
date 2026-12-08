@@ -16,7 +16,17 @@ import {
   PAGE_SIZE,
   resolveArrTarget,
 } from './release';
-import type { CategoryKey, FormatKey, SortKey } from './types';
+import type { CategoryKey, FormatKey, SearchUrlState, SortKey } from './types';
+
+function buildUrlKey(state: SearchUrlState): string {
+  return JSON.stringify({
+    q: (state.q ?? '').trim(),
+    cat: state.cat ?? 'all',
+    fmt: state.fmt ?? 'all',
+    sort: state.sort ?? 'smart',
+    page: state.page && state.page > 1 ? state.page : 1,
+  });
+}
 
 interface SearchQueryState {
   query: string;
@@ -34,6 +44,14 @@ type SearchQueryAction =
   | { type: 'SET_SORT'; sortBy: SortKey }
   | { type: 'SET_DEEP'; deep: boolean }
   | { type: 'SET_PAGE'; page: number }
+  | {
+      type: 'SET_FROM_URL';
+      query: string;
+      category: CategoryKey;
+      formatFilter: FormatKey;
+      sortBy: SortKey;
+      page: number;
+    }
   | { type: 'VAULT_LOCKED' };
 
 function searchQueryReducer(state: SearchQueryState, action: SearchQueryAction): SearchQueryState {
@@ -54,6 +72,15 @@ function searchQueryReducer(state: SearchQueryState, action: SearchQueryAction):
       return { ...state, deep: action.deep };
     case 'SET_PAGE':
       return { ...state, page: action.page };
+    case 'SET_FROM_URL':
+      return {
+        ...state,
+        query: action.query,
+        category: action.category,
+        formatFilter: action.formatFilter,
+        sortBy: action.sortBy,
+        page: action.page,
+      };
     case 'VAULT_LOCKED':
       return {
         ...state,
@@ -74,6 +101,8 @@ interface AbortHandle {
 interface UseSearchOptions {
   vaultUnlocked: boolean;
   initialQuery: string;
+  urlSearch?: SearchUrlState;
+  onSyncSearchParams?: (next: SearchUrlState) => void;
   onOpenPlayer: (itemId: string, title: string) => void;
   onBeforeSearch?: (query: string, category: CategoryKey) => void;
   onClearSearch?: () => void;
@@ -83,6 +112,8 @@ interface UseSearchOptions {
 export function useSearch({
   vaultUnlocked,
   initialQuery,
+  urlSearch,
+  onSyncSearchParams,
   onOpenPlayer,
   onBeforeSearch,
   onClearSearch,
@@ -94,12 +125,12 @@ export function useSearch({
   const [arrGrabMutation] = useArrGrabMutation();
 
   const [filterState, dispatch] = useReducer(searchQueryReducer, {
-    query: initialQuery,
-    category: 'all',
-    formatFilter: 'all',
-    sortBy: 'smart',
+    query: urlSearch?.q ?? initialQuery,
+    category: urlSearch?.cat ?? 'all',
+    formatFilter: urlSearch?.fmt ?? 'all',
+    sortBy: urlSearch?.sort ?? 'smart',
     deep: false,
-    page: 1,
+    page: urlSearch?.page ?? 1,
   });
 
   const { query, category, formatFilter, sortBy, deep, page } = filterState;
@@ -133,6 +164,7 @@ export function useSearch({
   const vaultUnlockedRef = useRef(vaultUnlocked);
   vaultUnlockedRef.current = vaultUnlocked;
   const lastInitialQueryRef = useRef<string>('');
+  const lastUrlKeyRef = useRef<string>(buildUrlKey({}));
 
   // The grab toast clears itself; errors stay until dismissed.
   useEffect(() => {
@@ -149,9 +181,16 @@ export function useSearch({
       targetPage = 1,
       fmt: FormatKey = formatFilter,
       sort: SortKey = sortBy,
+      syncUrl = true,
     ) => {
       const trimmed = qText.trim();
       if (!trimmed) return;
+
+      if (syncUrl) {
+        const nextUrlState: SearchUrlState = { q: trimmed, cat, fmt, sort, page: targetPage };
+        lastUrlKeyRef.current = buildUrlKey(nextUrlState);
+        onSyncSearchParams?.(nextUrlState);
+      }
 
       const prevSearch = searchAbortRef.current;
       prevSearch?.abort();
@@ -231,8 +270,49 @@ export function useSearch({
         }
       }
     },
-    [dispatchReq, formatFilter, sortBy, onBeforeSearch],
+    [dispatchReq, formatFilter, sortBy, onBeforeSearch, onSyncSearchParams],
   );
+
+  // Sync URL search params (initial load on /search?q=..., refresh, and Back/Forward)
+  useEffect(() => {
+    const incomingQ = (urlSearch?.q ?? '').trim();
+    const incomingCat = urlSearch?.cat ?? 'all';
+    const incomingFmt = urlSearch?.fmt ?? 'all';
+    const incomingSort = urlSearch?.sort ?? 'smart';
+    const incomingPage = urlSearch?.page && urlSearch.page > 1 ? urlSearch.page : 1;
+    const incomingKey = buildUrlKey({
+      q: incomingQ,
+      cat: incomingCat,
+      fmt: incomingFmt,
+      sort: incomingSort,
+      page: incomingPage,
+    });
+    if (incomingKey === lastUrlKeyRef.current) return;
+    lastUrlKeyRef.current = incomingKey;
+
+    dispatch({
+      type: 'SET_FROM_URL',
+      query: incomingQ,
+      category: incomingCat,
+      formatFilter: incomingFmt,
+      sortBy: incomingSort,
+      page: incomingPage,
+    });
+
+    if (incomingQ) {
+      void runSearch(incomingQ, incomingCat, deep, incomingPage, incomingFmt, incomingSort, false);
+    } else {
+      searchSeqRef.current += 1;
+      searchAbortRef.current?.abort();
+      setSearching(false);
+      setResults([]);
+      setTotalFound(0);
+      setTotalPages(0);
+      setHasSearched(false);
+      setAiRanking(null);
+      setSearchError(null);
+    }
+  }, [urlSearch?.q, urlSearch?.cat, urlSearch?.fmt, urlSearch?.sort, urlSearch?.page, deep, runSearch]);
 
   // Run search automatically when initialQuery prop updates to a new non-empty value
   useEffect(() => {
@@ -374,12 +454,14 @@ export function useSearch({
   const clearSearch = useCallback(() => {
     searchSeqRef.current += 1;
     searchAbortRef.current?.abort();
+    lastUrlKeyRef.current = buildUrlKey({});
+    onSyncSearchParams?.({});
     onClearSearch?.();
     setSearching(false);
     dispatch({ type: 'SET_QUERY', query: '' });
     setSuggestions([]);
     setSuggestOpen(false);
-  }, [onClearSearch]);
+  }, [onClearSearch, onSyncSearchParams]);
 
   const handleRecommendOne = useCallback(async () => {
     if (category.toLowerCase() === 'adult' || results.length === 0 || aiLoading) return;

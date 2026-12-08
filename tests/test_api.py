@@ -1370,3 +1370,24 @@ async def test_docs_and_cors_hardening_respect_debug_flag():
             assert "access-control-allow-origin" not in http_preflight.headers
 
 
+@pytest.mark.asyncio
+async def test_spa_client_routes_and_non_fallthrough():
+    from httpx import ASGITransport, AsyncClient
+    from backend.app.main import app
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        for path in ("/search", "/downloads", "/maintenance", "/admin", "/settings"):
+            res = await client.get(path)
+            assert res.status_code == 200, f"{path} returned {res.status_code}"
+            assert 'id="root"' in res.text
+
+        api_missing = await client.get("/api/does-not-exist")
+        assert api_missing.status_code == 401
+
+        for missing in ("/static/does-not-exist.js", "/unknown-route"):
+            res = await client.get(missing)
+            assert res.status_code == 404, f"{missing} returned {res.status_code}"
+
+
+

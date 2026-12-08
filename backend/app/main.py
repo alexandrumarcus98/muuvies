@@ -294,6 +294,11 @@ async def serve_reset_password():
 
 
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/search", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/downloads", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/maintenance", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/admin", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
+@app.api_route("/settings", methods=["GET", "HEAD"], response_class=HTMLResponse, include_in_schema=False)
 async def serve_index():
     spa_index = static_dir / "app" / "index.html"
     if spa_index.exists():

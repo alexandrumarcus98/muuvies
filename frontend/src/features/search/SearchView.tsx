@@ -20,6 +20,8 @@ import { useSearch } from './useSearch';
 export default function SearchView({
   vaultUnlocked,
   initialQuery = '',
+  urlSearch,
+  onSyncSearchParams,
   onOpenPlayer,
   onPrefetchManifest,
 }: SearchViewProps) {
@@ -64,6 +66,8 @@ export default function SearchView({
   const search = useSearch({
     vaultUnlocked,
     initialQuery,
+    urlSearch,
+    onSyncSearchParams,
     onOpenPlayer,
     onBeforeSearch: resetOnBeforeSearch,
     onClearSearch: resetOnClearSearch,
