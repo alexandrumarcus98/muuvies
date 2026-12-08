@@ -21,7 +21,7 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def get_loop_statuses() -> dict[str, BackgroundLoopStatus]:
+def get_loop_statuses(*, include_error_details: bool = False) -> dict[str, BackgroundLoopStatus]:
     """Return a snapshot of all registered supervised background loops."""
     return {
         name: BackgroundLoopStatus(
@@ -29,7 +29,7 @@ def get_loop_statuses() -> dict[str, BackgroundLoopStatus]:
             running=bool(state.get("running", False)),
             last_success_at=state.get("last_success_at"),
             last_error_at=state.get("last_error_at"),
-            last_error=state.get("last_error"),
+            last_error=(state.get("last_error") if include_error_details else state.get("last_error_type")),
             restart_count=int(state.get("restart_count", 0)),
             consecutive_failures=int(state.get("consecutive_failures", 0)),
         )
@@ -57,6 +57,7 @@ async def supervise_loop(
         "last_success_at": None,
         "last_error_at": None,
         "last_error": None,
+        "last_error_type": None,
         "restart_count": 0,
         "consecutive_failures": 0,
     }
@@ -78,6 +79,7 @@ async def supervise_loop(
                 state["consecutive_failures"] = int(state["consecutive_failures"]) + 1
                 state["restart_count"] = int(state["restart_count"]) + 1
                 state["last_error_at"] = _now_iso()
+                state["last_error_type"] = type(exc).__name__
                 state["last_error"] = f"{type(exc).__name__}: {exc}"[:300]
                 logger.exception(
                     "Background loop '%s' failed (consecutive=%d, restarts=%d)",
@@ -86,9 +88,10 @@ async def supervise_loop(
                     state["restart_count"],
                 )
                 sentry_sdk.capture_exception(exc)
+                exp = min(max(int(state["consecutive_failures"]) - 1, 0), 30)
                 delay = min(
                     float(max_backoff_seconds),
-                    float(base_backoff_seconds) * (2 ** (int(state["consecutive_failures"]) - 1)),
+                    float(base_backoff_seconds) * (2**exp),
                 )
                 await asyncio.sleep(delay)
     finally:

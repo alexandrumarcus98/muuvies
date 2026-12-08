@@ -1296,18 +1296,29 @@ export interface components {
             adult?: {
                 [key: string]: unknown;
             }[];
-            /** Counts */
-            counts?: {
-                [key: string]: number;
-            };
             /** Movies */
             movies?: {
                 [key: string]: unknown;
             }[];
-            /** Series */
-            series?: {
+            /** Shows */
+            shows?: {
                 [key: string]: unknown;
             }[];
+            /**
+             * Total Adult
+             * @default 0
+             */
+            total_adult: number;
+            /**
+             * Total Movies
+             * @default 0
+             */
+            total_movies: number;
+            /**
+             * Total Shows
+             * @default 0
+             */
+            total_shows: number;
         } & {
             [key: string]: unknown;
         };

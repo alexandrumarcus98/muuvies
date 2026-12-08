@@ -43,3 +43,12 @@ async def test_request_id_header_generated_and_propagated():
         res_echo = await client.get("/api/health", headers={"X-Request-ID": "trace-custom-42"})
         assert res_echo.status_code == 200
         assert res_echo.headers.get("X-Request-ID") == "trace-custom-42"
+
+
+def test_scrub_log_path_redacts_stream_and_vault_tokens():
+    from backend.app.middleware.request_id import _scrub_log_path
+
+    assert _scrub_log_path("/api/stream/file/secret-tok") == "/api/stream/file/[REDACTED]"
+    assert _scrub_log_path("/api/stream/hls/secret-tok/index.m3u8") == "/api/stream/hls/[REDACTED]"
+    assert _scrub_log_path("/api/vault/x/preview/secret-tok") == "/api/vault/x/[REDACTED]"
+    assert _scrub_log_path("/api/health") == "/api/health"

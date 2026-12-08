@@ -193,6 +193,18 @@ def scrub_sentry_event(event: dict[str, Any], hint: dict[str, Any] | None = None
         if isinstance(event.get(section), dict):
             event[section] = _scrub_mapping(event[section])
 
+    # Strip frame-local variables from exception tracebacks so background Adult/Whisparr errors never leak titles/paths.
+    exc_section = event.get("exception")
+    if isinstance(exc_section, dict) and isinstance(exc_section.get("values"), list):
+        for exc_val in exc_section["values"]:
+            if not isinstance(exc_val, dict):
+                continue
+            st = exc_val.get("stacktrace")
+            if isinstance(st, dict) and isinstance(st.get("frames"), list):
+                for frame in st["frames"]:
+                    if isinstance(frame, dict):
+                        frame.pop("vars", None)
+
     return event
 
 
@@ -220,6 +232,8 @@ def init_sentry(dsn: str | None) -> bool:
     }
     if "send_default_pii" in DEFAULT_OPTIONS and "data_collection" not in DEFAULT_OPTIONS:
         init_kwargs["send_default_pii"] = False
+    if "include_local_variables" in DEFAULT_OPTIONS:
+        init_kwargs["include_local_variables"] = False
     if "before_send_transaction" in DEFAULT_OPTIONS:
         init_kwargs["before_send_transaction"] = scrub_sentry_transaction
     elif "before_send_span" in DEFAULT_OPTIONS:

@@ -43,7 +43,10 @@ async def test_supervise_loop_records_error_backoff_success_and_clean_cancel(mon
     )
 
     await asyncio.wait_for(succeeded.wait(), timeout=2.0)
-    statuses = loop_supervisor.get_loop_statuses()
+    sanitized = loop_supervisor.get_loop_statuses()["test_loop"]
+    assert sanitized.last_error == "RuntimeError"
+
+    statuses = loop_supervisor.get_loop_statuses(include_error_details=True)
     st = statuses["test_loop"]
     assert st.running is True
     assert st.restart_count == 1

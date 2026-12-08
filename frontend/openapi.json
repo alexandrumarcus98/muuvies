@@ -765,13 +765,6 @@
             "title": "Adult",
             "type": "array"
           },
-          "counts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Counts",
-            "type": "object"
-          },
           "movies": {
             "items": {
               "additionalProperties": true,
@@ -780,13 +773,28 @@
             "title": "Movies",
             "type": "array"
           },
-          "series": {
+          "shows": {
             "items": {
               "additionalProperties": true,
               "type": "object"
             },
-            "title": "Series",
+            "title": "Shows",
             "type": "array"
+          },
+          "total_adult": {
+            "default": 0,
+            "title": "Total Adult",
+            "type": "integer"
+          },
+          "total_movies": {
+            "default": 0,
+            "title": "Total Movies",
+            "type": "integer"
+          },
+          "total_shows": {
+            "default": 0,
+            "title": "Total Shows",
+            "type": "integer"
           }
         },
         "title": "LibraryOverviewResponse",

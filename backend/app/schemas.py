@@ -440,9 +440,11 @@ class LibraryOverviewResponse(BaseModel):
     model_config = {"extra": "allow"}
 
     movies: list[dict[str, Any]] = Field(default_factory=list)
-    series: list[dict[str, Any]] = Field(default_factory=list)
+    shows: list[dict[str, Any]] = Field(default_factory=list)
     adult: list[dict[str, Any]] = Field(default_factory=list)
-    counts: dict[str, int] = Field(default_factory=dict)
+    total_movies: int = 0
+    total_shows: int = 0
+    total_adult: int = 0
 
 
 class SearchLogItem(BaseModel):

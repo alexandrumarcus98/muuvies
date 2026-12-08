@@ -30,6 +30,10 @@ def _scrub_log_path(path: str) -> str:
         return "/api/vault/x/[REDACTED]"
     if path.startswith("/api/adult-preview/"):
         return "/api/adult-preview/[REDACTED]"
+    if path.startswith("/api/stream/file/"):
+        return "/api/stream/file/[REDACTED]"
+    if path.startswith("/api/stream/hls/"):
+        return "/api/stream/hls/[REDACTED]"
     return path
 
 

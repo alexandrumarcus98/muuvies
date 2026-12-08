@@ -147,7 +147,7 @@ async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: boo
         ),
         vault_unlocked=vault_unlocked,
         active_torrents_count=len(active_queue),
-        background_loops=get_loop_statuses(),
+        background_loops=get_loop_statuses(include_error_details=vault_unlocked),
     )
 
 
