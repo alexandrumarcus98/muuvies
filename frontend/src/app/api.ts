@@ -161,10 +161,22 @@ export const muuviesApi = createApi({
       { item_id: string; title: string; position_seconds: number; duration_seconds: number; completed?: boolean }
     >({
       query: (body) => ({ url: '/api/playback/progress', method: 'POST', body }),
-      invalidatesTags: (_res, _err, { item_id }) => [
-        'Playback',
-        { type: 'Manifest', id: item_id },
-      ],
+      // Don't invalidate the manifest: the player saves every 10 s and on every
+      // pause/seek, and each refetch re-asks qBittorrent and Jellyfin. Patch the
+      // cached resume point instead so reopening the item resumes correctly.
+      invalidatesTags: ['Playback'],
+      async onQueryStarted({ item_id, position_seconds }, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+        } catch {
+          return;
+        }
+        dispatch(
+          muuviesApi.util.updateQueryData('getStreamManifest', { itemId: item_id }, (draft) => {
+            draft.resume_seconds = position_seconds;
+          }),
+        );
+      },
     }),
     getMaintenanceStatus: builder.query<MaintenanceReport, boolean | void>({
       query: (refresh) => ({
