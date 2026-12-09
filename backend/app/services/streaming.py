@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import mimetypes
@@ -12,6 +13,7 @@ import re
 import stat
 import time
 from collections.abc import AsyncIterator
+from email.utils import formatdate
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -43,6 +45,26 @@ from backend.app.services.url_safety import has_control_chars
 logger = logging.getLogger("muuvies.stream")
 
 CHUNK_SIZE = 512 * 1024
+# SFTP direct play: a small first read so the browser's probe requests get
+# their first byte fast, then 1 MiB reads (asyncssh splits each into parallel
+# SFTP requests) kept a few chunks ahead of the HTTP writer.
+SFTP_FIRST_CHUNK_SIZE = 64 * 1024
+SFTP_CHUNK_SIZE = 1024 * 1024
+SFTP_READ_AHEAD_CHUNKS = 4
+# How long a resolved remote file (path, size, mtime) and an open SFTP handle
+# are reused across range requests before stat/open run again.
+SFTP_META_TTL_SECONDS = 60.0
+SFTP_HANDLE_IDLE_SECONDS = 30.0
+# Ampere/ARMv8 has hardware AES, so AES-GCM is much faster than ChaCha20 here.
+# The rest of asyncssh's defaults stay in the list as fallbacks.
+SSH_ENCRYPTION_ALGS = (
+    "aes256-gcm@openssh.com",
+    "aes128-gcm@openssh.com",
+    "chacha20-poly1305@openssh.com",
+    "aes256-ctr",
+    "aes192-ctr",
+    "aes128-ctr",
+)
 TOKEN_TTL_SECONDS = 4 * 3600
 PREVIEW_TOKEN_TTL_SECONDS = 3600
 PREVIEW_IMAGE_TOKEN_TTL_SECONDS = 900
@@ -186,6 +208,22 @@ def rewrite_m3u8_playlist(content: str, token: str, jf_id: str) -> str:
     proxy_prefix = f"/api/stream/hls/{token}/"
     pattern = re.compile(rf"(?:https?://[^/\s\"']+)?(?:[^\"\s]*)/Videos/{re.escape(str(jf_id))}/")
     return pattern.sub(proxy_prefix, content)
+
+
+def media_validators(path_key: str, size: int, mtime: int) -> tuple[str, str]:
+    """Strong ETag and Last-Modified for a media file, without leaking its path."""
+    digest = hashlib.blake2s(f"{path_key}\0{size}\0{mtime}".encode(), digest_size=12).hexdigest()
+    return f'"{digest}"', formatdate(float(mtime), usegmt=True)
+
+
+def effective_range(range_header: str | None, if_range: str | None, etag: str, last_modified: str) -> str | None:
+    """Apply If-Range (RFC 9110 13.1.5): a stale validator means send the whole file."""
+    if not range_header or not if_range:
+        return range_header
+    validator = if_range.strip()
+    if validator.startswith(('"', "W/")):
+        return range_header if validator == etag else None
+    return range_header if validator == last_modified else None
 
 
 def has_media_extension(path_or_name: str) -> bool:
@@ -459,11 +497,15 @@ def _get_ssh_credentials() -> tuple[str | None, str | None]:
     return None, None
 
 
-async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> tuple[str, int]:
-    """Resolve a remote video file or pick the largest non-sample video file inside a folder."""
+async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> tuple[str, int, int]:
+    """Resolve a remote video file or pick the largest non-sample video file inside a folder.
+
+    Returns (path, size, mtime).
+    """
     attrs = await sftp.stat(target_path)
     if attrs.permissions is not None and stat.S_ISDIR(attrs.permissions):
         best: tuple[int, int, str] | None = None
+        mtimes: dict[str, int] = {}
         for entry in await sftp.readdir(target_path):
             name = str(entry.filename or "")
             if name in (".", "..") or name.startswith("."):
@@ -472,7 +514,8 @@ async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> 
             child_attrs = entry.attrs
             if child_attrs.permissions is not None and stat.S_ISDIR(child_attrs.permissions) and depth < 1:
                 try:
-                    sub_path, sub_size = await _pick_sftp_video_file(sftp, child_path, depth + 1)
+                    sub_path, sub_size, sub_mtime = await _pick_sftp_video_file(sftp, child_path, depth + 1)
+                    mtimes[sub_path] = sub_mtime
                     is_sample = 0 if "sample" in name.lower() else 1
                     score = (is_sample, sub_size, sub_path)
                     if best is None or score > best:
@@ -483,18 +526,19 @@ async def _pick_sftp_video_file(sftp: Any, target_path: str, depth: int = 0) -> 
             ext = posixpath.splitext(name.lower())[1]
             if ext in VIDEO_EXTENSIONS:
                 size = int(child_attrs.size or 0)
+                mtimes[child_path] = int(child_attrs.mtime or 0)
                 is_sample = 0 if "sample" in name.lower() else 1
                 score = (is_sample, size, child_path)
                 if best is None or score > best:
                     best = score
         if best is None:
             raise FileNotFoundError(f"No streamable video found inside {target_path}")
-        return best[2], best[1]
+        return best[2], best[1], mtimes.get(best[2], 0)
     if attrs.permissions is not None and not stat.S_ISREG(attrs.permissions):
         raise FileNotFoundError(f"Not a regular video file: {target_path}")
     if not has_media_extension(target_path):
         raise FileNotFoundError(f"Unsupported non-video file: {target_path}")
-    return target_path, int(attrs.size or 0)
+    return target_path, int(attrs.size or 0), int(attrs.mtime or 0)
 
 
 class _SFTPPool:
@@ -604,6 +648,7 @@ class _SFTPPool:
                     known_hosts=known_hosts,
                     connect_timeout=5.0,
                     keepalive_interval=30,
+                    encryption_algs=list(SSH_ENCRYPTION_ALGS),
                 )
                 sftp = await conn.start_sftp_client()
                 self._slots.append((conn, sftp))
@@ -652,76 +697,216 @@ _sftp_pool = _SFTPPool()
 
 async def close_sftp_pool() -> None:
     """Close cached SSH/SFTP streaming session during application shutdown."""
+    await _sftp_handles.clear()
+    _sftp_meta_cache.clear()
     await _sftp_pool.invalidate()
+
+
+# remote path asked for -> (cached at, resolved video file, size, mtime)
+_sftp_meta_cache: dict[str, tuple[float, str, int, int]] = {}
+_SFTP_META_CACHE_MAX = 128
+
+
+def _sftp_meta_get(remote_path: str) -> tuple[str, int, int] | None:
+    hit = _sftp_meta_cache.get(remote_path)
+    if hit is None or time.monotonic() - hit[0] >= SFTP_META_TTL_SECONDS:
+        return None
+    return hit[1], hit[2], hit[3]
+
+
+def _sftp_meta_put(remote_path: str, file_path: str, size: int, mtime: int) -> None:
+    _sftp_meta_cache[remote_path] = (time.monotonic(), file_path, size, mtime)
+    if len(_sftp_meta_cache) > _SFTP_META_CACHE_MAX:
+        oldest = min(_sftp_meta_cache, key=lambda k: _sftp_meta_cache[k][0])
+        _sftp_meta_cache.pop(oldest, None)
+
+
+class _SFTPHandleCache:
+    """Share one open remote file handle across range requests for the same file.
+
+    Every read passes an explicit offset, so concurrent requests (the browser
+    often has 2-3 in flight around a seek) can use the same handle safely.
+    Handles idle for SFTP_HANDLE_IDLE_SECONDS are closed on the next acquire
+    or release. Entries are keyed by (path, size, mtime), so a file replaced
+    in place gets a fresh handle, and a handle opened on an older SFTP session
+    is never reused.
+    """
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._entries: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+    async def acquire(self, sftp: Any, key: tuple[str, int, int]) -> Any:
+        async with self._lock:
+            await self._sweep()
+            entry = self._entries.get(key)
+            if entry is not None and entry["sftp"] is sftp:
+                entry["refs"] += 1
+                entry["last"] = time.monotonic()
+                return entry["fh"]
+            if entry is not None:
+                self._entries.pop(key, None)
+                await self._close(entry)
+            fh = await sftp.open(key[0], "rb")
+            self._entries[key] = {"sftp": sftp, "fh": fh, "refs": 1, "last": time.monotonic()}
+            return fh
+
+    async def release(self, key: tuple[str, int, int], fh: Any, *, broken: bool = False) -> None:
+        async with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or entry["fh"] is not fh:
+                # Already evicted (session replaced or a broken read); closing twice is harmless.
+                await self._close({"fh": fh})
+                return
+            entry["refs"] = max(0, entry["refs"] - 1)
+            entry["last"] = time.monotonic()
+            if broken:
+                self._entries.pop(key, None)
+                await self._close(entry)
+            await self._sweep()
+
+    async def _sweep(self) -> None:
+        now = time.monotonic()
+        for key, entry in list(self._entries.items()):
+            if entry["refs"] <= 0 and now - entry["last"] >= SFTP_HANDLE_IDLE_SECONDS:
+                self._entries.pop(key, None)
+                await self._close(entry)
+
+    async def clear(self) -> None:
+        async with self._lock:
+            entries = list(self._entries.values())
+            self._entries.clear()
+        for entry in entries:
+            await self._close(entry)
+
+    @staticmethod
+    async def _close(entry: dict[str, Any]) -> None:
+        with contextlib.suppress(Exception):
+            await entry["fh"].close()
+
+
+_sftp_handles = _SFTPHandleCache()
 
 
 async def open_sftp_range_stream(
     raw_path: str,
     range_header: str | None,
+    if_range: str | None = None,
 ) -> tuple[int, dict[str, str], str, AsyncIterator[bytes]] | None:
-    """Open a pooled SSH/SFTP byte-range stream for a remote seedbox media file."""
+    """Open a pooled SSH/SFTP byte-range stream for a remote seedbox media file.
+
+    The resolved file (path, size, mtime) and its open handle are reused for a
+    short while, so a seek costs one SFTP read round trip instead of
+    stat + open + read. Responses carry ETag/Last-Modified and honour If-Range.
+    """
     remote_path = _resolve_seedbox_sftp_path(raw_path)
     if not remote_path:
         return None
 
     sftp = None
+    fh = None
     file_path = ""
     total_size = 0
+    mtime = 0
     _sftp_pool.begin_stream()
     try:
+        cached = _sftp_meta_get(remote_path)
         for attempt in range(2):
             sftp = await _sftp_pool.acquire()
             if sftp is None:
                 _sftp_pool.end_stream()
                 return None
             try:
-                file_path, total_size = await _pick_sftp_video_file(sftp, remote_path)
+                if cached is None:
+                    file_path, total_size, mtime = await _pick_sftp_video_file(sftp, remote_path)
+                else:
+                    file_path, total_size, mtime = cached
+                if not has_media_extension(file_path):
+                    raise FileNotFoundError(f"Unsupported non-video file: {file_path}")
+                fh = await _sftp_handles.acquire(sftp, (file_path, total_size, mtime))
+                if cached is None:
+                    # Absolute TTL: a replaced file (e.g. an *arr upgrade) is re-stat'ed within a minute.
+                    _sftp_meta_put(remote_path, file_path, total_size, mtime)
                 break
             except FileNotFoundError:
+                _sftp_meta_cache.pop(remote_path, None)
                 raise
             except Exception:
+                # Dead session, or a cached path that no longer opens: re-stat on a fresh session.
+                _sftp_meta_cache.pop(remote_path, None)
+                cached = None
                 await _sftp_pool.invalidate(sftp)
                 if attempt == 1:
                     raise
 
-        if not has_media_extension(file_path):
-            raise FileNotFoundError(f"Unsupported non-video file: {file_path}")
-
+        etag, last_modified = media_validators(file_path, total_size, mtime)
+        range_header = effective_range(range_header, if_range, etag, last_modified)
         start, end = parse_range_header(range_header, total_size)
         length = (end - start) + 1
-        headers = {"Accept-Ranges": "bytes", "Content-Length": str(length)}
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(length),
+            "ETag": etag,
+            "Last-Modified": last_modified,
+        }
         if range_header:
             headers["Content-Range"] = f"bytes {start}-{end}/{total_size}"
         mime = guess_video_mime_type(file_path)
     except BaseException:
+        if fh is not None:
+            await _sftp_handles.release((file_path, total_size, mtime), fh)
         _sftp_pool.end_stream()
         raise
+    handle: Any = fh
+    handle_key = (file_path, total_size, mtime)
 
     async def _iter_sftp() -> AsyncIterator[bytes]:
-        remote_fh = None
+        queue: asyncio.Queue[bytes | BaseException | None] = asyncio.Queue(maxsize=SFTP_READ_AHEAD_CHUNKS)
+
+        async def _read_ahead() -> None:
+            # Keeps up to SFTP_READ_AHEAD_CHUNKS reads queued while the HTTP side
+            # writes, so the seedbox link never waits on the browser and vice versa.
+            try:
+                pos = start
+                remaining = length
+                size = SFTP_FIRST_CHUNK_SIZE
+                while remaining > 0:
+                    chunk = await handle.read(min(size, remaining), pos)
+                    if not chunk:
+                        break
+                    _sftp_pool.touch()
+                    pos += len(chunk)
+                    remaining -= len(chunk)
+                    await queue.put(chunk)
+                    size = SFTP_CHUNK_SIZE
+                await queue.put(None)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                await queue.put(exc)
+
+        broken = False
+        reader = asyncio.create_task(_read_ahead())
         try:
-            if sftp is None:
-                raise RuntimeError("SFTP session unavailable")
-            remote_fh = await sftp.open(file_path, "rb")
-            if start > 0:
-                await remote_fh.seek(start)
-            remaining = length
-            while remaining > 0:
-                chunk = await remote_fh.read(min(CHUNK_SIZE, remaining))
-                if not chunk:
+            while True:
+                item = await queue.get()
+                if item is None:
                     break
-                _sftp_pool.touch()
-                remaining -= len(chunk)
-                yield chunk
+                if isinstance(item, BaseException):
+                    raise item
+                yield item
         except asyncio.CancelledError:
             raise
         except Exception:
+            broken = True
+            _sftp_meta_cache.pop(remote_path, None)
             await _sftp_pool.invalidate(sftp)
             raise
         finally:
-            if remote_fh is not None:
-                with contextlib.suppress(Exception):
-                    await remote_fh.close()
+            reader.cancel()
+            with contextlib.suppress(BaseException):
+                await reader
+            await _sftp_handles.release(handle_key, handle, broken=broken)
             _sftp_pool.end_stream()
 
     return (206 if range_header else 200), headers, mime, _iter_sftp()

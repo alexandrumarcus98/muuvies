@@ -195,7 +195,7 @@ async def test_stream_hls_proxy_and_connect_error_returns_structured_502(monkeyp
 
 @pytest.mark.asyncio
 async def test_stream_file_sftp_206_range_and_mime(monkeypatch):
-    async def _fake_sftp_open(raw_path: str, range_hdr: str | None):
+    async def _fake_sftp_open(raw_path: str, range_hdr: str | None, if_range: str | None = None):
         if raw_path.endswith(".mp4"):
 
             async def _gen_mp4():

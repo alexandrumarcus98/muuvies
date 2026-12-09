@@ -37,9 +37,11 @@ from backend.app.services.streaming import (
     CHUNK_SIZE,
     build_proxy_hls_url,
     create_stream_token,
+    effective_range,
     guess_video_mime_type,
     iter_file_range,
     jellyfin_auth_headers,
+    media_validators,
     open_sftp_range_stream,
     parse_range_header,
     resolve_arr_item_file_path,
@@ -197,6 +199,9 @@ async def _require_stream_token(token: str, request: Request) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 _QB_WINDOW_TTL = 2.0
+# A finished file no longer changes, so re-asking qBittorrent every 2 s only
+# adds seedbox round trips in front of every range request.
+_QB_COMPLETE_WINDOW_TTL = 60.0
 _QB_WAIT_SECONDS = 20.0
 _qb_window_cache: dict[str, Any] = {}
 
@@ -204,14 +209,17 @@ _qb_window_cache: dict[str, Any] = {}
 async def _qb_stream_window(qb_hash: str, fresh: bool = False) -> dict[str, Any] | None:
     """Where a torrent's main video lives and which of its pieces are on disk.
 
-    Cached for 2 s per torrent: a player fires many range requests per second.
-    Returns None while the torrent is unknown or has no file list yet (magnet
+    Cached for 2 s per torrent (60 s once the file is complete): a player fires
+    many range requests per second. Returns None while the torrent is unknown or has no file list yet (magnet
     still fetching metadata).
     """
     now = time.monotonic()
     cached = _qb_window_cache.get(qb_hash)
-    if cached and not fresh and now - cached["at"] < _QB_WINDOW_TTL:
-        return cached["window"]
+    if cached and not fresh:
+        win = cached["window"]
+        ttl = _QB_COMPLETE_WINDOW_TTL if win and win.get("complete") else _QB_WINDOW_TTL
+        if now - cached["at"] < ttl:
+            return win
 
     info = await qb_client.get_torrent(qb_hash)
     files = await qb_client.get_torrent_files(qb_hash) if info else []
@@ -367,7 +375,9 @@ async def get_stream_manifest(
             "is_adult": media["is_adult"],
             "file_path": file_path,
             "jf_id": resolved_jf_id,
-            "qb_hash": qb_hash or "",
+            # Only unfinished torrents need range clamping; a finished one streams
+            # straight from its path without asking qBittorrent on every request.
+            "qb_hash": qb_hash if downloading and qb_hash else "",
         }
     )
     direct_path = f"/api/stream/file/{token}"
@@ -526,40 +536,72 @@ async def proxy_hls_stream(token: str, subpath: str, request: Request):
     return StreamingResponse(_stream_segment(), status_code=upstream_res.status_code, media_type=ctype)
 
 
+def _file_cache_headers(headers: dict[str, str], payload: dict[str, Any], downloading: bool) -> dict[str, str]:
+    """Let the browser keep and revalidate ranges of finished, non-adult files.
+
+    Unfinished torrents change under the player, and adult bytes must not
+    outlive a vault lock in the browser cache, so both are no-store.
+    """
+    if downloading:
+        headers.pop("ETag", None)
+        headers.pop("Last-Modified", None)
+        headers["Cache-Control"] = "no-store"
+    elif payload.get("is_adult"):
+        headers["Cache-Control"] = "no-store"
+    else:
+        headers["Cache-Control"] = "private, max-age=3600"
+    return headers
+
+
 @router.get("/file/{token}")
 async def stream_media_file(token: str, request: Request):
     payload = await _require_stream_token(token, request)
     range_hdr = request.headers.get("range")
     raw_file_path = payload.get("file_path") or ""
+    downloading = bool(payload.get("qb_hash"))
+    if_range = None if downloading else request.headers.get("if-range")
 
     # Unfinished torrent: only ever send bytes whose pieces are downloaded. The
     # file is preallocated, so everything else reads back as zeros.
-    if payload.get("qb_hash"):
+    if downloading:
         clamped = await _clamp_to_downloaded(payload["qb_hash"], range_hdr)
         if clamped is not None:
             raw_file_path, range_hdr = clamped
 
     local_file = resolve_local_media_path(raw_file_path)
     if local_file is not None:
-        size = local_file.stat().st_size
+        st = local_file.stat()
+        size = st.st_size
+        etag, last_modified = media_validators(str(local_file), size, int(st.st_mtime))
+        range_hdr = effective_range(range_hdr, if_range, etag, last_modified)
         start, end = parse_range_header(range_hdr, size)
         length = (end - start) + 1
-        headers = {"Accept-Ranges": "bytes", "Content-Length": str(length)}
+        headers = {
+            "Accept-Ranges": "bytes",
+            "Content-Length": str(length),
+            "ETag": etag,
+            "Last-Modified": last_modified,
+        }
         if range_hdr:
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         return StreamingResponse(
             iter_file_range(local_file, start, length),
             status_code=206 if range_hdr else 200,
             media_type=guess_video_mime_type(str(local_file)),
-            headers=headers,
+            headers=_file_cache_headers(headers, payload, downloading),
         )
 
     if raw_file_path:
         try:
-            sftp_res = await open_sftp_range_stream(raw_file_path, range_hdr)
+            sftp_res = await open_sftp_range_stream(raw_file_path, range_hdr, if_range=if_range)
             if sftp_res is not None:
                 code, sftp_headers, mime, gen = sftp_res
-                return StreamingResponse(gen, status_code=code, media_type=mime, headers=sftp_headers)
+                return StreamingResponse(
+                    gen,
+                    status_code=code,
+                    media_type=mime,
+                    headers=_file_cache_headers(sftp_headers, payload, downloading),
+                )
         except HTTPException:
             raise
         except FileNotFoundError as exc:
