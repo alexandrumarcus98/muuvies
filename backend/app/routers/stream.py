@@ -58,6 +58,7 @@ from backend.app.services.torrent_stream import (
     normalize_info_hash,
     pick_stream_file,
 )
+from backend.app.services.vault_rules import is_adult_torrent
 
 logger = logging.getLogger("muuvies.stream")
 router = public_router(prefix="/api/stream", tags=["4K Theater Streaming"])
@@ -134,11 +135,6 @@ def _is_adult_item_id(item_id: str) -> bool:
     return clean.startswith("whisparr:")
 
 
-def _is_adult_category(category: str | None) -> bool:
-    cat = (category or "").strip().lower()
-    return cat == "adult" or "xxx" in cat
-
-
 async def _safe_qb_hashes() -> set:
     """Hashes of qBittorrent torrents that are known NOT to be adult.
 
@@ -151,7 +147,7 @@ async def _safe_qb_hashes() -> set:
         rows = await qb_client.get_queue(filter_status="all")
     except Exception:
         return set()
-    return {str(t.get("hash", "")).lower() for t in rows if not _is_adult_category(t.get("category"))}
+    return {str(t.get("hash", "")).lower() for t in rows if not is_adult_torrent(t)}
 
 
 async def _hidden_while_locked(item_id: str, safe_qb: set | None = None) -> bool:

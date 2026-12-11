@@ -18,6 +18,7 @@ from backend.app.services.qbittorrent import (
     format_speed,
     qb_client,
 )
+from backend.app.services.vault_rules import is_adult_torrent
 
 
 async def probe_service(
@@ -118,12 +119,8 @@ async def _fetch_live_telemetry(vault_unlocked: bool = False, include_infra: boo
 
     # Filter out adult torrents from count if vault locked
     if not vault_unlocked:
-        # Same rule as /api/queue: "adult", "adult-*", or anything containing "xxx".
-        active_queue = [
-            t
-            for t in active_queue
-            if not ((cat := (t.get("category") or "").lower()) == "adult" or cat.startswith("adult-") or "xxx" in cat)
-        ]
+        # Same rule as /api/queue and streaming (services/vault_rules.py).
+        active_queue = [t for t in active_queue if not is_adult_torrent(t)]
 
     dl_speed = transfer_info.get("dl_info_speed", 0)
     up_speed = transfer_info.get("up_info_speed", 0)
