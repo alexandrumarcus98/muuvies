@@ -27,6 +27,7 @@ from backend.app.services.search_scoring import (
     get_private_trackers,
     matches_adult_marker,
 )
+from backend.app.services.vault_rules import is_adult_torrent
 
 logger = logging.getLogger("muuvies.watchdog")
 
@@ -53,9 +54,9 @@ def clear_watchdog_alert_state() -> None:
 
 
 def _is_adult_torrent(torrent: dict[str, Any]) -> bool:
+    # Also keeps the older, broader "adult anywhere in the category" rule used here.
     cat = str(torrent.get("category") or "").lower()
-    tracker = str(torrent.get("tracker") or "")
-    return "adult" in cat or "xxx" in cat or matches_adult_marker(tracker)
+    return "adult" in cat or is_adult_torrent(torrent)
 
 
 def _classify_indexer_issue(message: str) -> str:

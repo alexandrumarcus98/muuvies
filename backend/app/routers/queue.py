@@ -17,15 +17,11 @@ from backend.app.services.qbittorrent import (
     qb_client,
 )
 from backend.app.services.upstream_types import QBitTorrentInfo
+from backend.app.services.vault_rules import is_adult_torrent
 
 router = user_router(prefix="/api/queue", tags=["Download Queue"])
 
 _TORRENT_HASH_RE = re.compile(r"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
-
-
-def _is_adult_torrent(raw_torrent: QBitTorrentInfo) -> bool:
-    cat = (raw_torrent.get("category", "") or "default").lower()
-    return cat == "adult" or cat.startswith("adult-") or "xxx" in cat
 
 
 async def _get_visible_torrents(session: dict) -> list[QBitTorrentInfo]:
@@ -34,7 +30,7 @@ async def _get_visible_torrents(session: dict) -> list[QBitTorrentInfo]:
     raw_torrents = await qb_client.get_queue(filter_status="all")
     if vault_unlocked:
         return raw_torrents
-    return [t for t in raw_torrents if not _is_adult_torrent(t)]
+    return [t for t in raw_torrents if not is_adult_torrent(t)]
 
 
 @router.get("", response_model=list[TorrentQueueItem])

@@ -41,6 +41,7 @@ from backend.app.services.library_mirror import (
 )
 from backend.app.services.qbittorrent import qb_client
 from backend.app.services.url_safety import has_control_chars
+from backend.app.services.vault_rules import is_adult_torrent
 
 logger = logging.getLogger("muuvies.stream")
 
@@ -298,8 +299,7 @@ async def resolve_media_item(item_id: str, vault_unlocked: bool, title_hint: str
         target_hash = item_id[3:].lower()
         for t in await qb_client.get_queue(filter_status="all"):
             if str(t.get("hash", "")).lower() == target_hash:
-                cat = (t.get("category") or "").lower()
-                is_adult = cat == "adult" or "xxx" in cat
+                is_adult = is_adult_torrent(t)
                 if is_adult and not vault_unlocked:
                     raise HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND,
