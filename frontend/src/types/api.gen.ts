@@ -779,6 +779,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stream/subtitles/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Subtitles
+         * @description Subtitle files next to the video plus embedded text tracks (extracted in the background).
+         */
+        get: operations["list_subtitles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stream/subtitles/{token}/{track_id}.vtt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Subtitle
+         * @description One track as WebVTT. While a built-in track is still extracting, this is the part done so far.
+         */
+        get: operations["get_subtitle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stream/{item_id}/manifest": {
         parameters: {
             query?: never;
@@ -1941,10 +1981,55 @@ export interface components {
              * @default false
              */
             streaming_mode: boolean;
+            /** Subtitles Url */
+            subtitles_url?: string | null;
             /** Title */
             title: string;
             /** Vlc Url */
             vlc_url?: string | null;
+        };
+        /** SubtitleListResponse */
+        SubtitleListResponse: {
+            /**
+             * Extracting
+             * @default false
+             */
+            extracting: boolean;
+            /** Tracks */
+            tracks: components["schemas"]["SubtitleTrack"][];
+        };
+        /** SubtitleTrack */
+        SubtitleTrack: {
+            /**
+             * Forced
+             * @default false
+             */
+            forced: boolean;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Language */
+            language?: string | null;
+            /** Progress */
+            progress?: number | null;
+            /**
+             * Sdh
+             * @default false
+             */
+            sdh: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "file" | "embedded";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "extracting" | "queued" | "failed";
+            /** Url */
+            url: string;
         };
         /** SuccessMessageResponse */
         SuccessMessageResponse: {
@@ -3365,6 +3450,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QbStreamModeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_subtitles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubtitleListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_subtitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

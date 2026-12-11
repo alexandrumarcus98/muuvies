@@ -23,6 +23,7 @@ import type {
   SearchResponse,
   SearchResultItem,
   StreamManifestResponse,
+  SubtitleListResponse,
   SuggestionItem,
   TelemetryResponse,
 } from '@/types/api';
@@ -118,6 +119,11 @@ export const muuviesApi = createApi({
       serializeQueryArgs: ({ queryArgs }) => queryArgs.itemId,
       keepUnusedDataFor: 60,
       providesTags: (_res, _err, { itemId }) => [{ type: 'Manifest', id: itemId }],
+    }),
+    // Subtitle tracks for the open stream; the URL carries the stream token.
+    getSubtitleTracks: builder.query<SubtitleListResponse, string>({
+      query: (url) => ({ url }),
+      keepUnusedDataFor: 30,
     }),
     getPlaybackProgress: builder.query<PlaybackProgressItem[], void>({
       query: () => ({ url: '/api/playback/progress' }),
@@ -252,6 +258,7 @@ export const {
   useQuickGrabMutation,
   useArrGrabMutation,
   useGetStreamManifestQuery,
+  useGetSubtitleTracksQuery,
   useGetPlaybackProgressQuery,
   useSavePlaybackProgressMutation,
   useGetMaintenanceStatusQuery,

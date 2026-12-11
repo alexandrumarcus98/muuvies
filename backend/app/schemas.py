@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -482,3 +482,21 @@ class StreamManifestResponse(BaseModel):
     streaming_mode: bool = False
     download_progress: float | None = None
     playable_progress: float | None = None
+    subtitles_url: str | None = None
+
+
+class SubtitleTrack(BaseModel):
+    id: str
+    label: str
+    language: str | None = None
+    source: Literal["file", "embedded"]
+    sdh: bool = False
+    forced: bool = False
+    status: Literal["ready", "extracting", "queued", "failed"]
+    progress: float | None = None
+    url: str
+
+
+class SubtitleListResponse(BaseModel):
+    tracks: list[SubtitleTrack]
+    extracting: bool = False

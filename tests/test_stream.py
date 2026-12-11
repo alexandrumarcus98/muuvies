@@ -110,6 +110,7 @@ async def test_stream_manifest_vault_404_stealth_and_206_file_stream(tmp_path: P
         assert "AllowVideoStreamCopy=true" in m_data["hls_url"]
         assert "MaxStreamingBitrate=120000000" in m_data["hls_url"]
         assert m_data["direct_url"].startswith("/api/stream/file/")
+        assert m_data["subtitles_url"].startswith("/api/stream/subtitles/f1.")
         assert m_data["vlc_url"].startswith("vlc://")
         assert m_data["mpv_command"].startswith('mpv "')
 

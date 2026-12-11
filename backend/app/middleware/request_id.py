@@ -34,6 +34,8 @@ def _scrub_log_path(path: str) -> str:
         return "/api/stream/file/[REDACTED]"
     if path.startswith("/api/stream/hls/"):
         return "/api/stream/hls/[REDACTED]"
+    if path.startswith("/api/stream/subtitles/"):
+        return "/api/stream/subtitles/[REDACTED]"
     return path
 
 
