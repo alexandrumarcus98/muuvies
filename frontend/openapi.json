@@ -2310,6 +2310,17 @@
             "title": "Streaming Mode",
             "type": "boolean"
           },
+          "subtitles_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitles Url"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -2333,6 +2344,102 @@
           "direct_url"
         ],
         "title": "StreamManifestResponse",
+        "type": "object"
+      },
+      "SubtitleListResponse": {
+        "properties": {
+          "extracting": {
+            "default": false,
+            "title": "Extracting",
+            "type": "boolean"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrack"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tracks"
+        ],
+        "title": "SubtitleListResponse",
+        "type": "object"
+      },
+      "SubtitleTrack": {
+        "properties": {
+          "forced": {
+            "default": false,
+            "title": "Forced",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          },
+          "sdh": {
+            "default": false,
+            "title": "Sdh",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "file",
+              "embedded"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "extracting",
+              "queued",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "source",
+          "status",
+          "url"
+        ],
+        "title": "SubtitleTrack",
         "type": "object"
       },
       "SuccessMessageResponse": {
@@ -4441,6 +4548,99 @@
         "summary": "Enable Qb Stream Mode",
         "tags": [
           "4K Theater Streaming",
+          "4K Theater Streaming"
+        ]
+      }
+    },
+    "/api/stream/subtitles/{token}": {
+      "get": {
+        "description": "Subtitle files next to the video plus embedded text tracks (extracted in the background).",
+        "operationId": "list_subtitles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubtitleListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Subtitles",
+        "tags": [
+          "4K Theater Streaming"
+        ]
+      }
+    },
+    "/api/stream/subtitles/{token}/{track_id}.vtt": {
+      "get": {
+        "description": "One track as WebVTT. While a built-in track is still extracting, this is the part done so far.",
+        "operationId": "get_subtitle",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Subtitle",
+        "tags": [
           "4K Theater Streaming"
         ]
       }

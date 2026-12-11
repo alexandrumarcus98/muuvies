@@ -403,6 +403,7 @@ async def get_stream_manifest(
         "streaming_mode": bool(qb_window and qb_window["streaming"]),
         "download_progress": round(qb_window["progress"] * 100.0, 1) if qb_window else None,
         "playable_progress": round(qb_window["playable"] * 100.0, 1) if qb_window and downloading else None,
+        "subtitles_url": f"/api/stream/subtitles/{token}" if file_path else None,
     }
 
 

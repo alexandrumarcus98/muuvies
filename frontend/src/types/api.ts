@@ -8,6 +8,8 @@ export type AdminUsersResponse = components['schemas']['AdminUsersResponse'];
 export type AdminUserUpdateRequest = Partial<components['schemas']['AdminUserUpdateRequest']>;
 
 export type AuthConfigResponse = components['schemas']['AuthConfigResponse'];
+export type SubtitleTrack = components['schemas']['SubtitleTrack'];
+export type SubtitleListResponse = components['schemas']['SubtitleListResponse'];
 export type PasskeyItem = components['schemas']['PasskeyInfo'];
 
 export type SuggestionItem = components['schemas']['SearchSuggestionItem'];
@@ -106,6 +108,8 @@ export interface StreamManifestResponse {
   download_progress?: number | null;
   /** Percent of the file playable from the start without a gap. */
   playable_progress?: number | null;
+  /** Lists subtitle files next to the video and embedded text tracks (`/api/stream/subtitles/{token}`). */
+  subtitles_url?: string | null;
 }
 
 export interface MaintenanceReport {

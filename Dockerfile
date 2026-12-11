@@ -19,10 +19,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY --from=uv-bin /uv /uvx /bin/
 
-# System dependencies & health check tools
+# System dependencies & health check tools. ffmpeg/ffprobe list and extract
+# subtitle tracks for the theater player (services/subtitles.py).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

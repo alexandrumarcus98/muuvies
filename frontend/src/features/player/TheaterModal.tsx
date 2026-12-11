@@ -1,9 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type HlsType from 'hls.js';
-import { muuviesApi, useSavePlaybackProgressMutation } from '@/app/api';
+import { skipToken } from '@reduxjs/toolkit/query/react';
+import { muuviesApi, useGetSubtitleTracksQuery, useSavePlaybackProgressMutation } from '@/app/api';
 import { useAppDispatch } from '@/app/hooks';
 import type { StreamManifestResponse } from '@/types/api';
 import { useBackdropDismiss, useDialogEnter } from '@/components/ui';
+import {
+  buildShiftedVtt,
+  pickSubtitleTrack,
+  readSubtitlePref,
+  subtitleOptionLabel,
+  writeSubtitlePref,
+} from './subtitles';
 
 interface HlsTrack {
   id: number;
@@ -15,53 +23,6 @@ interface TheaterModalProps {
   itemId: string | null;
   title: string;
   onClose: () => void;
-}
-
-function parseTimestampSeconds(ts: string): number {
-  const clean = ts.trim().replace(',', '.');
-  const parts = clean.split(':');
-  if (parts.length === 3) {
-    return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
-  }
-  if (parts.length === 2) {
-    return Number(parts[0]) * 60 + Number(parts[1]);
-  }
-  return Number(clean) || 0;
-}
-
-function formatVttTimestamp(seconds: number): string {
-  const clamped = Math.max(0, seconds);
-  const hrs = Math.floor(clamped / 3600);
-  const mins = Math.floor((clamped % 3600) / 60);
-  const secs = Math.floor(clamped % 60);
-  const ms = Math.round((clamped - Math.floor(clamped)) * 1000);
-  const pad2 = (n: number) => String(n).padStart(2, '0');
-  const pad3 = (n: number) => String(n).padStart(3, '0');
-  return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}.${pad3(ms)}`;
-}
-
-function buildShiftedVtt(rawText: string, offsetSeconds: number): string {
-  const normalized = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const lines = normalized.split('\n');
-  const out: string[] = [];
-  const hasHeader = lines[0]?.trim().startsWith('WEBVTT');
-  if (!hasHeader) {
-    out.push('WEBVTT', '');
-  }
-
-  const timeRangeRe = /^(\d{1,2}:?\d{2}:\d{2}[.,]\d{3})\s+-->\s+(\d{1,2}:?\d{2}:\d{2}[.,]\d{3})(.*)$/;
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    const match = line.match(timeRangeRe);
-    if (match) {
-      const start = parseTimestampSeconds(match[1]) + offsetSeconds;
-      const end = parseTimestampSeconds(match[2]) + offsetSeconds;
-      out.push(`${formatVttTimestamp(start)} --> ${formatVttTimestamp(Math.max(start, end))}${match[3] || ''}`);
-    } else {
-      out.push(line);
-    }
-  }
-  return out.join('\n');
 }
 
 export default function TheaterModal({
@@ -91,6 +52,10 @@ export default function TheaterModal({
   const [subtitleLabel, setSubtitleLabel] = useState<string>('');
   const [subtitleOffset, setSubtitleOffset] = useState<number>(0);
   const [subtitleUrl, setSubtitleUrl] = useState<string | null>(null);
+  // 'off', 'local' (a file picked from disk) or a server track id.
+  const [subtitleChoice, setSubtitleChoice] = useState<string>('off');
+  const [subtitlePolling, setSubtitlePolling] = useState(0);
+  const autoPickedRef = useRef(false);
 
   const saveProgress = useCallback(
     async (force = false, useKeepalive = false) => {
@@ -338,6 +303,64 @@ export default function TheaterModal({
     };
   }, [itemId, manifest, usingDirectFallback]);
 
+  const { data: subtitleList } = useGetSubtitleTracksQuery(manifest?.subtitles_url ?? skipToken, {
+    pollingInterval: subtitlePolling,
+  });
+  const subtitleTracks = subtitleList?.tracks ?? [];
+  const selectedTrack = subtitleTracks.find((t) => t.id === subtitleChoice);
+  const selectedTrackUrl = selectedTrack?.url ?? null;
+  const selectedTrackPartial = Boolean(selectedTrack && selectedTrack.status !== 'ready' && selectedTrack.status !== 'failed');
+
+  // Built-in tracks extract in the background: refresh the list until they're done.
+  useEffect(() => {
+    setSubtitlePolling(subtitleList?.extracting ? 5000 : 0);
+  }, [subtitleList?.extracting]);
+
+  // A new item never inherits the previous item's subtitles.
+  useEffect(() => {
+    setSubtitleChoice('off');
+    setSubtitleRaw(null);
+    setSubtitleLabel('');
+    setSubtitleOffset(0);
+    autoPickedRef.current = false;
+  }, [itemId]);
+
+  // Turn on the remembered language once per item, when the track list arrives.
+  useEffect(() => {
+    if (autoPickedRef.current || !subtitleList) return;
+    autoPickedRef.current = true;
+    const pref = readSubtitlePref();
+    if (!pref || pref === 'off') return;
+    const track = pickSubtitleTrack(subtitleList.tracks, pref);
+    if (track) {
+      setSubtitleChoice(track.id);
+      setSubtitleLabel(track.label);
+    }
+  }, [subtitleList]);
+
+  // Load the chosen server track. While it is still extracting, the server sends
+  // the part done so far, so reload it every 20 s until it is complete.
+  useEffect(() => {
+    if (!selectedTrackUrl) return;
+    let cancelled = false;
+    const load = () => {
+      fetch(selectedTrackUrl, { credentials: 'same-origin' })
+        .then((res) => (res.ok ? res.text() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((text) => {
+          if (!cancelled) setSubtitleRaw(text);
+        })
+        .catch(() => {
+          /* keep whatever cues are already showing */
+        });
+    };
+    load();
+    const timer = selectedTrackPartial ? window.setInterval(load, 20_000) : undefined;
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [selectedTrackUrl, selectedTrackPartial]);
+
   // Rebuild subtitle Blob URL whenever file or offset changes
   useEffect(() => {
     if (!subtitleRaw) {
@@ -437,8 +460,25 @@ export default function TheaterModal({
 
   if (!itemId) return null;
 
+  function handleSubtitleChoice(value: string) {
+    setSubtitleChoice(value);
+    setSubtitleOffset(0);
+    setSubtitleRaw(null);
+    if (value === 'off') {
+      setSubtitleLabel('');
+      writeSubtitlePref('off');
+      return;
+    }
+    const track = subtitleTracks.find((t) => t.id === value);
+    if (track) {
+      setSubtitleLabel(track.label);
+      if (track.language) writeSubtitlePref(track.language);
+    }
+  }
+
   function handleSubtitleFile(file: File | undefined) {
     if (!file) return;
+    setSubtitleChoice('local');
     setSubtitleLabel(file.name);
     setSubtitleOffset(0);
     file.text().then((text) => setSubtitleRaw(text));
@@ -568,8 +608,26 @@ export default function TheaterModal({
               </label>
             ) : null}
 
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: 13 }}>
+              <span className="bp-kicker">Subtitles</span>
+              <select
+                className="bp-input"
+                style={{ height: 38, width: 'auto', maxWidth: '18rem', fontSize: 13, padding: '0 0.9rem' }}
+                value={subtitleChoice}
+                onChange={(e) => handleSubtitleChoice(e.target.value)}
+              >
+                <option value="off">Off</option>
+                {subtitleTracks.map((track) => (
+                  <option key={track.id} value={track.id} disabled={track.status === 'failed'}>
+                    {subtitleOptionLabel(track)}
+                  </option>
+                ))}
+                {subtitleChoice === 'local' ? <option value="local">{subtitleLabel || 'Loaded file'}</option> : null}
+              </select>
+            </label>
+
             <label className="bp-pill bp-pill-ghost" style={{ cursor: 'pointer' }}>
-              {subtitleLabel ? `Sub: ${subtitleLabel}` : 'Load .vtt / .srt'}
+              Load .vtt / .srt
               <input
                 type="file"
                 accept=".vtt,.srt"

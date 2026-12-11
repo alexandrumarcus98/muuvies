@@ -788,6 +788,99 @@ class _SFTPHandleCache:
 _sftp_handles = _SFTPHandleCache()
 
 
+def _as_file_not_found(exc: BaseException) -> bool:
+    return asyncssh is not None and isinstance(exc, getattr(asyncssh, "SFTPNoSuchFile", ()))
+
+
+async def _with_sftp(fn: Any) -> Any:
+    """Run `fn(sftp)` on a pooled session, retrying once on a fresh session.
+
+    Returns None when SFTP isn't configured. A missing remote file raises
+    FileNotFoundError and does not reset the session.
+    """
+    _sftp_pool.begin_stream()
+    try:
+        for attempt in range(2):
+            sftp = await _sftp_pool.acquire()
+            if sftp is None:
+                return None
+            try:
+                return await fn(sftp)
+            except FileNotFoundError:
+                raise
+            except Exception as exc:
+                if _as_file_not_found(exc):
+                    raise FileNotFoundError(str(exc)) from exc
+                await _sftp_pool.invalidate(sftp)
+                if attempt == 1:
+                    raise
+        return None
+    finally:
+        _sftp_pool.end_stream()
+
+
+async def sftp_video_info(raw_path: str) -> tuple[str, int, int] | None:
+    """Resolve a seedbox path to its main video file: (path, size, mtime), or None if SFTP is unavailable."""
+    remote_path = _resolve_seedbox_sftp_path(raw_path)
+    if not remote_path:
+        return None
+    cached = _sftp_meta_get(remote_path)
+    if cached is not None:
+        return cached
+
+    async def _stat(sftp: Any) -> tuple[str, int, int]:
+        return await _pick_sftp_video_file(sftp, remote_path)
+
+    info: tuple[str, int, int] | None = await _with_sftp(_stat)
+    if info is None:
+        return None
+    if not has_media_extension(info[0]):
+        raise FileNotFoundError(f"Unsupported non-video file: {info[0]}")
+    _sftp_meta_put(remote_path, *info)
+    return info
+
+
+async def sftp_list_dir(remote_dir: str) -> list[tuple[str, bool, int]] | None:
+    """List (name, is_dir, size) inside an allowed seedbox directory, skipping dotfiles."""
+    safe_dir = _resolve_seedbox_sftp_path(remote_dir)
+    if not safe_dir:
+        return None
+
+    async def _list(sftp: Any) -> list[tuple[str, bool, int]]:
+        out: list[tuple[str, bool, int]] = []
+        for entry in await sftp.readdir(safe_dir):
+            name = str(entry.filename or "")
+            if not name or name.startswith("."):
+                continue
+            perms = entry.attrs.permissions
+            is_dir = perms is not None and stat.S_ISDIR(perms)
+            out.append((name, is_dir, int(entry.attrs.size or 0)))
+        return out
+
+    result: list[tuple[str, bool, int]] | None = await _with_sftp(_list)
+    return result
+
+
+async def sftp_read_small_file(remote_path: str, max_bytes: int) -> bytes | None:
+    """Read a small file (e.g. a subtitle) from an allowed seedbox directory, refusing anything larger."""
+    safe_path = _resolve_seedbox_sftp_path(remote_path)
+    if not safe_path:
+        return None
+
+    async def _read(sftp: Any) -> bytes:
+        attrs = await sftp.stat(safe_path)
+        if attrs.permissions is not None and not stat.S_ISREG(attrs.permissions):
+            raise FileNotFoundError(f"Not a regular file: {safe_path}")
+        if int(attrs.size or 0) > max_bytes:
+            raise ValueError(f"File too large: {safe_path}")
+        async with sftp.open(safe_path, "rb") as fh:
+            data = await fh.read(max_bytes + 1)
+        return bytes(data[:max_bytes])
+
+    result: bytes | None = await _with_sftp(_read)
+    return result
+
+
 async def open_sftp_range_stream(
     raw_path: str,
     range_header: str | None,

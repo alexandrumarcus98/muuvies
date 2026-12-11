@@ -36,6 +36,9 @@ from backend.app.routers import (
 from backend.app.routers import (
     settings as settings_router,
 )
+from backend.app.routers import (
+    subtitles as subtitles_router,
+)
 from backend.app.schemas import HealthCheckResponse
 from backend.app.security import (
     decode_session_token,
@@ -53,6 +56,7 @@ from backend.app.services.library_mirror import (
     run_library_sync_loop,
 )
 from backend.app.services.streaming import close_sftp_pool
+from backend.app.services.subtitles import cancel_extractions
 from backend.app.services.watchdog import run_watchdog_alert_loop
 
 
@@ -154,6 +158,7 @@ async def lifespan(app: FastAPI):
             watchdog_task.cancel()
             bg_tasks.append(watchdog_task)
         await asyncio.gather(*bg_tasks, return_exceptions=True)
+        await cancel_extractions()
         await close_sftp_pool()
         await close_http_clients()
 
@@ -208,6 +213,7 @@ app.include_router(queue.router)
 app.include_router(library.router)
 app.include_router(media_preview.router)
 app.include_router(public_media.router)
+app.include_router(subtitles_router.router)
 app.include_router(stream.router)
 app.include_router(stream.playback_router)
 app.include_router(telemetry.router)
